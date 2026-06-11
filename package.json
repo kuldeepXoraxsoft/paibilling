@@ -1,0 +1,24 @@
+{
+  "name": "cdrbilling-workspace",
+  "private": true,
+  "version": "1.0.0",
+  "packageManager": "pnpm@10.6.2",
+  "scripts": {
+    "dev:frontend": "pnpm --filter cdrbilling-frontend dev",
+    "dev:backend": "pnpm --filter cdrbilling-backend dev",
+    "migrate:backend": "pnpm --filter cdrbilling-backend migrate",
+    "build:frontend": "pnpm --filter cdrbilling-frontend build",
+    "build:backend": "pnpm --filter cdrbilling-backend build",
+    "build:start:frontend": "pnpm --filter cdrbilling-frontend build:start",
+    "build:start:backend": "pnpm --filter cdrbilling-backend build:start",
+    "start:frontend": "pnpm --filter cdrbilling-frontend preview",
+    "start:backend": "pnpm --filter cdrbilling-backend start",
+    "lint:frontend": "pnpm --filter cdrbilling-frontend lint"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild",
+      "puppeteer"
+    ]
+  }
+}
