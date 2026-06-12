@@ -266,6 +266,7 @@ const fetchCDRsForAccounts = async ({
   startMinute = 0, endMinute = 59,
   accountId = 'all',
   vendorReport = false,
+  accountOwner = '',
   trunk = 'all',
   attributes,
   group,
@@ -287,8 +288,10 @@ const fetchCDRsForAccounts = async ({
       ? { accountRole: { [Op.in]: ['vendor', 'both'] } }
       : { accountRole: { [Op.in]: ['customer', 'both'] } };
 
+    const ownerFilter = accountOwner && accountOwner !== '' ? { accountOwner: accountOwner } : {};
+
     accounts = await Account.findAll({
-      where: { active: true, ...roleFilter },
+      where: { active: true, ...roleFilter, ...ownerFilter },
       attributes: [
         'id', 'accountId', 'accountName', 'accountRole', 'accountOwner',
         'customerCode', 'vendorCode', 'gatewayId',
@@ -408,6 +411,7 @@ exports.hourlyReport = async (req, res) => {
       endHour = 23, endMinute = 59,
       vendorReport = false,
       trunk = 'all',
+      accountOwner = '',
     } = req.body;
 
     const countryCodes = await getCountryCodes();
@@ -418,6 +422,7 @@ exports.hourlyReport = async (req, res) => {
       startDate, endDate,
       startHour, endHour, startMinute, endMinute,
       accountId, vendorReport, trunk,
+      accountOwner,
       attributes: [
         [H.hour, 'hour'],
         'calleee164',
@@ -473,7 +478,7 @@ exports.hourlyReport = async (req, res) => {
         attempts:     r.attempts,
         completed:    r.completed,
         asr:          r.attempts  > 0 ? parseFloat(((r.completed / r.attempts) * 100).toFixed(4)) : 0,
-        acd:          r.completed > 0 ? parseFloat((r.duration / r.completed).toFixed(4)) : 0,
+        acd:          r.completed > 0 ? parseFloat(((r.duration/60) / r.completed).toFixed(4)) : 0,
         duration:     r.duration,
         revenue:      parseFloat(r.revenue.toFixed(4)),
         cost:         parseFloat(r.cost.toFixed(4)),
@@ -512,7 +517,7 @@ exports.marginReport = async (req, res) => {
     const {
       startDate, endDate, accountId = 'all', country = 'all',
       startHour = 0, startMinute = 0, endHour = 23, endMinute = 59,
-      vendorReport = false, trunk = 'all',
+      vendorReport = false, trunk = 'all', accountOwner = '',
     } = req.body;
 
     const countryCodes = await getCountryCodes();
@@ -520,6 +525,7 @@ exports.marginReport = async (req, res) => {
     const cdrs = await fetchCDRsForAccounts({
       startDate, endDate, startHour, endHour, startMinute, endMinute,
       accountId, vendorReport, trunk,
+      accountOwner,
       attributes: [
         vendorReport ? 'agentaccount' : 'customeraccount',
         vendorReport ? 'agentname'    : 'customername',
@@ -583,7 +589,7 @@ exports.marginReport = async (req, res) => {
         attempts:      r.attempts,
         completed:     r.completed,
         asr:           r.attempts  > 0 ? parseFloat(((r.completed / r.attempts) * 100).toFixed(4)) : 0,
-        acd:           r.completed > 0 ? parseFloat((r.duration / r.completed).toFixed(4)) : 0,
+        acd:           r.completed > 0 ? parseFloat(((r.duration/60) / r.completed).toFixed(4)) : 0,
         duration:      r.duration,
         revenue:       parseFloat(r.revenue.toFixed(6)),
         cost:          parseFloat(r.cost.toFixed(6)),
@@ -624,14 +630,14 @@ exports.customerTrafficReport = async (req, res) => {
     const {
       startDate, endDate, accountId = 'all', country = 'all',
       startHour = 0, startMinute = 0, endHour = 23, endMinute = 59,
-      vendorReport = false, trunk = 'all',
+      vendorReport = false, trunk = 'all', accountOwner = '',
     } = req.body;
 
     const countryCodes = await getCountryCodes();
 
     const cdrs = await fetchCDRsForAccounts({
       startDate, endDate, startHour, endHour, startMinute, endMinute,
-      accountId, vendorReport, trunk,
+      accountId, vendorReport, trunk, accountOwner,
       attributes: [
         'customeraccount', 'customername',
         'agentaccount', 'agentname', 'calleee164',
@@ -686,7 +692,7 @@ exports.customerTrafficReport = async (req, res) => {
       const rev  = r.revenue;
       const cst  = r.cost;
       const margin = rev - cst;
-      const dur  = r.duration;
+      const dur  = r.duration/60;
       const comp = r.completed;
       data.push({
         custAccountCode:     r.customeraccount,
@@ -747,7 +753,7 @@ exports.customerOnlyTrafficReport = async (req, res) => {
     const {
       startDate, endDate, accountId = 'all', country = 'all',
       startHour = 0, startMinute = 0, endHour = 23, endMinute = 59,
-      trunk = 'all',
+      trunk = 'all', accountOwner = '',
     } = req.body;
 
     const countryCodes = await getCountryCodes();
@@ -755,6 +761,7 @@ exports.customerOnlyTrafficReport = async (req, res) => {
     const cdrs = await fetchCDRsForAccounts({
       startDate, endDate, startHour, endHour, startMinute, endMinute,
       accountId, vendorReport: false, trunk,
+      accountOwner,
       attributes: [
         'customeraccount', 'customername', 'calleee164',
         [fn('COUNT', col('*')),       'attempts'],
@@ -806,7 +813,7 @@ exports.customerOnlyTrafficReport = async (req, res) => {
       const rev  = r.revenue;
       const cst  = r.cost;
       const margin = rev - cst;
-      const dur  = r.duration;
+      const dur  = r.duration/60;
       const comp = r.completed;
       data.push({
         custAccountCode: r.customeraccount,
@@ -855,7 +862,7 @@ exports.vendorTrafficReport = async (req, res) => {
     const {
       startDate, endDate, accountId = 'all', country = 'all',
       startHour = 0, startMinute = 0, endHour = 23, endMinute = 59,
-      trunk = 'all',
+      trunk = 'all', accountOwner = '',
     } = req.body;
 
     const countryCodes = await getCountryCodes();
@@ -863,6 +870,7 @@ exports.vendorTrafficReport = async (req, res) => {
     const cdrs = await fetchCDRsForAccounts({
       startDate, endDate, startHour, endHour, startMinute, endMinute,
       accountId, vendorReport: true, trunk,
+      accountOwner,
       attributes: [
         'agentaccount', 'agentname', 'calleee164',
         [fn('COUNT', col('*')),       'attempts'],
@@ -914,7 +922,7 @@ exports.vendorTrafficReport = async (req, res) => {
       const rev  = r.revenue;
       const cst  = r.cost;
       const margin = rev - cst;
-      const dur  = r.duration;
+      const dur  = r.duration/60;
       const comp = r.completed;
       data.push({
         vendAccountCode: r.agentaccount,
@@ -966,7 +974,7 @@ exports.negativeMarginReport = async (req, res) => {
     const {
       startDate, endDate, accountId = 'all', country = 'all',
       startHour = 0, startMinute = 0, endHour = 23, endMinute = 59,
-      vendorReport = false, trunk = 'all',
+      vendorReport = false, trunk = 'all', accountOwner = '',
     } = req.body;
 
     const countryCodes = await getCountryCodes();
@@ -974,6 +982,7 @@ exports.negativeMarginReport = async (req, res) => {
     const cdrs = await fetchCDRsForAccounts({
       startDate, endDate, startHour, endHour, startMinute, endMinute,
       accountId, vendorReport, trunk,
+      accountOwner,
       attributes: [
         vendorReport ? 'agentaccount' : 'customeraccount',
         vendorReport ? 'agentname'    : 'customername',
@@ -1038,7 +1047,7 @@ exports.negativeMarginReport = async (req, res) => {
         attempts:      r.attempts,
         completed:     r.completed,
         asr:           r.attempts  > 0 ? parseFloat(((r.completed / r.attempts) * 100).toFixed(2)) : 0,
-        acd:           r.completed > 0 ? parseFloat((r.duration / r.completed).toFixed(4)) : 0,
+        acd:           r.completed > 0 ? parseFloat(((r.duration / 60) / r.completed).toFixed(4)) : 0,
         duration:      r.duration,
         revenue:       parseFloat(r.revenue.toFixed(6)),
         cost:          parseFloat(r.cost.toFixed(6)),
@@ -1076,7 +1085,7 @@ exports.negativeMarginReport = async (req, res) => {
 /* ===================== DEBUG ENDPOINT ===================== */
 exports.debugMapping = async (req, res) => {
   try {
-    const { accountId, vendorReport = false } = req.body;
+    const { accountId, vendorReport = false, accountOwner = '' } = req.body;
 
     if (!accountId || accountId === 'all') {
       return res.json({
@@ -1319,7 +1328,7 @@ exports.getAccountExposure = async (req, res) => {
 /* ===================== ALL ACCOUNTS EXPOSURE (PAGINATED) ===================== */
 exports.getAllAccountExposure = async (req, res) => {
   try {
-    const { startDate, endDate, page = 1, limit = 10 } = req.query;
+    const { startDate, endDate, accountOwner, page = 1, limit = 10 } = req.query;
 
     if (startDate && endDate && new Date(startDate) > new Date(endDate)) {
       return res.status(400).json({ success: false, error: 'Start date cannot be after end date' });
@@ -1337,7 +1346,7 @@ exports.getAllAccountExposure = async (req, res) => {
     );
 
     const allAccounts = await Account.findAll({
-      where: { active: true },
+      where: { active: true, ...(accountOwner && { accountOwner }) },
       attributes: [
         'id', 'accountId', 'accountName', 'accountRole',
         'customerCode', 'vendorCode', 'gatewayId',

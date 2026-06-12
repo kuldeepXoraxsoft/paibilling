@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect,useMemo, useState, useCallback } from "react";
 import {
   Badge,
   Box,
@@ -9,11 +9,12 @@ import {
   Spinner,
   Text,
 } from "@chakra-ui/react";
+import {MemoizedSelect as Select} from "../components/memoizedinput/memoizedinput";
 import useNotify from "../utils/notify";
 import { SearchIcon } from "@chakra-ui/icons";
 import DateRangePicker from "../components/formats/DateRangepicker";
 import PageNavBar from "../components/PageNavBar";
-import { fetchAllAccountExposure } from "../utils/api";
+import { fetchAllAccountExposure, fetchUsers } from "../utils/api";
 import DataTable from "../components/DataTable";
 
 const formatAmount = (amount) =>
@@ -194,6 +195,9 @@ const AccountExposure = () => {
   const [startDate, setStartDate] = useState(formatDateToYMD(yesterday));
   const [endDate, setEndDate] = useState(formatDateToYMD(today));
   const [loading, setLoading] = useState(false);
+  const [accountOwners, setAccountOwners] = useState([]);
+  const [ownersLoading, setOwnersLoading] = useState(false);
+  const [selectedOwner, setSelectedOwner] = useState('');
   const [data, setData] = useState([]);
   const [pagination, setPagination] = useState({
     total: 0,
@@ -201,6 +205,33 @@ const AccountExposure = () => {
     totalPages: 1,
   });
   const [hasCalculated, setHasCalculated] = useState(false);
+
+  const loadAccountOwners = useCallback(async () => {
+    setOwnersLoading(true);
+    try {
+      const data = await fetchUsers();
+      // API returns plain array directly, not data.users
+      if (Array.isArray(data)) {
+        setAccountOwners(data);
+      }
+    } catch (error) {
+      toast({ title: "Error loading account owners", description: error.message, status: "error", duration: 2000, isClosable: true });
+    } finally {
+      setOwnersLoading(false);
+    }
+  }, [toast]);
+
+  useEffect(() => {
+    loadAccountOwners();
+  }, [loadAccountOwners]);
+
+  const ownerOptions = useMemo(() => [
+    { value: "", label: "All account owners" },
+    ...accountOwners.map((u) => ({
+      value: String(u.id),
+      label: `${String(u.first_name).trim()} ${String(u.last_name).trim()}`,
+    })),
+  ], [accountOwners]);
 
   const fetchPage = async (pg = 1) => {
     if (startDate && endDate && new Date(startDate) > new Date(endDate)) {
@@ -217,6 +248,7 @@ const AccountExposure = () => {
     try {
       setLoading(true);
       const result = await fetchAllAccountExposure({
+        accountOwner: selectedOwner || undefined,
         startDate: startDate || undefined,
         endDate: endDate || undefined,
         page: pg,
@@ -265,6 +297,26 @@ const AccountExposure = () => {
       >
         <CardBody py={3} px={5}>
           <Flex align="center" gap={3} flexWrap="wrap">
+            <Text
+              fontSize="10px"
+              fontWeight="600"
+              color="gray.400"
+              textTransform="uppercase"
+              letterSpacing="0.07em"
+              whiteSpace="nowrap"
+            >
+              Account Owners
+            </Text>
+            <Select
+              size="xs" h="25px" w = "200px"
+                              value={selectedOwner}
+                              onChange={(e) => { setSelectedOwner(e.target.value); }}
+                              isDisabled={ownersLoading}
+                            >
+                              {ownerOptions.map((o) => (
+                                <option key={o.value} value={o.value}>{o.label}</option>
+                              ))}
+                            </Select>
             <Text
               fontSize="10px"
               fontWeight="600"

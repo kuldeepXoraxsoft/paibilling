@@ -8,9 +8,7 @@ import React, {
   useRef,
   forwardRef,
 } from "react";
-import {
-  Box,
-  Button,
+import {Box,Button,
   Badge,
   Card,
   CardBody,
@@ -40,6 +38,7 @@ import {
   Radio,
   RadioGroup,
   SimpleGrid,
+  Grid,
   Spinner,
   Stat,
   StatLabel,
@@ -49,6 +48,7 @@ import {
   VStack,
   Wrap,
   WrapItem,
+  Switch,
 } from "@chakra-ui/react";
 import { MemoizedInput as Input, MemoizedSelect as Select } from "../components/memoizedinput/memoizedinput";
 import PageNavBar from "../components/PageNavBar";
@@ -82,6 +82,7 @@ import {
 import DatePicker from "react-datepicker";
 import "react-datepicker/dist/react-datepicker.css";
 import {
+  fetchUsers,
   exportReport,
   fetchCountryCodes,
   fetchReportAccounts,
@@ -187,10 +188,8 @@ const formatPercentage = (value, decimals = 3) => {
 //   return [h, m, s].map((v) => String(v).padStart(2, "0")).join(":");
 // };
 
-const formatDuration = (minutes) => {
-  if (!minutes || minutes === 0) return "0 min";
-  return `${minutes} min`;
-};
+const formatDuration = (minutes) =>
+  !minutes ? "0 min" : `${Number(minutes).toFixed(3)} min`;
 
 const formatDateAsYmd = (date) =>
   `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
@@ -247,9 +246,10 @@ const buildHourlyColumns = () => [
   },
   {
     key:       "acd",
-    header:    "ACD (sec)",
+    header:    "ACD",
     isNumeric: true,
     minWidth:  "110px",
+    render:    (value) => formatDuration(value),
   },
   {
     key:       "duration",
@@ -487,6 +487,7 @@ const buildCustomerVendorColumns = (isVendorReport) => [
     header:    "ACD",
     isNumeric: true,
     minWidth:  "80px",
+    render:    (value) => formatDuration(value),
   },
   {
     key:       "revenue",
@@ -591,6 +592,7 @@ const buildCustomerOnlyColumns = () => [
     header:    "ACD",
     isNumeric: true,
     minWidth:  "80px",
+    render:    (value) => formatDuration(value),
   },
   {
     key:       "revenue",
@@ -674,9 +676,10 @@ const buildVendorOnlyColumns = () => [
   },
   {
     key:       "acd",
-    header:    "ACD (Sec)",
+    header:    "ACD",
     isNumeric: true,
     minWidth:  "100px",
+    render:    (value) => formatDuration(value),
   },
   {
     key:       "cost",
@@ -727,8 +730,11 @@ const Reports = () => {
   const [activeTab,             setActiveTab]             = useState(0);
   const [selectedAccount,       setSelectedAccount]       = useState("all");
   const [accounts,              setAccounts]              = useState({ customers: [], vendors: [] });
+  const [accountOwners,         setAccountOwners]         = useState([]);
+  const [ownersLoading,        setOwnersLoading]        = useState(false);
   const [accountsLoading,       setAccountsLoading]       = useState(false);
   const [isVendorReport,        setIsVendorReport]        = useState(false);
+  const [getDailyReport,         setGetDailyReport]       = useState(false);
   const [reportData,            setReportData]            = useState([]);
   const [reportSummary,         setReportSummary]         = useState({});
   const [loading,               setLoading]               = useState(false);
@@ -761,6 +767,7 @@ const Reports = () => {
     selectedCountry !== "all" ||
     selectedTrunk !== "all" ||
     isVendorReport ||
+    getDailyReport ||
     marginThreshold !== 0 ||
     sortConfig.key !== null;
 
@@ -771,6 +778,7 @@ const Reports = () => {
     setSelectedCountry("all");
     setSelectedTrunk("all");
     setIsVendorReport(false);
+    setGetDailyReport(false);
     setMarginThreshold(0);
     setSortConfig({ key: null, direction: "asc" });
     setPage(1);
@@ -779,6 +787,7 @@ const Reports = () => {
   // ── Effects ────────────────────────────────────────────────────────────────
 
   useEffect(() => { loadAccounts();       }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { loadAccountOwners(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { loadCountryOptions(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setPage(1); }, [searchTerm, sortConfig, reportData]);
 
@@ -790,11 +799,26 @@ const Reports = () => {
       const data = await fetchReportAccounts();
       if (data.success) setAccounts(data);
     } catch (error) {
-      toast({ title: "Error loading accounts", description: error.message, status: "error", duration: 5000, isClosable: true });
+      toast({ title: "Error loading accounts", description: error.message, status: "error", duration: 2000, isClosable: true });
     } finally {
       setAccountsLoading(false);
     }
   }, [toast]);
+
+  const loadAccountOwners = useCallback(async () => {
+  setOwnersLoading(true);
+  try {
+    const data = await fetchUsers();
+    // API returns plain array directly, not data.users
+    if (Array.isArray(data)) {
+      setAccountOwners(data);
+    }
+  } catch (error) {
+    toast({ title: "Error loading account owners", description: error.message, status: "error", duration: 2000, isClosable: true });
+  } finally {
+    setOwnersLoading(false);
+  }
+}, [toast]);
 
   const loadCountryOptions = useCallback(async () => {
     setCountryLoading(true);
@@ -842,7 +866,7 @@ const Reports = () => {
       if (!date) return;
       const minStartDate = getMinimumStartDate(dateRange.endDate);
       if (date < minStartDate) {
-        toast({ title: "Invalid start date", description: "Start date cannot be more than 2 months before end date", status: "warning", duration: 3000, isClosable: true });
+        toast({ title: "Invalid start date", description: "Start date cannot be more than 2 months before end date", status: "warning", duration: 2000, isClosable: true });
         setDateRange((prev) => ({ ...prev, startDate: minStartDate }));
         return;
       }
@@ -903,6 +927,7 @@ const Reports = () => {
   setSearchTerm("");
   setSortConfig({ key: null, direction: "asc" });
   setSelectedOwner("all");
+  setGetDailyReport(false);
   if (index === 4)      setIsVendorReport(false);
   else if (index === 5) setIsVendorReport(true);
   if (index !== 6) {
@@ -915,19 +940,19 @@ const Reports = () => {
 
   const handleGenerateReport = useCallback(async () => {
     if (!dateRange.startDate || !dateRange.endDate) {
-      toast({ title: "Date range required", description: "Please select start and end dates", status: "warning", duration: 3000, isClosable: true });
+      toast({ title: "Date range required", description: "Please select start and end dates", status: "warning", duration: 2000, isClosable: true });
       return;
     }
     if (dateRange.endDate < dateRange.startDate) {
-      toast({ title: "Invalid date range", description: "End date must be after start date", status: "warning", duration: 3000, isClosable: true });
+      toast({ title: "Invalid date range", description: "End date must be after start date", status: "warning", duration: 2000, isClosable: true });
       return;
     }
     if (dateRange.startDate < getMinimumStartDate(dateRange.endDate)) {
-      toast({ title: "Invalid date range", description: "Start date cannot be more than 2 months before end date", status: "warning", duration: 3000, isClosable: true });
+      toast({ title: "Invalid date range", description: "Start date cannot be more than 2 months before end date", status: "warning", duration: 2000, isClosable: true });
       return;
     }
     if (dateRange.endHour < dateRange.startHour) {
-      toast({ title: "Invalid hour range", description: "End hour must be after or equal to start hour", status: "warning", duration: 3000, isClosable: true });
+      toast({ title: "Invalid hour range", description: "End hour must be after or equal to start hour", status: "warning", duration: 2000, isClosable: true });
       return;
     }
     if (
@@ -935,13 +960,13 @@ const Reports = () => {
       dateRange.endHour === dateRange.startHour &&
       dateRange.endMinute < dateRange.startMinute
     ) {
-      toast({ title: "Invalid time range", description: "End time must be after start time", status: "warning", duration: 3000, isClosable: true });
+      toast({ title: "Invalid time range", description: "End time must be after start time", status: "warning", duration: 2000, isClosable: true });
       return;
     }
 
     const daysDiff = Math.ceil((dateRange.endDate - dateRange.startDate) / (1000 * 60 * 60 * 24));
     if (daysDiff > 62) {
-      toast({ title: "Large date range", description: "For better performance, please select a date range under 2 months", status: "warning", duration: 5000, isClosable: true });
+      toast({ title: "Large date range", description: "For better performance, please select a date range under 2 months", status: "warning", duration: 2000, isClosable: true });
     }
 
     // ── Tab 6: delegate to MissingGateways via trigger ──────────────────────
@@ -959,6 +984,10 @@ const Reports = () => {
             (isVendorReport ? acc.vendorCode : acc.customerCode) === selectedAccount
           )
         : null;
+
+        const accountOwnerId = selectedAccountObj
+  ? String(selectedAccountObj.accountOwner ?? "")
+  : selectedOwner !== "all" ? selectedOwner : "";
 
       const startPayload = utcSelectionToBackendPayload(
         dateRange.startDate,
@@ -981,8 +1010,9 @@ const Reports = () => {
         accountId:    selectedAccount,
         country:      selectedCountry,
         vendorReport: activeTab === 4 ? false : activeTab === 5 ? true : isVendorReport,
+        getDailyReport: activeTab === 0 ? false : getDailyReport,
         trunk:        selectedTrunk,
-        ownerName:    selectedAccountObj?.ownerName ?? "",
+        accountOwner: accountOwnerId,
       };
 
       const result = await generateReport(REPORT_TYPE_MAP[activeTab], params);
@@ -1021,7 +1051,7 @@ const Reports = () => {
           title:       "Report Generated Successfully",
           description: `${data.length} records processed`,
           status:      "success",
-          duration:    3000,
+          duration:    2000,
           isClosable:  true,
           position:    "top-right",
         });
@@ -1034,20 +1064,20 @@ const Reports = () => {
         title:       "Error generating report",
         description: error.message,
         status:      "error",
-        duration:    5000,
+        duration:    2000,
         isClosable:  true,
         position:    "top-right",
       });
     } finally {
       setLoading(false);
     }
-  }, [activeTab, accounts, dateRange, isVendorReport, selectedAccount, selectedCountry, selectedTrunk, toast]);
+  }, [activeTab, accounts, dateRange, accountOwners, selectedOwner, getDailyReport, isVendorReport, selectedAccount, selectedCountry, selectedTrunk, toast]);
 
   const handleExport = useCallback(async (format) => {
   const data = activeTab === 6 ? missingGatewayRows : filteredDataRef.current;
 
   if (!data.length) {
-    toast({ title: "No data to export", description: "Please generate a report first", status: "warning", duration: 3000, isClosable: true });
+    toast({ title: "No data to export", description: "Please generate a report first", status: "warning", duration: 2000, isClosable: true });
     return;
   }
   setExporting(true);
@@ -1073,13 +1103,13 @@ const Reports = () => {
     };
 
     await exportReport(data, format, fileName, meta);
-    toast({ title: "Export Complete", description: `Exported as ${format.toUpperCase()}`, status: "success", duration: 3000, isClosable: true });
+    toast({ title: "Export Complete", description: `Exported as ${format.toUpperCase()}`, status: "success", duration: 2000, isClosable: true });
   } catch (error) {
-    toast({ title: "Export Failed", description: error.message, status: "error", duration: 5000, isClosable: true });
+    toast({ title: "Export Failed", description: error.message, status: "error", duration: 2000, isClosable: true });
   } finally {
     setExporting(false);
   }
-}, [activeTab, missingGatewayRows, dateRange.endDate, dateRange.startDate, accounts, isVendorReport, selectedAccount, selectedTrunk, reportSummary, toast]);
+}, [activeTab, missingGatewayRows, dateRange.endDate, dateRange.startDate, accounts, getDailyReport, isVendorReport, selectedAccount, selectedTrunk, reportSummary, toast]);
 
   // ── Derived data ───────────────────────────────────────────────────────────
 
@@ -1158,7 +1188,7 @@ const Reports = () => {
       totalCalls,
       totalMargin,
       avgASR:  n > 0 ? sumASR / n : 0,
-      avgACD:  n > 0 ? sumACD / n : 0,
+      avgACD:  (n > 0 ? sumACD / n : 0).toFixed(3),
       topCustomers: Object.entries(customerMap)
         .sort((a, b) => b[1] - a[1])
         .slice(0, 5)
@@ -1187,9 +1217,9 @@ const Reports = () => {
     ],
     2: [
       { label: "Total Loss",         value: formatCurrency(Math.abs(reportSummary.totalLoss            ?? 0)), icon: WarningIcon,  color: "red"    },
-      { label: "Negative Calls",     value: reportSummary.negativeMarginCalls?.toLocaleString()         ?? "0", icon: CloseIcon,   color: "orange" },
-      { label: "Affected Customers", value: reportSummary.affectedCustomers?.toLocaleString()           ?? "0", icon: InfoIcon,    color: "yellow" },
-      { label: "Destinations",       value: reportSummary.affectedDestinations?.toLocaleString()        ?? "0", icon: FiGrid,      color: "cyan"   },
+      { label: "Negative Calls",     value: reportSummary.negativeMarginCalls?.toLocaleString()         ?? "0", icon: CloseIcon,   color: "blue" },
+      { label: "Affected Customers", value: reportSummary.affectedCustomers?.toLocaleString()           ?? "0", icon: InfoIcon,    color: "blue" },
+      { label: "Destinations",       value: reportSummary.affectedDestinations?.toLocaleString()        ?? "0", icon: FiGrid,      color: "blue"   },
     ],
     3: [
       { label: "Total Customers", value: reportSummary.totalCustomers?.toLocaleString() ?? "0", icon: FiList,         color: "blue"   },
@@ -1215,31 +1245,28 @@ const Reports = () => {
 
   const currentAccounts = isVendorReport ? accounts.vendors : accounts.customers;
 
-  const ownerOptions = useMemo(() => {
-    const uniqueOwners = [
-      ...new Set(
-        currentAccounts
-          .map((a) => String(a.ownerName || "").trim())
-          .filter(Boolean),
-      ),
-    ].sort((a, b) => a.localeCompare(b));
-
-    return [
-      { value: "all", label: "All Owners" },
-      ...uniqueOwners.map((o) => ({ value: o, label: o })),
-    ];
-  }, [currentAccounts]);
+    const ownerOptions = useMemo(() => [
+    { value: " ", label: "All Owners" },
+    ...accountOwners.map((u) => ({
+      value: String(u.id),
+      label: `${String(u.first_name).trim()} ${String(u.last_name).trim()}`,
+    })),
+  ], [accountOwners]);
 
   const ownerFilteredAccounts = useMemo(() =>
-    currentAccounts
-      .filter((a) => selectedOwner === "all" || String(a.ownerName || "").trim() === selectedOwner)
-      .sort((a, b) => {
-        const ownerCompare = String(a.ownerName || "").localeCompare(String(b.ownerName || ""));
-        return ownerCompare !== 0
-          ? ownerCompare
-          : String(a.accountName || "").localeCompare(String(b.accountName || ""));
-      }),
-  [currentAccounts, selectedOwner]);
+  currentAccounts
+    .filter((a) =>
+      selectedOwner === "all" || String(a.accountOwner) === String(selectedOwner)
+    )
+    .sort((a, b) => {
+      const ownerA = accountOwners.find((u) => String(u.id) === String(a.accountOwner));
+      const ownerB = accountOwners.find((u) => String(u.id) === String(b.accountOwner));
+      const nameA  = ownerA ? `${ownerA.first_name} ${ownerA.last_name}` : "";
+      const nameB  = ownerB ? `${ownerB.first_name} ${ownerB.last_name}` : "";
+      const cmp    = nameA.localeCompare(nameB);
+      return cmp !== 0 ? cmp : String(a.accountName || "").localeCompare(String(b.accountName || ""));
+    }),
+[currentAccounts, selectedOwner, accountOwners]);
 
   // ── Active columns ─────────────────────────────────────────────────────────
 
@@ -1283,111 +1310,153 @@ const Reports = () => {
   </Menu>
 }
       />
+<Box mt={6} px={2}>
 
-      <Box mt={6} px={2}>
-
-        {/* ── Report type selector + date / time controls ───────────────────── */}
-        <Flex
-          direction={{ base: "column", lg: "row" }}
-          gap={4}
-          align={{ base: "stretch", lg: "flex-end" }}
+  {/* ── Card 1: Report type + date/time ─────────────────────────── */}
+  <Box p={5} pb={1}>
+   
+    <Grid
+      templateColumns={{ base: "1fr", sm: "repeat(2, 1fr)", lg: "repeat(5, 1fr)" }}
+      gap={4}
+      alignItems="end"
+    >
+      {/* Report type */}
+      <FormControl>
+        <FormLabel fontSize="xs" fontWeight="500" color="gray.500" mb={2}>
+          Report type
+        </FormLabel>
+        <Select
+          size="sm" h="32px"
+          value={activeTab.toString()}
+          onChange={(e) => handleTabChange(parseInt(e.target.value, 10))}
         >
-          <FormControl maxW={{ base: "100%", md: "320px" }}>
-            <FormLabel fontSize="sm" mb={2}>Select Report Type</FormLabel>
-            <Select
-              size="sm"
-              value={activeTab.toString()}
-              onChange={(e) => handleTabChange(parseInt(e.target.value, 10))}
-            >
-              {REPORT_TYPES.map((t) => (
-                <option key={t.value} value={t.value}>{t.label}</option>
-              ))}
-            </Select>
-          </FormControl>
+          {REPORT_TYPES.map((t) => (
+            <option key={t.value} value={t.value}>{t.label}</option>
+          ))}
+        </Select>
+      </FormControl>
 
-          <Wrap spacing={4} justify="flex-start" align="flex-end">
-            {/* Start date */}
-            <WrapItem>
-              <Box>
-                <FormLabel fontSize="sm" display="flex" alignItems="center" gap={2} mb={2}>
-                  <FiCalendar />Start Date
-                </FormLabel>
-                <DatePicker
-                  selected={dateRange.startDate}
-                  onChange={handleStartDateChange}
-                  selectsStart
-                  startDate={dateRange.startDate}
-                  endDate={dateRange.endDate}
-                  minDate={getMinimumStartDate(dateRange.endDate)}
-                  maxDate={dateRange.endDate}
-                  dateFormat="dd-MM-yyyy"
-                  customInput={<DatePickerInput size="sm" w="130px" />}
-                />
-              </Box>
-            </WrapItem>
-
-            {/* End date */}
-            <WrapItem>
-              <Box>
-                <FormLabel fontSize="sm" display="flex" alignItems="center" gap={2} mb={2}>
-                  <FiCalendar />End Date
-                </FormLabel>
-                <DatePicker
-                  selected={dateRange.endDate}
-                  onChange={handleEndDateChange}
-                  selectsEnd
-                  startDate={dateRange.startDate}
-                  endDate={dateRange.endDate}
-                  minDate={dateRange.startDate}
-                  dateFormat="dd-MM-yyyy"
-                  customInput={<DatePickerInput size="sm" w="130px" />}
-                />
-              </Box>
-            </WrapItem>
-
-            {/* Time pickers — shown for all tabs including 6 */}
-            {activeTab === 0 ? (
-              <>
-                <HourPickerButton label="From (UTC)" hour={dateRange.startHour} onHourChange={setStartHour} />
-                <HourPickerButton label="To (UTC)"   hour={dateRange.endHour}   onHourChange={setEndHour} />
-              </>
-            ) : (
-              <>
-                <TimePickerButton label="From Time (UTC)" hour={dateRange.startHour} minute={dateRange.startMinute} onHourChange={setStartHour} onMinuteChange={setStartMinute} />
-                <TimePickerButton label="To Time (UTC)"   hour={dateRange.endHour}   minute={dateRange.endMinute}   onHourChange={setEndHour}   onMinuteChange={setEndMinute} />
-              </>
-            )}
-          </Wrap>
-        </Flex>
-
-        {/* ── Controls + content (shared for all tabs) ──────────────────────── */}
-        <ReportControls
-          activeTab={activeTab}
-          isVendorReport={isVendorReport}
-          setIsVendorReport={setIsVendorReport}
-          selectedAccount={selectedAccount}
-          setSelectedAccount={setSelectedAccount}
-          selectedOwner={selectedOwner}
-          setSelectedOwner={setSelectedOwner}
-          ownerOptions={ownerOptions}
-          selectedCountry={selectedCountry}
-          setSelectedCountry={setSelectedCountry}
-          countryOptions={countryOptions}
-          countryLoading={countryLoading}
-          selectedTrunk={selectedTrunk}
-          setSelectedTrunk={setSelectedTrunk}
-          accounts={ownerFilteredAccounts}
-          accountsLoading={accountsLoading}
-          marginThreshold={marginThreshold}
-          setMarginThreshold={setMarginThreshold}
-          hasActiveFilters={hasActiveFilters}
-          onClearFilters={handleClearFilters}
-          loading={loading}
+      {/* Start date */}
+      <FormControl>
+        <FormLabel fontSize="xs" fontWeight="500" color="gray.500" mb={2}
+          display="flex" alignItems="center" gap={1}>
+          <FiCalendar size={12} />Start date
+        </FormLabel>
+        <DatePicker
+          selected={dateRange.startDate}
+          onChange={handleStartDateChange}
+          selectsStart
           startDate={dateRange.startDate}
           endDate={dateRange.endDate}
-          onGenerate={handleGenerateReport}
-          cardBg={cardBg}
+          minDate={getMinimumStartDate(dateRange.endDate)}
+          maxDate={dateRange.endDate}
+          dateFormat="dd-MM-yyyy"
+          customInput={<DatePickerInput size="sm" w="full" />}
         />
+      </FormControl>
+
+      {/* End date */}
+      <FormControl>
+        <FormLabel fontSize="xs" fontWeight="500" color="gray.500" mb={2}
+          display="flex" alignItems="center" gap={1}>
+          <FiCalendar size={12} />End date
+        </FormLabel>
+        <DatePicker
+          selected={dateRange.endDate}
+          onChange={handleEndDateChange}
+          selectsEnd
+          startDate={dateRange.startDate}
+          endDate={dateRange.endDate}
+          minDate={dateRange.startDate}
+          dateFormat="dd-MM-yyyy"
+          customInput={<DatePickerInput size="sm" w="full" />}
+        />
+      </FormControl>
+
+      {/* From time */}
+      <FormControl>
+        <FormLabel fontSize="xs" fontWeight="500" color="gray.500" mb={2}
+          display="flex" alignItems="center" gap={1}>
+          <FiClock size={12} />From time (UTC)
+        </FormLabel>
+        {activeTab === 0 ? (
+          <Select
+            size="sm" h="32px"
+            value={String(dateRange.startHour)}
+            onChange={(e) => setStartHour(Number(e.target.value))}
+          >
+            {HOUR_OPTIONS.map((o) => (
+              <option key={o.value} value={o.value}>{o.label}</option>
+            ))}
+          </Select>
+        ) : (
+          <Input
+            type="time" size="sm" h="32px"
+            value={`${pad2(dateRange.startHour)}:${pad2(dateRange.startMinute)}`}
+            step={60}
+            onChange={(e) => {
+              const [h, m] = (e.target.value || "").split(":").map(Number);
+              if (!Number.isInteger(h) || !Number.isInteger(m)) return;
+              setStartHour(h);
+              setStartMinute(m);
+            }}
+          />
+        )}
+      </FormControl>
+
+      {/* To time */}
+      <FormControl>
+        <FormLabel fontSize="xs" fontWeight="500" color="gray.500" mb={2}
+          display="flex" alignItems="center" gap={1}>
+          <FiClock size={12} />To time (UTC)
+        </FormLabel>
+        {activeTab === 0 ? (
+          <Select
+            size="sm" h="32px"
+            value={String(dateRange.endHour)}
+            onChange={(e) => setEndHour(Number(e.target.value))}
+          >
+            {HOUR_OPTIONS.map((o) => (
+              <option key={o.value} value={o.value}>{o.label}</option>
+            ))}
+          </Select>
+        ) : (
+          <Input
+            type="time" size="sm" h="32px"
+            value={`${pad2(dateRange.endHour)}:${pad2(dateRange.endMinute)}`}
+            step={60}
+            onChange={(e) => {
+              const [h, m] = (e.target.value || "").split(":").map(Number);
+              if (!Number.isInteger(h) || !Number.isInteger(m)) return;
+              setEndHour(h);
+              setEndMinute(m);
+            }}
+          />
+        )}
+      </FormControl>
+    </Grid>
+  </Box>
+
+  {/* ── Card 2: Options + filters + actions ─────────────────────── */}
+  <ReportControls
+    activeTab={activeTab}
+    isVendorReport={isVendorReport}       setIsVendorReport={setIsVendorReport}
+    getDailyReport={getDailyReport}       setGetDailyReport={setGetDailyReport}
+    selectedAccount={selectedAccount}     setSelectedAccount={setSelectedAccount}
+    selectedOwner={selectedOwner}         setSelectedOwner={setSelectedOwner}
+    ownerOptions={ownerOptions}
+    selectedCountry={selectedCountry}     setSelectedCountry={setSelectedCountry}
+    countryOptions={countryOptions}       countryLoading={countryLoading}
+    selectedTrunk={selectedTrunk}         setSelectedTrunk={setSelectedTrunk}
+    accounts={ownerFilteredAccounts}      accountsLoading={accountsLoading}
+    marginThreshold={marginThreshold}     setMarginThreshold={setMarginThreshold}
+    hasActiveFilters={hasActiveFilters}   onClearFilters={handleClearFilters}
+    loading={loading}
+    startDate={dateRange.startDate}       endDate={dateRange.endDate}
+    onGenerate={handleGenerateReport}
+    cardBg={cardBg}
+    ownersLoading={ownersLoading}
+  />
 
         {activeTab === 6 ? (
           /* ── Missing Gateways ─────────────────────────────────────────────── */
@@ -1423,22 +1492,18 @@ const Reports = () => {
                 mutedColor={mutedColor}
               />
             )}
-
-            <Card bg={cardBg} border="1px" borderColor={borderColor}>
-              <CardHeader>
+            <Box mt={5} >
                 <Flex
+                  mb={3}
                   justify="space-between"
                   align={{ base: "stretch", md: "center" }}
                   gap={4}
                   direction={{ base: "column", md: "row" }}
                 >
                   <VStack align="start" spacing={1}>
-                    <Heading size="md">{REPORT_TITLES[activeTab] ?? "Report"}</Heading>
-                    <Text fontSize="sm" color={mutedColor}>
-                      Generated on {new Date().toLocaleDateString()} | Data range:{" "}
-                      {dateRange.startDate.toLocaleDateString()} to {dateRange.endDate.toLocaleDateString()}
-                    </Text>
-                    <Badge
+                    <HStack spacing={3} alignItems="center">
+                    <Text color={"gray.700"} fontWeight={600} size="md">{REPORT_TITLES[activeTab] ?? "Report"}</Text>
+                     <Badge
                       colorScheme={selectedTrunk === "all" ? "gray" : "blue"}
                       borderRadius="full"
                       px="8px" py="2px"
@@ -1446,6 +1511,12 @@ const Reports = () => {
                     >
                       Trunk: {selectedTrunk === "all" ? "All Trunks" : selectedTrunk}
                     </Badge>
+                    </HStack>
+                    <Text fontSize="sm" color={mutedColor}>
+                      Generated on {new Date().toLocaleDateString()} | Data range:{" "}
+                      {dateRange.startDate.toLocaleDateString()} to {dateRange.endDate.toLocaleDateString()}
+                    </Text>
+                   
                   </VStack>
 
                   <HStack spacing={3} align="center" justify={{ base: "flex-start", md: "flex-end" }}>
@@ -1471,9 +1542,7 @@ const Reports = () => {
                     </Badge>
                   </HStack>
                 </Flex>
-              </CardHeader>
 
-              <CardBody px={2}>
                 <DataTable
                   isLoading={loading}
                   columns={tableColumns}
@@ -1492,8 +1561,7 @@ const Reports = () => {
                   onPageChange={setPage}
                   onPageSizeChange={(size) => { setRowsPerPage(size); setPage(1); }}
                 />
-              </CardBody>
-            </Card>
+            </Box>
           </>
         )}
       </Box>
@@ -1504,170 +1572,216 @@ const Reports = () => {
 // ─── ReportControls ───────────────────────────────────────────────────────────
 
 const ReportControls = React.memo(({
-  activeTab, isVendorReport, setIsVendorReport,
+  activeTab, getDailyReport, setGetDailyReport, isVendorReport, setIsVendorReport,
   selectedAccount, setSelectedAccount,
   selectedOwner, setSelectedOwner, ownerOptions,
   selectedCountry, setSelectedCountry, countryOptions, countryLoading,
   selectedTrunk, setSelectedTrunk,
-  accounts, accountsLoading,
+  accounts, accountsLoading, ownersLoading,
   marginThreshold, setMarginThreshold,
   loading, startDate, endDate, onGenerate, onClearFilters, hasActiveFilters, cardBg,
-}) => (
-  <Box mb={4} p={4} bg={cardBg} shadow="sm" borderRadius="md">
-    <VStack spacing={6} align="stretch">
-      <Flex direction={{ base: "column", lg: "row" }} gap={6} align={{ base: "stretch", lg: "flex-end" }}>
+}) => {
+  const showReportSide   = [0, 1, 3, 6].includes(activeTab);
+  const showDailyToggle  = [1, 2, 3, 4, 5].includes(activeTab);
+  const showMarginInput  = activeTab === 2;
+  const showTopRow       = showReportSide || showDailyToggle || showMarginInput;
+  const showFilters      = activeTab !== 6;
 
-        {/* Report side — tabs 0, 1, 3, 6 */}
-        {[0, 1, 3, 6].includes(activeTab) && (
-          <FormControl>
-            <FormLabel display="flex" alignItems="center" gap={2}>
-              <FiFileText />Report Side
-            </FormLabel>
-            <RadioGroup
-              value={isVendorReport ? "vendor" : "customer"}
-              onChange={(val) => {
-                setIsVendorReport(val === "vendor");
-                setSelectedOwner("all");
-                setSelectedAccount("all");
-              }}
+  return (
+    <Box mb={4} p={5} pb={0} bg={cardBg}  borderRadius="lg">
+      <VStack spacing={4} align="stretch">
+
+        {/* ── Section label ── */}
+        {showTopRow && (
+          <>
+            <Grid
+              templateColumns={{ base: "1fr", sm: "repeat(2, 1fr)", lg: "repeat(3, 1fr)" }}
+              gap={5}
+              alignItems="end"
             >
-              <HStack spacing={6}>
-                <Radio value="customer">Customer</Radio>
-                <Radio value="vendor">Vendor</Radio>
-              </HStack>
-            </RadioGroup>
-          </FormControl>
+              {/* Report Side */}
+              {showReportSide && (
+                <FormControl>
+                  <FormLabel fontSize="xs" fontWeight="500" color="gray.500" mb={2}
+                    display="flex" alignItems="center" gap={1}>
+                    <FiFileText size={13} />Report side
+                  </FormLabel>
+                  <RadioGroup
+                    value={isVendorReport ? "vendor" : "customer"}
+                    onChange={(val) => {
+                      setIsVendorReport(val === "vendor");
+                      setSelectedOwner("all");
+                      setSelectedAccount("all");
+                    }}
+                  >
+                    <HStack spacing={5} h="32px" align="center">
+                      <Radio value="customer" size="sm">Customer</Radio>
+                      <Radio value="vendor"   size="sm">Vendor</Radio>
+                    </HStack>
+                  </RadioGroup>
+                </FormControl>
+              )}
+
+              {/* Daily toggle */}
+              {showDailyToggle && (
+                <FormControl>
+                  <FormLabel fontSize="xs" fontWeight="500" color="gray.500" mb={2}
+                    display="flex" alignItems="center" gap={1}>
+                    <FiCalendar size={13} />Daily breakdown
+                  </FormLabel>
+                  <HStack h="32px" align="center" spacing={3}>
+                    <Switch
+                      id="daily-toggle"
+                      size="sm"
+                      isChecked={getDailyReport}
+                      onChange={(e) => setGetDailyReport(e.target.checked)}
+                    />
+                    <FormLabel htmlFor="daily-toggle" mb={0} fontSize="sm" cursor="pointer">
+                      Daily report
+                    </FormLabel>
+                  </HStack>
+                </FormControl>
+              )}
+
+              {/* Negative margin threshold */}
+              {showMarginInput && (
+                <FormControl>
+                  <FormLabel fontSize="xs" fontWeight="500" color="gray.500" mb={2}
+                    display="flex" alignItems="center" gap={1}>
+                    <FiTrendingDown size={13} />Negative margin threshold
+                  </FormLabel>
+                  <NumberInput
+                    value={marginThreshold}
+                    onChange={(val) => setMarginThreshold(val)}
+                    precision={2} step={0.1} min={-100} max={0}
+                    size="sm" maxW="150px"
+                    borderRadius={"lg"}
+                  >
+                    <NumberInputField h="32px" />
+                    <NumberInputStepper>
+                      <NumberIncrementStepper />
+                      <NumberDecrementStepper />
+                    </NumberInputStepper>
+                  </NumberInput>
+                </FormControl>
+              )}
+            </Grid>
+
+            {/* <Divider /> */}
+          </>
         )}
 
-        {/* Account Owner — hidden for tab 6 */}
-        {activeTab !== 6 && (
-          <FormControl maxW={{ base: "100%", lg: "220px" }}>
-            <FormLabel>Account Owner</FormLabel>
-            <Select
-              size="sm"
-              value={selectedOwner}
-              onChange={(e) => {
-                setSelectedOwner(e.target.value);
-                setSelectedAccount("all");
-              }}
-              isDisabled={accountsLoading}
+        {/* ── Filters row ── */}
+        {showFilters && (
+          <>
+          
+
+            <Grid
+              templateColumns={{ base: "1fr", sm: "repeat(2, 1fr)", lg: "repeat(4, 1fr)" }}
+              gap={5}
+              alignItems="end"
             >
-              {ownerOptions.map((o) => (
-                <option key={o.value} value={o.value}>{o.label}</option>
-              ))}
-            </Select>
-          </FormControl>
+              <FormControl>
+                <FormLabel fontSize="xs" fontWeight="500" color="gray.500" mb={2}
+                  display="flex" alignItems="center" gap={1}>
+                  <Icon as={FiUser} boxSize={3} />Account owner
+                </FormLabel>
+                <Select
+                  size="sm" h="32px"
+                  value={selectedOwner}
+                  onChange={(e) => { setSelectedOwner(e.target.value); setSelectedAccount("all"); }}
+                  isDisabled={ownersLoading}
+                >
+                  {ownerOptions.map((o) => (
+                    <option key={o.value} value={o.value}>{o.label}</option>
+                  ))}
+                </Select>
+              </FormControl>
+
+              <FormControl>
+                <FormLabel fontSize="xs" fontWeight="500" color="gray.500" mb={2}
+                  display="flex" alignItems="center" gap={1}>
+                  <Icon as={FiUser} boxSize={3} />
+                  {isVendorReport ? "Vendor account" : "Customer account"}
+                </FormLabel>
+                <Select
+                  size="sm" h="32px"
+                  value={selectedAccount}
+                  onChange={(e) => setSelectedAccount(e.target.value)}
+                  isDisabled={accountsLoading}
+                  placeholder={accountsLoading ? "Loading…" : undefined}
+                >
+                  <option value="all">All accounts</option>
+                  {accounts.map((account) => {
+                    const code = isVendorReport ? account.vendorCode : account.customerCode;
+                    return (
+                      <option key={code} value={code}>
+                        {account.accountName} ({code})
+                      </option>
+                    );
+                  })}
+                </Select>
+              </FormControl>
+
+              <FormControl>
+                <FormLabel fontSize="xs" fontWeight="500" color="gray.500" mb={2}>
+                  Trunk
+                </FormLabel>
+                <Select
+                  size="sm" h="32px"
+                  value={selectedTrunk}
+                  onChange={(e) => setSelectedTrunk(e.target.value)}
+                  isDisabled={loading}
+                >
+                  {TRUNK_OPTIONS.map((o) => (
+                    <option key={o.value} value={o.value}>{o.label}</option>
+                  ))}
+                </Select>
+              </FormControl>
+
+              <CountrySearchSelect
+                label="Country"
+                value={selectedCountry}
+                options={countryOptions}
+                onChange={setSelectedCountry}
+                placeholder={countryLoading ? "Loading countries…" : "All countries"}
+                loading={countryLoading || loading}
+              />
+            </Grid>
+
+            <Divider />
+          </>
         )}
 
-        {/* Account selector — hidden for tab 6 */}
-        {activeTab !== 6 && (
-          <FormControl>
-            <FormLabel display="flex" alignItems="center" gap={2}>
-              <FiUser />{isVendorReport ? "Vendor Account" : "Customer Account"}
-            </FormLabel>
-            <Select
-              size="sm"
-              value={selectedAccount}
-              onChange={(e) => setSelectedAccount(e.target.value)}
-              isDisabled={accountsLoading}
-              placeholder={accountsLoading ? "Loading accounts…" : undefined}
-            >
-              <option value="all">All Accounts</option>
-              {accounts.map((account) => {
-                const code = isVendorReport ? account.vendorCode : account.customerCode;
-                return (
-                  <option key={code} value={code}>
-                    {account.accountName} ({code})
-                  </option>
-                );
-              })}
-            </Select>
-          </FormControl>
-        )}
+        {/* ── Actions ── */}
+        <Flex justify="flex-end" gap={3} wrap="wrap">
+          <Button
+            size="sm" h="32px"
+            leftIcon={<FiX />}
+            colorScheme="red"
+            variant="outline"
+            onClick={onClearFilters}
+            isDisabled={!hasActiveFilters}
+          >
+            Clear filters
+          </Button>
+          <Button
+            size="sm" h="32px"
+            leftIcon={<CalendarIcon />}
+            colorScheme="green"
+            onClick={onGenerate}
+            isDisabled={loading || accountsLoading || !startDate || !endDate}
+            isLoading={loading}
+            loadingText="Generating"
+          >
+            Generate report
+          </Button>
+        </Flex>
 
-        {/* Trunk — hidden for tab 6 */}
-        {activeTab !== 6 && (
-          <FormControl maxW={{ base: "100%", lg: "180px" }}>
-            <FormLabel>Trunk</FormLabel>
-            <Select
-              size="sm"
-              value={selectedTrunk}
-              onChange={(e) => setSelectedTrunk(e.target.value)}
-              isDisabled={loading}
-            >
-              {TRUNK_OPTIONS.map((o) => (
-                <option key={o.value} value={o.value}>{o.label}</option>
-              ))}
-            </Select>
-          </FormControl>
-        )}
-
-        {/* Country — hidden for tab 6 */}
-        {activeTab !== 6 && (
-          <CountrySearchSelect
-            label="Country"
-            value={selectedCountry}
-            options={countryOptions}
-            onChange={setSelectedCountry}
-            placeholder={countryLoading ? "Loading countries…" : "All Countries"}
-            loading={countryLoading || loading}
-          />
-        )}
-
-        {/* Negative margin threshold — tab 2 only */}
-        {activeTab === 2 && (
-          <FormControl>
-            <FormLabel fontWeight="medium" display="flex" alignItems="center" gap={2}>
-              <FiTrendingDown />Negative Margin Threshold
-            </FormLabel>
-            <NumberInput
-              value={marginThreshold}
-              onChange={(val) => setMarginThreshold(val)}
-              precision={2}
-              step={0.1}
-              min={-100}
-              max={0}
-              width="150px"
-            >
-              <NumberInputField />
-              <NumberInputStepper>
-                <NumberIncrementStepper />
-                <NumberDecrementStepper />
-              </NumberInputStepper>
-            </NumberInput>
-          </FormControl>
-        )}
-
-        <Button
-          alignSelf={{ base: "stretch", lg: "flex-end" }}
-          minW={{ base: "100%", lg: "180px" }}
-          size="sm"
-          leftIcon={<CalendarIcon />}
-          colorScheme="green"
-          onClick={onGenerate}
-          isDisabled={loading || accountsLoading || !startDate || !endDate}
-          isLoading={loading}
-          loadingText="Generating"
-        >
-          Generate Report
-        </Button>
-
-        <Button
-          alignSelf={{ base: "stretch", lg: "flex-end" }}
-          minW={{ base: "100%", lg: "180px" }}
-          size="sm"
-          leftIcon={<FiX />}
-          colorScheme="red"
-          variant="outline"
-          onClick={onClearFilters}
-          isDisabled={!hasActiveFilters}
-        >
-          Clear Filters
-        </Button>
-      </Flex>
-    </VStack>
-  </Box>
-));
+      </VStack>
+    </Box>
+  );
+});
 ReportControls.displayName = "ReportControls";
 
 // ─── DashboardMetrics ─────────────────────────────────────────────────────────
@@ -1678,11 +1792,11 @@ const DashboardMetrics = React.memo(({ metrics, cardBg, borderColor, mutedColor 
     : "0.000000";
 
   return (
-    <Box p={4} bg={cardBg} border="1px" borderColor={borderColor} borderRadius="md" shadow="lg" mb={2}>
-      <SimpleGrid columns={{ base: 1, md: 2, lg: 4 }} spacing={6}>
+    <Box p={4} bg={cardBg} border="1px" borderColor={borderColor} borderRadius="md"  mb={2}>
+      <SimpleGrid columns={{ base: 2, md: 2, lg: 4 }} spacing={6}>
         <Box>
           <Text fontSize="sm" color={mutedColor}>Profit Margin</Text>
-          <Heading size="md" color={metrics.totalMargin >= 0 ? "green.600" : "red.500"}>
+          <Heading size="md" color={metrics.totalMargin >= 0 ? "green.600" : "red.600"}>
             {formatCurrency(metrics.totalMargin)}
           </Heading>
           <Text fontSize="xs">{marginPct}% margin</Text>
@@ -1711,28 +1825,30 @@ DashboardMetrics.displayName = "DashboardMetrics";
 // ─── ReportSummaryCards ────────────────────────────────────────────────────────
 
 const ReportSummaryCards = React.memo(({ stats, cardBg, borderColor, mutedColor }) => (
-  <SimpleGrid columns={{ base: 1, md: 2, lg: 4 }} spacing={4} mb={4}>
+  <SimpleGrid columns={{ base: 2, md: 2, lg: 4 }} spacing={4} mb={4}>
     {stats.map((stat) => (
-      <Card
+      <Box
+        pt={4}
+        pl={4}
+        borderRadius="lg"
         key={stat.label}
         bg={cardBg}
         border="1px"
         borderColor={borderColor}
-        _hover={{ transform: "translateY(-2px)", boxShadow: "lg" }}
         transition="all 0.2s"
       >
-        <CardBody>
+        {/* <CardBody> */}
           <HStack justify="space-between" mb={2}>
-            <Box p={2} bg={`${stat.color}.100`} borderRadius="md">
-              <Icon as={stat.icon} color={`${stat.color}.500`} boxSize={5} />
+            <Box p={2} bg={"transparent"} borderRadius="md">
+              <Icon as={stat.icon} color={`${stat.color}.500`} boxSize={4} />
             </Box>
             <Stat>
               <StatLabel color={mutedColor} fontSize="sm">{stat.label}</StatLabel>
               <StatNumber fontSize="xl" color={`${stat.color}.500`}>{stat.value}</StatNumber>
             </Stat>
           </HStack>
-        </CardBody>
-      </Card>
+        {/* </CardBody> */}
+      </Box>
     ))}
   </SimpleGrid>
 ));
@@ -1743,7 +1859,7 @@ ReportSummaryCards.displayName = "ReportSummaryCards";
 const TimePickerButton = React.memo(({ label, hour, minute, onHourChange, onMinuteChange }) => (
   <WrapItem>
     <Box>
-      <FormLabel fontSize="sm" display="flex" alignItems="center" gap={2} mb={2}>
+      <FormLabel fontSize="xs" fontWeight="500" color="gray.500" display="flex" alignItems="center" gap={2} mb={2}>
         <FiClock />{label}
       </FormLabel>
       <InputGroup w="170px">
@@ -1777,7 +1893,7 @@ TimePickerButton.displayName = "TimePickerButton";
 const HourPickerButton = React.memo(({ label, hour, onHourChange }) => (
   <WrapItem>
     <Box>
-      <FormLabel fontSize="sm" display="flex" alignItems="center" gap={2} mb={2}>
+      <FormLabel fontSize="xs" fontWeight="500" color="gray.500" display="flex" alignItems="center" gap={2} mb={2}>
         <FiClock />{label}
       </FormLabel>
       <Box w="120px">
@@ -1883,7 +1999,7 @@ const CountrySearchSelect = React.memo(({
 
   return (
     <FormControl maxW={{ base: "100%", lg: "260px" }}>
-      <FormLabel>{label}</FormLabel>
+      <FormLabel fontSize="xs" fontWeight="500" color="gray.500" mb={2}>{label}</FormLabel>
       <Box ref={wrapperRef} position="relative">
         <InputGroup size="sm">
           <Input
@@ -1945,7 +2061,7 @@ const CountrySearchSelect = React.memo(({
                     onClick={() => handleSelect(option)}
                   >
                     <VStack spacing={0} align="start">
-                      <Text fontSize="sm" fontWeight={isSelected ? "700" : "500"}>
+                      <Text fontSize="xs" fontWeight="500" color="gray.500" mb={2}>
                         {option.label}
                       </Text>
                       {option.codes?.length > 0 && option.value !== "all" && (

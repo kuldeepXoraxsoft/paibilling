@@ -633,25 +633,26 @@ export const sendSOAEmail = async (params) => {
     throw error;
   }
 };
+   {/* single account's account exposure  */}
+// export const fetchAccountExposure = async (params = {}) => {
+//   try {
+//     return await fetchWithTokenRefresh(`${API_BASE_URL}/reports/account-exposure`, {
+//       method: 'POST',
+//       headers: {
+//         'Content-Type': 'application/json',
+//       },
+//       body: JSON.stringify(params),
+//     });
+//   } catch (error) {
+//     console.error('Error fetching account exposure:', error);
+//     throw error;
+//   }
+// };
 
-export const fetchAccountExposure = async (params = {}) => {
-  try {
-    return await fetchWithTokenRefresh(`${API_BASE_URL}/reports/account-exposure`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(params),
-    });
-  } catch (error) {
-    console.error('Error fetching account exposure:', error);
-    throw error;
-  }
-};
-
-export const fetchAllAccountExposure = async ({ startDate, endDate, page = 1, limit = 10 } = {}) => {
+export const fetchAllAccountExposure = async ({ accountOwner, startDate, endDate, page = 1, limit = 10 } = {}) => {
   try {
     const params = new URLSearchParams();
+    if (accountOwner) params.set('accountOwner', accountOwner);
     if (startDate) params.set('startDate', startDate);
     if (endDate)   params.set('endDate', endDate);
     params.set('page',  String(page));

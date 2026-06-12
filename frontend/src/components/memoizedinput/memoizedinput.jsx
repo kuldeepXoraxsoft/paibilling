@@ -55,7 +55,7 @@ const MemoizedInputBase = React.forwardRef(({
       <Input
         style={{ 'boxShadow': isInvalid ? '0 0 0 1.5px #EE5D50' : void 0, color, 'border': 'none' }}
         placeholder={placeholder}
-        _placeholder={{ 'color': color ?? '#000' }}
+        _placeholder={{ 'color': color ?? '#837d7d' }}
         value={controlledValue}
         name={name}
         minH='30px'
