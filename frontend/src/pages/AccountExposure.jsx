@@ -226,7 +226,7 @@ const AccountExposure = () => {
   }, [loadAccountOwners]);
 
   const ownerOptions = useMemo(() => [
-    { value: "", label: "All account owners" },
+    { value: "all", label: "All account owners" },
     ...accountOwners.map((u) => ({
       value: String(u.id),
       label: `${String(u.first_name).trim()} ${String(u.last_name).trim()}`,

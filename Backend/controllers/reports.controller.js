@@ -267,6 +267,7 @@ const fetchCDRsForAccounts = async ({
   accountId = 'all',
   vendorReport = false,
   accountOwner = '',
+  getDailyReport = false,
   trunk = 'all',
   attributes,
   group,
@@ -511,22 +512,27 @@ exports.hourlyReport = async (req, res) => {
   }
 };
 
-/* ===================== MARGIN REPORT ===================== */
+/* ===================== 1 MARGIN REPORT ===================== */
 exports.marginReport = async (req, res) => {
   try {
     const {
       startDate, endDate, accountId = 'all', country = 'all',
       startHour = 0, startMinute = 0, endHour = 23, endMinute = 59,
-      vendorReport = false, trunk = 'all', accountOwner = '',
+      vendorReport = false, trunk = 'all', accountOwner = '', getDailyReport = false,
     } = req.body;
 
     const countryCodes = await getCountryCodes();
 
+    const dateLit = sequelize.literal(
+      `TO_CHAR(TO_TIMESTAMP("CDR"."starttime"::bigint / 1000) AT TIME ZONE 'UTC', 'YYYY-MM-DD')`
+    );
+
     const cdrs = await fetchCDRsForAccounts({
       startDate, endDate, startHour, endHour, startMinute, endMinute,
       accountId, vendorReport, trunk,
-      accountOwner,
+      accountOwner, getDailyReport,
       attributes: [
+        ...(getDailyReport ? [[dateLit, 'date']] : []),
         vendorReport ? 'agentaccount' : 'customeraccount',
         vendorReport ? 'agentname'    : 'customername',
         'calleee164',
@@ -540,6 +546,7 @@ exports.marginReport = async (req, res) => {
         vendorReport ? 'agentaccount' : 'customeraccount',
         vendorReport ? 'agentname'    : 'customername',
         'calleee164',
+        ...(getDailyReport ? [dateLit] : []),
       ],
     });
 
@@ -557,10 +564,14 @@ exports.marginReport = async (req, res) => {
     for (let i = 0; i < filteredCdrs.length; i++) {
       const r = filteredCdrs[i];
       const destination = getCountryFromNumber(r.calleee164, countryCodes, true);
-      const key = `${r._account.accountId}|${destination}`;
+
+       const key = getDailyReport
+        ? `${r.date}|${r._account.accountId}|${destination}`
+        : `${r._account.accountId}|${destination}`;
 
       if (!groupedData[key]) {
         groupedData[key] = {
+          ...(getDailyReport ? { date: r.date } : {}),  
           accountCode: r._account.accountId,
           accountName: r._account.accountName,
           ownerName:   r._account.ownerName,
@@ -577,11 +588,15 @@ exports.marginReport = async (req, res) => {
     }
 
     const grouped = Object.values(groupedData);
+    if (getDailyReport) {
+      grouped.sort((a, b) => (a.date > b.date ? 1 : a.date < b.date ? -1 : 0));
+    }
     const data = [];
     for (let i = 0; i < grouped.length; i++) {
       const r = grouped[i];
       const margin = r.revenue - r.cost;
       data.push({
+        ...(getDailyReport ? { date: r.date } : {}),
         accountCode:   r.accountCode,
         accountName:   r.accountName,
         accountOwner:  r.ownerName,
@@ -623,31 +638,48 @@ exports.marginReport = async (req, res) => {
     res.status(500).json({ error: e.message });
   }
 };
-
-/* ===================== CUSTOMER TRAFFIC REPORT ===================== */
-exports.customerTrafficReport = async (req, res) => {
+/* ===================== 2 NEGATIVE MARGIN REPORT ===================== */
+exports.negativeMarginReport = async (req, res) => {
   try {
     const {
       startDate, endDate, accountId = 'all', country = 'all',
       startHour = 0, startMinute = 0, endHour = 23, endMinute = 59,
-      vendorReport = false, trunk = 'all', accountOwner = '',
+      vendorReport = false, trunk = 'all', accountOwner = '', getDailyReport = false,
     } = req.body;
 
     const countryCodes = await getCountryCodes();
 
+    // ── Use the same literal instance for both attributes and group ──────────
+    // Critical: Sequelize must see the exact same literal object reference
+    // in both places, otherwise it generates mismatched SQL.
+    const dateLit = sequelize.literal(
+      `TO_CHAR(TO_TIMESTAMP("CDR"."starttime"::bigint / 1000) AT TIME ZONE 'UTC', 'YYYY-MM-DD')`
+    );
+
+    const accountField = vendorReport ? 'agentaccount'  : 'customeraccount';
+    const nameField    = vendorReport ? 'agentname'     : 'customername';
+
     const cdrs = await fetchCDRsForAccounts({
       startDate, endDate, startHour, endHour, startMinute, endMinute,
-      accountId, vendorReport, trunk, accountOwner,
+      accountId, vendorReport, trunk, accountOwner, getDailyReport,
       attributes: [
-        'customeraccount', 'customername',
-        'agentaccount', 'agentname', 'calleee164',
-        [fn('COUNT', col('*')),       'attempts'],
-        [fn('SUM', H.completedCall),  'completed'],
-        [fn('SUM', H.durationSec),    'duration'],
-        [fn('SUM', H.revenue),        'revenue'],
-        [fn('SUM', H.cost),           'cost'],
+        ...(getDailyReport ? [[dateLit, 'date']] : []),
+        accountField,
+        nameField,
+        'calleee164',
+        [fn('COUNT', col('*')),      'attempts'],
+        [fn('SUM', H.completedCall), 'completed'],
+        [fn('SUM', H.durationSec),   'duration'],
+        [fn('SUM', H.revenue),       'revenue'],
+        [fn('SUM', H.cost),          'cost'],
       ],
-      group: ['customeraccount', 'customername', 'agentaccount', 'agentname', 'calleee164'],
+      group: [
+        // ── date MUST be first in group, matching attribute order ────────────
+        ...(getDailyReport ? [dateLit] : []),
+        accountField,
+        nameField,
+        'calleee164',
+      ],
     });
 
     const filteredCdrs = filterRowsByCountry(cdrs, countryCodes, country, true);
@@ -655,19 +687,155 @@ exports.customerTrafficReport = async (req, res) => {
     if (filteredCdrs.length === 0) {
       return res.json({
         success: true, data: [],
-        summary: { totalCustomers: 0, totalAttempts: 0, totalRevenue: 0, avgASR: 0 },
+        summary: { totalLoss: 0, negativeMarginCalls: 0, affectedCustomers: 0, affectedDestinations: 0 },
         message: 'No CDR records found for the selected criteria',
       });
     }
 
     const groupedData = {};
     for (let i = 0; i < filteredCdrs.length; i++) {
-      const r = filteredCdrs[i];
+      const r           = filteredCdrs[i];
       const destination = getCountryFromNumber(r.calleee164, countryCodes, true);
-      const key = `${r.customeraccount}|${r.agentaccount}|${destination}`;
+      const key         = getDailyReport
+        ? `${r.date}|${r._account.accountId}|${destination}`
+        : `${r._account.accountId}|${destination}`;
 
       if (!groupedData[key]) {
         groupedData[key] = {
+          ...(getDailyReport ? { date: r.date } : {}),
+          accountCode: r._account.accountId,
+          accountName: r._account.accountName,
+          ownerName:   r._account.ownerName,
+          destination,
+          attempts: 0, completed: 0, duration: 0, revenue: 0, cost: 0,
+        };
+      }
+      const g = groupedData[key];
+      g.attempts  += Number(r.attempts  || 0);
+      g.completed += Number(r.completed || 0);
+      g.duration  += Number(r.duration  || 0);
+      g.revenue   += Number(r.revenue   || 0);
+      g.cost      += Number(r.cost      || 0);
+    }
+
+    const grouped = Object.values(groupedData);
+
+    // ── Sort by date asc, then accountName ───────────────────────────────────
+    if (getDailyReport) {
+      grouped.sort((a, b) =>
+        a.date !== b.date
+          ? a.date.localeCompare(b.date)
+          : a.accountName.localeCompare(b.accountName)
+      );
+    }
+
+    const data = [];
+    for (let i = 0; i < grouped.length; i++) {
+      const r      = grouped[i];
+      const margin = r.revenue - r.cost;
+      if (margin >= 0) continue;
+      data.push({
+        ...(getDailyReport ? { date: r.date } : {}),
+        accountCode:   r.accountCode,
+        accountName:   r.accountName,
+        accountOwner:  r.ownerName,
+        destination:   r.destination,
+        attempts:      r.attempts,
+        completed:     r.completed,
+        asr:           r.attempts  > 0 ? parseFloat(((r.completed / r.attempts) * 100).toFixed(2)) : 0,
+        acd:           r.completed > 0 ? parseFloat(((r.duration / 60) / r.completed).toFixed(4)) : 0,
+        duration:      r.duration,
+        revenue:       parseFloat(r.revenue.toFixed(6)),
+        cost:          parseFloat(r.cost.toFixed(6)),
+        margin:        parseFloat(margin.toFixed(6)),
+        marginPercent: r.revenue > 0 ? parseFloat(((margin / r.revenue) * 100).toFixed(4)) : 0,
+      });
+    }
+
+    const accountSet     = new Set();
+    const destinationSet = new Set();
+    let totalLoss = 0, negativeMarginCalls = 0;
+    for (let i = 0; i < data.length; i++) {
+      totalLoss           += data[i].margin;
+      negativeMarginCalls += data[i].attempts;
+      accountSet.add(data[i].accountCode);
+      destinationSet.add(data[i].destination);
+    }
+
+    res.json({
+      success: true,
+      data,
+      summary: {
+        totalLoss,
+        negativeMarginCalls,
+        affectedCustomers:    accountSet.size,
+        affectedDestinations: destinationSet.size,
+      },
+    });
+  } catch (e) {
+    console.error('Negative Margin Report Error:', e);
+    res.status(500).json({ error: e.message });
+  }
+};
+
+/* ===================== 3 CUSTOMER TRAFFIC REPORT ===================== */
+exports.customerTrafficReport = async (req, res) => {
+  try {
+    const {
+      startDate, endDate, accountId = 'all', country = 'all',
+      startHour = 0, startMinute = 0, endHour = 23, endMinute = 59,
+      vendorReport = false, trunk = 'all', accountOwner = '', getDailyReport = false,
+    } = req.body;
+
+    const countryCodes = await getCountryCodes();
+
+    const dateLit = sequelize.literal(
+      `TO_CHAR(TO_TIMESTAMP("CDR"."starttime"::bigint / 1000) AT TIME ZONE 'UTC', 'YYYY-MM-DD')`
+    );
+
+    const cdrs = await fetchCDRsForAccounts({
+      startDate, endDate, startHour, endHour, startMinute, endMinute,
+      accountId, vendorReport, trunk, accountOwner, getDailyReport,
+      attributes: [
+        ...(getDailyReport ? [[dateLit, 'date']] : []),
+        'customeraccount', 'customername',
+        'agentaccount',    'agentname',
+        'calleee164',
+        [fn('COUNT', col('*')),      'attempts'],
+        [fn('SUM', H.completedCall), 'completed'],
+        [fn('SUM', H.durationSec),   'duration'],
+        [fn('SUM', H.revenue),       'revenue'],
+        [fn('SUM', H.cost),          'cost'],
+      ],
+      group: [
+        ...(getDailyReport ? [dateLit] : []),
+        'customeraccount', 'customername',
+        'agentaccount',    'agentname',
+        'calleee164',
+      ],
+    });
+
+    const filteredCdrs = filterRowsByCountry(cdrs, countryCodes, country, true);
+
+    if (filteredCdrs.length === 0) {
+      return res.json({
+        success: true, data: [],
+        summary: { totalCustomers: 0, totalAttempts: 0, totalRevenue: 0, totalCost: 0, avgASR: 0 },
+        message: 'No CDR records found for the selected criteria',
+      });
+    }
+
+    const groupedData = {};
+    for (let i = 0; i < filteredCdrs.length; i++) {
+      const r           = filteredCdrs[i];
+      const destination = getCountryFromNumber(r.calleee164, countryCodes, true);
+      const key         = getDailyReport
+        ? `${r.date}|${r.customeraccount}|${r.agentaccount}|${destination}`
+        : `${r.customeraccount}|${r.agentaccount}|${destination}`;
+
+      if (!groupedData[key]) {
+        groupedData[key] = {
+          ...(getDailyReport ? { date: r.date } : {}),
           customeraccount: r.customeraccount,
           customername:    vendorReport ? r.customername : r._account.accountName,
           agentaccount:    r.agentaccount,
@@ -678,23 +846,33 @@ exports.customerTrafficReport = async (req, res) => {
         };
       }
       const g = groupedData[key];
-      g.attempts  += Number(r.attempts);
-      g.completed += Number(r.completed);
-      g.duration  += Number(r.duration);
-      g.revenue   += Number(r.revenue);
-      g.cost      += Number(r.cost);
+      g.attempts  += Number(r.attempts  || 0);
+      g.completed += Number(r.completed || 0);
+      g.duration  += Number(r.duration  || 0);
+      g.revenue   += Number(r.revenue   || 0);
+      g.cost      += Number(r.cost      || 0);
     }
 
     const grouped = Object.values(groupedData);
+
+    if (getDailyReport) {
+      grouped.sort((a, b) =>
+        a.date !== b.date
+          ? a.date.localeCompare(b.date)
+          : a.customername.localeCompare(b.customername)
+      );
+    }
+
     const data = [];
     for (let i = 0; i < grouped.length; i++) {
-      const r    = grouped[i];
-      const rev  = r.revenue;
-      const cst  = r.cost;
+      const r      = grouped[i];
+      const rev    = r.revenue;
+      const cst    = r.cost;
       const margin = rev - cst;
-      const dur  = r.duration/60;
-      const comp = r.completed;
+      const dur    = r.duration / 60;
+      const comp   = r.completed;
       data.push({
+        ...(getDailyReport ? { date: r.date } : {}),
         custAccountCode:     r.customeraccount,
         vendAccountCode:     r.agentaccount,
         accountOwner:        r.ownerName,
@@ -747,30 +925,37 @@ exports.customerTrafficReport = async (req, res) => {
   }
 };
 
-/* ===================== CUSTOMER-ONLY TRAFFIC REPORT ===================== */
+/* ===================== 4 CUSTOMER-ONLY TRAFFIC REPORT ===================== */
 exports.customerOnlyTrafficReport = async (req, res) => {
   try {
     const {
       startDate, endDate, accountId = 'all', country = 'all',
       startHour = 0, startMinute = 0, endHour = 23, endMinute = 59,
-      trunk = 'all', accountOwner = '',
+      trunk = 'all', accountOwner = '', getDailyReport = false,
     } = req.body;
 
     const countryCodes = await getCountryCodes();
 
+    const dateLit = sequelize.literal(
+      `TO_CHAR(TO_TIMESTAMP("CDR"."starttime"::bigint / 1000) AT TIME ZONE 'UTC', 'YYYY-MM-DD')`
+    );
+
     const cdrs = await fetchCDRsForAccounts({
       startDate, endDate, startHour, endHour, startMinute, endMinute,
-      accountId, vendorReport: false, trunk,
-      accountOwner,
+      accountId, vendorReport: false, trunk, accountOwner, getDailyReport,
       attributes: [
+        ...(getDailyReport ? [[dateLit, 'date']] : []),
         'customeraccount', 'customername', 'calleee164',
-        [fn('COUNT', col('*')),       'attempts'],
-        [fn('SUM', H.completedCall),  'completed'],
-        [fn('SUM', H.durationSec),    'duration'],
-        [fn('SUM', H.revenue),        'revenue'],
-        [fn('SUM', H.cost),           'cost'],
+        [fn('COUNT', col('*')),      'attempts'],
+        [fn('SUM', H.completedCall), 'completed'],
+        [fn('SUM', H.durationSec),   'duration'],
+        [fn('SUM', H.revenue),       'revenue'],
+        [fn('SUM', H.cost),          'cost'],
       ],
-      group: ['customeraccount', 'customername', 'calleee164'],
+      group: [
+        ...(getDailyReport ? [dateLit] : []),
+        'customeraccount', 'customername', 'calleee164',
+      ],
     });
 
     const filteredCdrs = filterRowsByCountry(cdrs, countryCodes, country, true);
@@ -785,12 +970,15 @@ exports.customerOnlyTrafficReport = async (req, res) => {
 
     const groupedData = {};
     for (let i = 0; i < filteredCdrs.length; i++) {
-      const r = filteredCdrs[i];
+      const r              = filteredCdrs[i];
       const vendDestination = getCountryFromNumber(r.calleee164, countryCodes, true);
-      const key = `${r._account.accountId}|${vendDestination}`;
+      const key             = getDailyReport
+        ? `${r.date}|${r._account.accountId}|${vendDestination}`
+        : `${r._account.accountId}|${vendDestination}`;
 
       if (!groupedData[key]) {
         groupedData[key] = {
+          ...(getDailyReport ? { date: r.date } : {}),
           customeraccount: r.customeraccount,
           customername:    r._account.accountName,
           ownerName:       r._account.ownerName,
@@ -799,23 +987,33 @@ exports.customerOnlyTrafficReport = async (req, res) => {
         };
       }
       const g = groupedData[key];
-      g.attempts  += Number(r.attempts);
-      g.completed += Number(r.completed);
-      g.duration  += Number(r.duration);
-      g.revenue   += Number(r.revenue);
-      g.cost      += Number(r.cost);
+      g.attempts  += Number(r.attempts  || 0);
+      g.completed += Number(r.completed || 0);
+      g.duration  += Number(r.duration  || 0);
+      g.revenue   += Number(r.revenue   || 0);
+      g.cost      += Number(r.cost      || 0);
     }
 
     const grouped = Object.values(groupedData);
+
+    if (getDailyReport) {
+      grouped.sort((a, b) =>
+        a.date !== b.date
+          ? a.date.localeCompare(b.date)
+          : a.customername.localeCompare(b.customername)
+      );
+    }
+
     const data = [];
     for (let i = 0; i < grouped.length; i++) {
-      const r    = grouped[i];
-      const rev  = r.revenue;
-      const cst  = r.cost;
+      const r      = grouped[i];
+      const rev    = r.revenue;
+      const cst    = r.cost;
       const margin = rev - cst;
-      const dur  = r.duration/60;
-      const comp = r.completed;
+      const dur    = r.duration / 60;
+      const comp   = r.completed;
       data.push({
+        ...(getDailyReport ? { date: r.date } : {}),
         custAccountCode: r.customeraccount,
         accountOwner:    r.ownerName,
         customer:        r.customername,
@@ -856,30 +1054,37 @@ exports.customerOnlyTrafficReport = async (req, res) => {
   }
 };
 
-/* ===================== VENDOR-ONLY TRAFFIC REPORT ===================== */
+/* ===================== 5 VENDOR-ONLY TRAFFIC REPORT ===================== */
 exports.vendorTrafficReport = async (req, res) => {
   try {
     const {
       startDate, endDate, accountId = 'all', country = 'all',
       startHour = 0, startMinute = 0, endHour = 23, endMinute = 59,
-      trunk = 'all', accountOwner = '',
+      trunk = 'all', accountOwner = '', getDailyReport = false,
     } = req.body;
 
     const countryCodes = await getCountryCodes();
 
+    const dateLit = sequelize.literal(
+      `TO_CHAR(TO_TIMESTAMP("CDR"."starttime"::bigint / 1000) AT TIME ZONE 'UTC', 'YYYY-MM-DD')`
+    );
+
     const cdrs = await fetchCDRsForAccounts({
       startDate, endDate, startHour, endHour, startMinute, endMinute,
-      accountId, vendorReport: true, trunk,
-      accountOwner,
+      accountId, vendorReport: true, trunk, accountOwner, getDailyReport,
       attributes: [
+        ...(getDailyReport ? [[dateLit, 'date']] : []),
         'agentaccount', 'agentname', 'calleee164',
-        [fn('COUNT', col('*')),       'attempts'],
-        [fn('SUM', H.completedCall),  'completed'],
-        [fn('SUM', H.durationSec),    'duration'],
-        [fn('SUM', H.revenue),        'revenue'],
-        [fn('SUM', H.cost),           'cost'],
+        [fn('COUNT', col('*')),      'attempts'],
+        [fn('SUM', H.completedCall), 'completed'],
+        [fn('SUM', H.durationSec),   'duration'],
+        [fn('SUM', H.revenue),       'revenue'],
+        [fn('SUM', H.cost),          'cost'],
       ],
-      group: ['agentaccount', 'agentname', 'calleee164'],
+      group: [
+        ...(getDailyReport ? [dateLit] : []),
+        'agentaccount', 'agentname', 'calleee164',
+      ],
     });
 
     const filteredCdrs = filterRowsByCountry(cdrs, countryCodes, country, true);
@@ -887,19 +1092,22 @@ exports.vendorTrafficReport = async (req, res) => {
     if (filteredCdrs.length === 0) {
       return res.json({
         success: true, data: [],
-        summary: { totalVendors: 0, totalAttempts: 0, totalRevenue: 0, avgASR: 0 },
+        summary: { totalVendors: 0, totalAttempts: 0, totalRevenue: 0, totalCost: 0, avgASR: 0 },
         message: 'No CDR records found for the selected criteria',
       });
     }
 
     const groupedData = {};
     for (let i = 0; i < filteredCdrs.length; i++) {
-      const r = filteredCdrs[i];
+      const r          = filteredCdrs[i];
       const vendCountry = getCountryFromNumber(r.calleee164, countryCodes, true);
-      const key = `${r._account.accountId}|${vendCountry}`;
+      const key         = getDailyReport
+        ? `${r.date}|${r._account.accountId}|${vendCountry}`
+        : `${r._account.accountId}|${vendCountry}`;
 
       if (!groupedData[key]) {
         groupedData[key] = {
+          ...(getDailyReport ? { date: r.date } : {}),
           agentaccount:    r.agentaccount,
           agentname:       r._account.accountName,
           ownerName:       r._account.ownerName,
@@ -908,23 +1116,33 @@ exports.vendorTrafficReport = async (req, res) => {
         };
       }
       const g = groupedData[key];
-      g.attempts  += Number(r.attempts);
-      g.completed += Number(r.completed);
-      g.duration  += Number(r.duration);
-      g.revenue   += Number(r.revenue);
-      g.cost      += Number(r.cost);
+      g.attempts  += Number(r.attempts  || 0);
+      g.completed += Number(r.completed || 0);
+      g.duration  += Number(r.duration  || 0);
+      g.revenue   += Number(r.revenue   || 0);
+      g.cost      += Number(r.cost      || 0);
     }
 
     const grouped = Object.values(groupedData);
+
+    if (getDailyReport) {
+      grouped.sort((a, b) =>
+        a.date !== b.date
+          ? a.date.localeCompare(b.date)
+          : a.agentname.localeCompare(b.agentname)
+      );
+    }
+
     const data = [];
     for (let i = 0; i < grouped.length; i++) {
-      const r    = grouped[i];
-      const rev  = r.revenue;
-      const cst  = r.cost;
+      const r      = grouped[i];
+      const rev    = r.revenue;
+      const cst    = r.cost;
       const margin = rev - cst;
-      const dur  = r.duration/60;
-      const comp = r.completed;
+      const dur    = r.duration / 60;
+      const comp   = r.completed;
       data.push({
+        ...(getDailyReport ? { date: r.date } : {}),
         vendAccountCode: r.agentaccount,
         accountOwner:    r.ownerName,
         vendor:          r.agentname,
@@ -964,120 +1182,6 @@ exports.vendorTrafficReport = async (req, res) => {
     });
   } catch (e) {
     console.error('Vendor-only Traffic Error:', e);
-    res.status(500).json({ error: e.message });
-  }
-};
-
-/* ===================== NEGATIVE MARGIN REPORT ===================== */
-exports.negativeMarginReport = async (req, res) => {
-  try {
-    const {
-      startDate, endDate, accountId = 'all', country = 'all',
-      startHour = 0, startMinute = 0, endHour = 23, endMinute = 59,
-      vendorReport = false, trunk = 'all', accountOwner = '',
-    } = req.body;
-
-    const countryCodes = await getCountryCodes();
-
-    const cdrs = await fetchCDRsForAccounts({
-      startDate, endDate, startHour, endHour, startMinute, endMinute,
-      accountId, vendorReport, trunk,
-      accountOwner,
-      attributes: [
-        vendorReport ? 'agentaccount' : 'customeraccount',
-        vendorReport ? 'agentname'    : 'customername',
-        'calleee164',
-        [fn('COUNT', col('*')),       'attempts'],
-        [fn('SUM', H.completedCall),  'completed'],
-        [fn('SUM', H.durationSec),    'duration'],
-        [fn('SUM', H.revenue),        'revenue'],
-        [fn('SUM', H.cost),           'cost'],
-      ],
-      group: [
-        vendorReport ? 'agentaccount' : 'customeraccount',
-        vendorReport ? 'agentname'    : 'customername',
-        'calleee164',
-      ],
-    });
-
-    const filteredCdrs = filterRowsByCountry(cdrs, countryCodes, country, true);
-
-    if (filteredCdrs.length === 0) {
-      return res.json({
-        success: true, data: [],
-        summary: { totalLoss: 0, negativeMarginCalls: 0, affectedCustomers: 0, affectedDestinations: 0 },
-        message: 'No CDR records found for the selected criteria',
-      });
-    }
-
-    const groupedData = {};
-    for (let i = 0; i < filteredCdrs.length; i++) {
-      const r = filteredCdrs[i];
-      const destination = getCountryFromNumber(r.calleee164, countryCodes, true);
-      const key = `${r._account.accountId}|${destination}`;
-
-      if (!groupedData[key]) {
-        groupedData[key] = {
-          accountCode: r._account.accountId,
-          accountName: r._account.accountName,
-          ownerName:   r._account.ownerName,
-          destination,
-          attempts: 0, completed: 0, duration: 0, revenue: 0, cost: 0,
-        };
-      }
-      const g = groupedData[key];
-      g.attempts  += Number(r.attempts);
-      g.completed += Number(r.completed);
-      g.duration  += Number(r.duration);
-      g.revenue   += Number(r.revenue);
-      g.cost      += Number(r.cost);
-    }
-
-    const grouped = Object.values(groupedData);
-    const data = [];
-    for (let i = 0; i < grouped.length; i++) {
-      const r = grouped[i];
-      const margin = r.revenue - r.cost;
-      if (margin >= 0) continue; // filter negative margin only
-      data.push({
-        accountCode:   r.accountCode,
-        accountName:   r.accountName,
-        accountOwner:  r.ownerName,
-        destination:   r.destination,
-        attempts:      r.attempts,
-        completed:     r.completed,
-        asr:           r.attempts  > 0 ? parseFloat(((r.completed / r.attempts) * 100).toFixed(2)) : 0,
-        acd:           r.completed > 0 ? parseFloat(((r.duration / 60) / r.completed).toFixed(4)) : 0,
-        duration:      r.duration,
-        revenue:       parseFloat(r.revenue.toFixed(6)),
-        cost:          parseFloat(r.cost.toFixed(6)),
-        margin:        parseFloat(margin.toFixed(6)),
-        marginPercent: r.revenue > 0 ? parseFloat(((margin / r.revenue) * 100).toFixed(4)) : 0,
-      });
-    }
-
-    const accountSet     = new Set();
-    const destinationSet = new Set();
-    let totalLoss = 0, negativeMarginCalls = 0;
-    for (let i = 0; i < data.length; i++) {
-      totalLoss           += data[i].margin;
-      negativeMarginCalls += data[i].attempts;
-      accountSet.add(data[i].accountCode);
-      destinationSet.add(data[i].destination);
-    }
-
-    res.json({
-      success: true,
-      data,
-      summary: {
-        totalLoss,
-        negativeMarginCalls,
-        affectedCustomers:    accountSet.size,
-        affectedDestinations: destinationSet.size,
-      },
-    });
-  } catch (e) {
-    console.error('Negative Margin Report Error:', e);
     res.status(500).json({ error: e.message });
   }
 };
