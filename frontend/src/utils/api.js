@@ -7,6 +7,7 @@ const requestNotificationsRefresh = () => {
   }
 };
 
+
 let isRefreshing = false;
 let refreshPromise = null;
 
