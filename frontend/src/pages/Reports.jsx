@@ -752,7 +752,6 @@
     const [countryOptions,        setCountryOptions]        = useState([]);
     const [countryLoading,        setCountryLoading]        = useState(false);
     const [missingGatewayTrigger, setMissingGatewayTrigger] = useState(0);
-    const [filters]                                         = useState({ minASR: 0, maxASR: 100, minMargin: -100, maxMargin: 100 });
     const [missingGatewayRows, setMissingGatewayRows] = useState([]);
 
     const toast       = useNotify();
@@ -1130,42 +1129,42 @@ const hasActiveFilters =
     // ── Derived data ───────────────────────────────────────────────────────────
 
     const filteredData = useMemo(() => {
-      let data = [...reportData];
+  let data = [...reportData];
 
-      if (searchTerm.trim()) {
-        const term = searchTerm.toLowerCase();
-        data = data.filter((row) =>
-          Object.values(row).some((v) => v != null && v.toString().toLowerCase().includes(term)),
-        );
-      }
+  if (searchTerm.trim()) {
+    const term = searchTerm.toLowerCase();
+    data = data.filter((row) =>
+      Object.values(row).some((v) => v != null && v.toString().toLowerCase().includes(term)),
+    );
+  }
 
-      data = data.filter((row) => {
-        const asr    = parseFloat(row.asr            ?? row.ASR           ?? 0);
-        const margin = parseFloat(row.marginPercent   ?? row.MarginPercent ?? 0);
-        return (
-          asr    >= filters.minASR    &&
-          asr    <= filters.maxASR    &&
-          margin >= filters.minMargin &&
-          margin <= filters.maxMargin
-        );
-      });
+  // ── REMOVED: the ASR/marginPercent range filter ──────────────────────────
+  // This filter used a hardcoded { minASR: 0, maxASR: 100, minMargin: -100,
+  // maxMargin: 100 } with no UI control to change it. For daily-breakdown
+  // reports, low-traffic days produce tiny revenue denominators, so
+  // marginPercent = (margin/revenue)*100 can legitimately swing far outside
+  // ±100% (e.g. -24,900% on a $0.02 revenue day). Those rows were being
+  // silently dropped — explaining why 300-350 backend rows shrank to ~100
+  // displayed rows. The filter added no value since users can't adjust it,
+  // so it's removed entirely. If you later want an ASR/margin range filter,
+  // expose it as a real control and only apply it then.
 
-      if (sortConfig.key) {
-        data.sort((a, b) => {
-          const av  = a[sortConfig.key];
-          const bv  = b[sortConfig.key];
-          const an  = parseFloat(av);
-          const bn  = parseFloat(bv);
-          const num = !isNaN(an) && !isNaN(bn);
-          if (num ? an < bn : av < bv) return sortConfig.direction === "asc" ? -1 : 1;
-          if (num ? an > bn : av > bv) return sortConfig.direction === "asc" ?  1 : -1;
-          return 0;
-        });
-      }
+  if (sortConfig.key) {
+    data.sort((a, b) => {
+      const av  = a[sortConfig.key];
+      const bv  = b[sortConfig.key];
+      const an  = parseFloat(av);
+      const bn  = parseFloat(bv);
+      const num = !isNaN(an) && !isNaN(bn);
+      if (num ? an < bn : av < bv) return sortConfig.direction === "asc" ? -1 : 1;
+      if (num ? an > bn : av > bv) return sortConfig.direction === "asc" ?  1 : -1;
+      return 0;
+    });
+  }
 
-      filteredDataRef.current = data;
-      return data;
-    }, [reportData, searchTerm, sortConfig, filters]);
+  filteredDataRef.current = data;
+  return data;
+}, [reportData, searchTerm, sortConfig]);
 
     const paginatedData = useMemo(() => {
       const start = (page - 1) * rowsPerPage;
@@ -1564,23 +1563,24 @@ const hasActiveFilters =
                   </Flex>
 
                   <DataTable
-                    isLoading={loading}
-                    columns={tableColumns}
-                    data={paginatedData}
-                    actions={false}
-                    emptyMessage={
-                      reportData.length === 0
-                        ? "No report data yet."
-                        : "No records match your search criteria."
-                    }
-                    striped
-                    height="500px"
-                    page={page}
-                    pageSize={rowsPerPage}
-                    total={filteredData.length}
-                    onPageChange={setPage}
-                    onPageSizeChange={(size) => { setRowsPerPage(size); setPage(1); }}
-                  />
+  isLoading={loading}
+  columns={tableColumns}
+  data={paginatedData}
+  actions={false}
+  emptyMessage={
+    reportData.length === 0
+      ? "No report data yet."
+      : "No records match your search criteria."
+  }
+  striped
+  height="500px"
+  serverPagination
+  page={page}
+  pageSize={rowsPerPage}
+  total={filteredData.length}
+  onPageChange={setPage}
+  onPageSizeChange={(size) => { setRowsPerPage(size); setPage(1); }}
+/>
               </Box>
             </>
           )}
