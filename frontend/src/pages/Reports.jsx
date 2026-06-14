@@ -1138,18 +1138,6 @@ const hasActiveFilters =
       Object.values(row).some((v) => v != null && v.toString().toLowerCase().includes(term)),
     );
   }
-
-  // ── REMOVED: the ASR/marginPercent range filter ──────────────────────────
-  // This filter used a hardcoded { minASR: 0, maxASR: 100, minMargin: -100,
-  // maxMargin: 100 } with no UI control to change it. For daily-breakdown
-  // reports, low-traffic days produce tiny revenue denominators, so
-  // marginPercent = (margin/revenue)*100 can legitimately swing far outside
-  // ±100% (e.g. -24,900% on a $0.02 revenue day). Those rows were being
-  // silently dropped — explaining why 300-350 backend rows shrank to ~100
-  // displayed rows. The filter added no value since users can't adjust it,
-  // so it's removed entirely. If you later want an ASR/margin range filter,
-  // expose it as a real control and only apply it then.
-
   if (sortConfig.key) {
     data.sort((a, b) => {
       const av  = a[sortConfig.key];
