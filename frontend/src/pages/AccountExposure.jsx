@@ -37,7 +37,6 @@ const formatDateToYMD = (date) => {
   return `${y}-${m}-${d}`;
 };
 
-
 const accountRoleLabel = {
   customer: "Customer",
   vendor: "Vendor",
