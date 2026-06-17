@@ -1133,6 +1133,10 @@ exports.downloadInvoice = async (req, res) => {
 exports.sendInvoiceEmail = async (req, res) => {
   try {
     const { id } = req.params;
+    const {
+      recipients: recipientsOverride,
+      cc: ccOverride,
+    } = req.body || {};
     const isNumeric = /^\d+$/.test(id);
     if (!isNumeric) {
       return res
@@ -1168,40 +1172,31 @@ exports.sendInvoiceEmail = async (req, res) => {
       },
     });
 
-    const recipients = EmailService.getBillingRecipients(
-      account || {},
-      invoice,
-    );
-    if (recipients.length === 0) {
-      return res
-        .status(400)
-        .json({
-          success: false,
-          error: "Customer has no billing email address",
-        });
+    const recipients = Array.isArray(recipientsOverride) && recipientsOverride.length > 0
+      ? recipientsOverride
+      : EmailService.getBillingRecipients(account || {}, invoice);
+
+   if (recipients.length === 0) {
+      return res.status(400).json({ success: false, error: "No recipient email address provided" });
     }
 
-    await EmailService.sendInvoiceWithAttachment(
-      recipients,
-      invoice,
-      pdfBuffer,
-    );
+   const cc = Array.isArray(ccOverride) && ccOverride.length > 0
+      ? ccOverride
+      : [];
 
-    // Keep paid invoices as paid; all other statuses become sent after successful delivery.
+    await EmailService.sendInvoiceWithAttachment(recipients, invoice, pdfBuffer, cc);
+
     if (String(invoice.status || "").toLowerCase() !== "paid") {
       await invoice.update({ status: "sent" });
     }
 
     res.json({
       success: true,
-      message: `Invoice email sent to ${recipients.join(", ")}`,
+      message: `Invoice email sent to ${recipients.join(", ")}${cc.length ? ` (CC: ${cc.join(", ")})` : ""}`,
     });
   } catch (error) {
     console.error("Send Invoice Email Error:", error);
-    res.status(500).json({
-      success: false,
-      error: error.message,
-    });
+    res.status(500).json({ success: false, error: error.message });
   }
 };
 

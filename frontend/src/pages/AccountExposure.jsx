@@ -16,6 +16,7 @@ import DateRangePicker from "../components/formats/DateRangepicker";
 import PageNavBar from "../components/PageNavBar";
 import { fetchAllAccountExposure, fetchUsers } from "../utils/api";
 import DataTable from "../components/DataTable";
+import { useAuth } from "../context/AuthContext";
 
 const formatAmount = (amount) =>
   Number(amount || 0).toLocaleString("en-US", {
@@ -187,6 +188,7 @@ const COLUMNS = [
 const PAGE_SIZE = 10;
 
 const AccountExposure = () => {
+  const { user } = useAuth();
   const toast = useNotify();
   const today = new Date();
   const yesterday = new Date();
@@ -199,6 +201,7 @@ const AccountExposure = () => {
   const [ownersLoading, setOwnersLoading] = useState(false);
   const [selectedOwner, setSelectedOwner] = useState('');
   const [data, setData] = useState([]);
+  const isAdmin = user?.role === "admin";
   const [pagination, setPagination] = useState({
     total: 0,
     page: 1,
@@ -207,10 +210,22 @@ const AccountExposure = () => {
   const [hasCalculated, setHasCalculated] = useState(false);
 
   const loadAccountOwners = useCallback(async () => {
+    if (!user) return;
+  
+    if (user.role !== "admin") {
+      // Non-admin: set only themselves, pre-select their id
+      setAccountOwners([{
+        id:         user.id,
+        first_name: user.firstName,
+        last_name:  user.lastName,
+      }]);
+      setSelectedOwner(String(user.id));
+      return;
+    }
+  
     setOwnersLoading(true);
     try {
       const data = await fetchUsers();
-      // API returns plain array directly, not data.users
       if (Array.isArray(data)) {
         setAccountOwners(data);
       }
@@ -219,19 +234,19 @@ const AccountExposure = () => {
     } finally {
       setOwnersLoading(false);
     }
-  }, [toast]);
+  }, [toast, user]);
 
-  useEffect(() => {
-    loadAccountOwners();
-  }, [loadAccountOwners]);
+  useEffect(() => { if (user) loadAccountOwners(); }, [user]);
 
-  const ownerOptions = useMemo(() => [
-    { value: "", label: "All account owners" },
-    ...accountOwners.map((u) => ({
+  const ownerOptions = useMemo(() => {
+    const options = accountOwners.map((u) => ({
       value: String(u.id),
       label: `${String(u.first_name).trim()} ${String(u.last_name).trim()}`,
-    })),
-  ], [accountOwners]);
+    }));
+    return isAdmin
+      ? [{ value: "", label: "All Account Owners" }, ...options]
+      : options;
+  }, [accountOwners, isAdmin]);
 
   const fetchPage = async (pg = 1) => {
     if (startDate && endDate && new Date(startDate) > new Date(endDate)) {
@@ -308,15 +323,15 @@ const AccountExposure = () => {
               Account Owners
             </Text>
             <Select
-              size="xs" h="25px" w = "200px"
-                              value={selectedOwner}
-                              onChange={(e) => { setSelectedOwner(e.target.value); }}
-                              isDisabled={ownersLoading}
-                            >
-                              {ownerOptions.map((o) => (
-                                <option key={o.value} value={o.value}>{o.label}</option>
-                              ))}
-                            </Select>
+              size="sm" h="32px"
+              value={selectedOwner}
+              onChange={(e) => { setSelectedOwner(e.target.value); setSelectedAccount("all"); }}
+              isDisabled={ownersLoading || !isAdmin}   // ← non-admin locked
+            >
+              {ownerOptions.map((o) => (
+                <option key={o.value} value={o.value}>{o.label}</option>
+              ))}
+            </Select>
             <Text
               fontSize="10px"
               fontWeight="600"

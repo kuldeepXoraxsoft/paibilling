@@ -79,6 +79,7 @@
     FiTrendingUp,
     FiUser,
     FiX,
+    FiMapPin,
   } from "react-icons/fi";
   import DatePicker from "react-datepicker";
   import "react-datepicker/dist/react-datepicker.css";
@@ -208,6 +209,12 @@
     return { date: formatDateAsYmd(date), hour, minute };
   };
 
+  const formatTimetominutes = (seconds) => {
+    if (!seconds || seconds === 0) return "0 min";
+    const minutes = seconds / 60;
+    return `${Number(minutes).toFixed(3)} min`;
+  };
+
   // ─── Column definitions ───────────────────────────────────────────────────────
 
   const buildHourlyColumns = () => [
@@ -255,10 +262,10 @@
     },
     {
       key:       "duration",
-      header:    "Duration (sec)",
+      header:    "Duration (Min)",
       isNumeric: true,
       minWidth:  "130px",
-      render:    (value) => formatNumber(value),
+      render:    (value) => formatTimetominutes(value),
     },
     {
       key:       "revenue",
@@ -287,12 +294,7 @@
     },
   ];
 
-  const buildMarginColumns = () => [
-    {
-      key:      "accountName",
-      header:   "Customer",
-      minWidth: "160px",
-    },
+  const buildMarginColumns = (DestinationBreakdown = false) => [
     {
       key:      "accountOwner",
       header:   "Account Owner",
@@ -300,10 +302,11 @@
       render:   (value) => value ?? "—",
     },
     {
-      key:      "destination",
-      header:   "Destination",
-      minWidth: "140px",
+      key:      "accountName",
+      header:   "Customer",
+      minWidth: "160px",
     },
+   ...(DestinationBreakdown ? [{ key: "destination", header: "Destination", minWidth: "140px" }] : []),
     {
       key:       "attempts",
       header:    "Attempts",
@@ -354,10 +357,10 @@
     },
     {
       key:       "duration",
-      header:    "Duration (Sec)",
+      header:    "Duration (Min)",
       isNumeric: true,
       minWidth:  "130px",
-      render:    (value) => formatNumber(value),
+      render:    (value) => formatTimetominutes(value),
     },
   ];
 
@@ -368,15 +371,15 @@
       minWidth: "120px",
     },
     {
-      key:      "accountName",
-      header:   "Customer",
-      minWidth: "160px",
-    },
-    {
       key:      "accountOwner",
       header:   "Account Owner",
       minWidth: "140px",
       render:   (value) => value ?? "—",
+    },
+    {
+      key:      "accountName",
+      header:   "Customer",
+      minWidth: "160px",
     },
     {
       key:      "destination",
@@ -543,16 +546,16 @@
 
   const buildCustomerOnlyColumns = () => [
     {
-      key:      "customer",
-      header:   "Customer",
-      minWidth: "150px",
-      render:   (value) => <Text fontSize="xs">{value}</Text>,
-    },
-    {
       key:      "accountOwner",
       header:   "Account Owner",
       minWidth: "140px",
       render:   (value) => <Text fontSize="xs">{value ?? "—"}</Text>,
+    },
+    {
+      key:      "customer",
+      header:   "Customer",
+      minWidth: "150px",
+      render:   (value) => <Text fontSize="xs">{value}</Text>,
     },
     {
       key:      "vendDestination",
@@ -732,6 +735,7 @@
     });
     const [activeTab,             setActiveTab]             = useState(0);
     const [selectedAccount,       setSelectedAccount]       = useState("all");
+    const [DestinationBreakdown,   setDestinationBreakdown]   = useState(false);
     const [accounts,              setAccounts]              = useState({ customers: [], vendors: [] });
     const [accountOwners,         setAccountOwners]         = useState([]);
     const [ownersLoading,        setOwnersLoading]        = useState(false);
@@ -772,12 +776,14 @@ const hasActiveFilters =
   selectedTrunk !== "all" ||
   isVendorReport ||
   getDailyReport ||
+  DestinationBreakdown ||        // ← add this
   marginThreshold !== 0 ||
   sortConfig.key !== null;
 
     const handleClearFilters = useCallback(() => {
   setSearchTerm("");
   setSelectedAccount("all");
+  setDestinationBreakdown(false);
   if (user?.role === "admin") setSelectedOwner("all");
   setSelectedCountry("all");
   setSelectedTrunk("all");
@@ -942,8 +948,9 @@ const hasActiveFilters =
   setReportSummary({});
   setSearchTerm("");
   setSortConfig({ key: null, direction: "asc" });
-  if (user?.role === "admin") setSelectedOwner("all");   // ← guard added
+  if (user?.role === "admin") setSelectedOwner("all");
   setGetDailyReport(false);
+  setDestinationBreakdown(false); // ← add this
   if (index === 4)      setIsVendorReport(false);
   else if (index === 5) setIsVendorReport(true);
   if (index !== 6) {
@@ -1029,6 +1036,7 @@ const hasActiveFilters =
           getDailyReport: activeTab === 0 ? false : getDailyReport,
           trunk:        selectedTrunk,
           accountOwner: accountOwnerId,
+          DestinationBreakdown: activeTab !== 1 ? false : DestinationBreakdown, // Only for Tab 1
         };
 
         const result = await generateReport(REPORT_TYPE_MAP[activeTab], params);
@@ -1087,7 +1095,7 @@ const hasActiveFilters =
       } finally {
         setLoading(false);
       }
-    }, [activeTab, accounts, dateRange, accountOwners, selectedOwner, getDailyReport, isVendorReport, selectedAccount, selectedCountry, selectedTrunk, toast]);
+    }, [activeTab, accounts, dateRange, accountOwners, selectedOwner, getDailyReport,DestinationBreakdown, isVendorReport, selectedAccount, selectedCountry, selectedTrunk, toast]);
 
     const handleExport = useCallback(async (format) => {
     const data = activeTab === 6 ? missingGatewayRows : filteredDataRef.current;
@@ -1125,7 +1133,7 @@ const hasActiveFilters =
     } finally {
       setExporting(false);
     }
-  }, [activeTab, missingGatewayRows, dateRange.endDate, dateRange.startDate, accounts, getDailyReport, isVendorReport, selectedAccount, selectedTrunk, reportSummary, toast]);
+  }, [activeTab, missingGatewayRows, dateRange.endDate, dateRange.startDate, accounts, getDailyReport,DestinationBreakdown, isVendorReport, selectedAccount, selectedTrunk, reportSummary, toast]);
 
     // ── Derived data ───────────────────────────────────────────────────────────
 
@@ -1278,16 +1286,19 @@ const hasActiveFilters =
 
     const tableColumns = useMemo(() => {
   const dateCol = getDailyReport ? [{ key: 'date', header: 'Date', minWidth: '120px' }] : [];
+  // const destinationcolumn = DestinationBreakdown ? [
+  //   { key: 'destination', header: 'Destination', minWidth: '150px' },
+  // ] : [];
   switch (activeTab) {
     case 0:  return [...dateCol, ...buildHourlyColumns()];
-    case 1:  return [...dateCol, ...buildMarginColumns()];
+    case 1:  return [...dateCol, ...buildMarginColumns(DestinationBreakdown)];
     case 2:  return [...dateCol, ...buildNegativeMarginColumns()];
     case 3:  return [...dateCol, ...buildCustomerVendorColumns(isVendorReport)];
     case 4:  return [...dateCol, ...buildCustomerOnlyColumns()];
     case 5:  return [...dateCol, ...buildVendorOnlyColumns()];
     default: return [];
   }
-}, [activeTab, isVendorReport, getDailyReport]);
+}, [activeTab, isVendorReport, getDailyReport, DestinationBreakdown]);
 
     // ── Render ─────────────────────────────────────────────────────────────────
 
@@ -1451,6 +1462,7 @@ const hasActiveFilters =
       isVendorReport={isVendorReport}       setIsVendorReport={setIsVendorReport}
       getDailyReport={getDailyReport}       setGetDailyReport={setGetDailyReport}
       selectedAccount={selectedAccount}     setSelectedAccount={setSelectedAccount}
+      DestinationBreakdown={DestinationBreakdown}     setDestinationBreakdown={setDestinationBreakdown}
       selectedOwner={selectedOwner}         setSelectedOwner={setSelectedOwner}
       ownerOptions={ownerOptions}
       selectedCountry={selectedCountry}     setSelectedCountry={setSelectedCountry}
@@ -1583,6 +1595,7 @@ const hasActiveFilters =
   const ReportControls = React.memo(({
     activeTab, getDailyReport, setGetDailyReport, isVendorReport, setIsVendorReport,
     selectedAccount, setSelectedAccount,
+    DestinationBreakdown, setDestinationBreakdown,
     selectedOwner, setSelectedOwner, ownerOptions,
     selectedCountry, setSelectedCountry, countryOptions, countryLoading,
     selectedTrunk, setSelectedTrunk,
@@ -1592,6 +1605,7 @@ const hasActiveFilters =
   }) => {
     const showReportSide   = [0, 1, 3, 6].includes(activeTab);
     const showDailyToggle  = [1, 2, 3, 4, 5].includes(activeTab);
+    const showDestinationBreakdown = activeTab === 1;
     const showMarginInput  = activeTab === 2;
     const showTopRow       = showReportSide || showDailyToggle || showMarginInput;
     const showFilters      = activeTab !== 6;
@@ -1647,6 +1661,25 @@ const hasActiveFilters =
                       />
                       <FormLabel htmlFor="daily-toggle" mb={0} fontSize="sm" cursor="pointer">
                         Daily report
+                      </FormLabel>
+                    </HStack>
+                  </FormControl>
+                )}
+                {showDestinationBreakdown && (
+                  <FormControl>
+                    <FormLabel fontSize="xs" fontWeight="500" color="gray.500" mb={2}
+                      display="flex" alignItems="center" gap={1}>
+                      <FiMapPin size={13} />Destination breakdown
+                    </FormLabel>
+                    <HStack h="32px" align="center" spacing={3}>
+                      <Switch
+                        id="destination-toggle"
+                        size="sm"
+                        isChecked={DestinationBreakdown}
+                        onChange={(e) => setDestinationBreakdown(e.target.checked)}
+                      />
+                      <FormLabel htmlFor="destination-toggle" mb={0} fontSize="sm" cursor="pointer">
+                        Show destination breakdown
                       </FormLabel>
                     </HStack>
                   </FormControl>
@@ -1777,7 +1810,7 @@ const hasActiveFilters =
             <Button
               size="sm" h="32px"
               leftIcon={<CalendarIcon />}
-              colorScheme="green"
+              colorScheme="blue"
               onClick={onGenerate}
               isDisabled={loading || accountsLoading || !startDate || !endDate}
               isLoading={loading}

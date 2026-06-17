@@ -200,75 +200,87 @@ class EmailService {
     };
   }
 
-  async sendEmail(to, subject, templateName, data, attachments = [], profileName = this.defaultProfile) {
-    try {
-      const recipients = this.normalizeRecipients(to);
-      if (recipients.length === 0) {
-        throw new Error('Invalid recipient email format');
-      }
-
-      const { transporter, fromAddress, smtpUser } = await this.createTransporter(profileName);
-
-      const { logoSrc, attachment: logoAttachment } = this.getLogoAsset();
-
-      const templatePath = path.join(__dirname, '../templates/email', `${templateName}.ejs`);
-      const templateData = {
-        ...(data || {}),
-        logoSrc,
-      };
-      const html = await ejs.renderFile(templatePath, templateData);
-
-      const deliveryResults = [];
-      for (const recipient of recipients) {
-        const mailOptions = {
-          from: fromAddress,
-          to: recipient,
-          subject,
-          html,
-          attachments: logoAttachment ? [...attachments, logoAttachment] : attachments,
-          // Ensure the SMTP RCPT TO is always the intended recipient.
-          envelope: {
-            from: smtpUser || fromAddress,
-            to: [recipient],
-          },
-        };
-
-        if (fromAddress && smtpUser && fromAddress.toLowerCase() !== smtpUser.toLowerCase()) {
-          mailOptions.replyTo = fromAddress;
-        }
-
-        const info = await transporter.sendMail(mailOptions);
-        deliveryResults.push(info);
-        console.log(
-          'Email send result -> to: %s | accepted: %s | rejected: %s | id: %s',
-          recipient,
-          JSON.stringify(info.accepted || []),
-          JSON.stringify(info.rejected || []),
-          info.messageId
-        );
-      }
-
-      return deliveryResults.length === 1 ? deliveryResults[0] : deliveryResults;
-    } catch (error) {
-      console.error('Error sending email:', error);
-      throw error;
+ async sendEmail(to, subject, templateName, data, attachments = [], profileName = this.defaultProfile, cc = []) {
+  try {
+    const recipients = this.normalizeRecipients(to);
+    if (recipients.length === 0) {
+      throw new Error('Invalid recipient email format');
     }
-  }
 
-  async sendInvoiceWithAttachment(to, invoice, pdfBuffer) {
-    return this.sendEmail(
-      to,
-      `Invoice ${invoice.invoiceNumber}`,
-      'invoice-notification',
-      { invoice, customer: { accountName: invoice.customerName } },
-      [{
-        filename: `Invoice_${invoice.invoiceNumber}.pdf`,
-        content: pdfBuffer,
-        contentType: 'application/pdf'
-      }],
-      'billing'
-    );
+    // Normalize CC the same way as recipients — deduplicates and validates
+    const normalizedCc = this.normalizeRecipients(cc);
+
+    const { transporter, fromAddress, smtpUser } = await this.createTransporter(profileName);
+
+    const { logoSrc, attachment: logoAttachment } = this.getLogoAsset();
+
+    const templatePath = path.join(__dirname, '../templates/email', `${templateName}.ejs`);
+    const templateData = {
+      ...(data || {}),
+      logoSrc,
+    };
+    const html = await ejs.renderFile(templatePath, templateData);
+
+    const deliveryResults = [];
+    for (const recipient of recipients) {
+      const mailOptions = {
+        from: fromAddress,
+        to: recipient,
+        subject,
+        html,
+        attachments: logoAttachment ? [...attachments, logoAttachment] : attachments,
+        envelope: {
+          from: smtpUser || fromAddress,
+          to: [recipient],
+        },
+      };
+
+      // Only inject CC when present — nodemailer accepts a string array directly
+      if (normalizedCc.length > 0) {
+        mailOptions.cc = normalizedCc;
+      }
+
+      if (fromAddress && smtpUser && fromAddress.toLowerCase() !== smtpUser.toLowerCase()) {
+        mailOptions.replyTo = fromAddress;
+      }
+
+      const info = await transporter.sendMail(mailOptions);
+      deliveryResults.push(info);
+      console.log(
+        'Email send result -> to: %s | cc: %s | accepted: %s | rejected: %s | id: %s',
+        recipient,
+        normalizedCc.length > 0 ? JSON.stringify(normalizedCc) : 'none',
+        JSON.stringify(info.accepted || []),
+        JSON.stringify(info.rejected || []),
+        info.messageId
+      );
+    }
+
+    return deliveryResults.length === 1 ? deliveryResults[0] : deliveryResults;
+  } catch (error) {
+    console.error('Error sending email:', error);
+    throw error;
   }
+}
+
+ async sendInvoiceWithAttachment(to, invoice, pdfBuffer, cc = []) {
+  // Normalize CC the same way as recipients
+  const normalizedCc = this.normalizeRecipients(cc);
+
+  return this.sendEmail(
+    to,
+    `Invoice ${invoice.invoiceNumber}`,
+    'invoice-notification',
+    { invoice, customer: { accountName: invoice.customerName } },
+    [{
+      filename: `Invoice_${invoice.invoiceNumber}.pdf`,
+      content: pdfBuffer,
+      contentType: 'application/pdf'
+    }],
+    'billing',
+    normalizedCc,   // ← pass cc down
+  );
+}
 
   async sendInvoiceEmail(invoice, customer) {
     const recipients = this.getBillingRecipients(customer, invoice);

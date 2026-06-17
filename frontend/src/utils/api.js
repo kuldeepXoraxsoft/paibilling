@@ -862,10 +862,12 @@ export const downloadInvoice = async (id, invoiceNumber) => {
   }
 };
 
-export const sendInvoiceEmail = async (id) => {
+export const sendInvoiceEmail = async (id, payload = {}) => {
   try {
     return await fetchWithTokenRefresh(`${API_BASE_URL}/billing/invoices/${id}/send-email`, {
       method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),   // { recipients, cc }
     });
   } catch (error) {
     console.error(`Error sending email for invoice ${id}:`, error);

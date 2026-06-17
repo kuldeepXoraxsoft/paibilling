@@ -382,8 +382,10 @@ const CreateAccountModal = ({
   cdrStats,
   onSuccess,
   users = [],
+  currentUser = null,
   mode = "create",
 }) => {
+  const isAdmin = currentUser?.role === "admin"; 
   const [loading, setLoading] = useState(false);
   const toast = useNotify();
   const isViewMode = mode === "view";
@@ -898,6 +900,7 @@ const CreateAccountModal = ({
         accountId: `ACC${Math.floor(1000 + Math.random() * 9000)}`,
         customerCode: `C_${Math.floor(10000 + Math.random() * 90000)}`,
       };
+        accountOwner: !isAdmin && currentUser?.id ? String(currentUser.id) : initialFormData.accountOwner,  
 
       createDraftBaselineRef.current = {
         ...baseFormData,
@@ -1742,39 +1745,39 @@ const CreateAccountModal = ({
                           </FormControl>
 
                           <FormControl>
-                            <FormLabel>Account Owner</FormLabel>
-                            {users.length > 0 ? (
-                              <Select
-                                placeholder="Select owner"
-                                value={formData.accountOwner || ""}
-                                onChange={(e) =>
-                                  setFormData((fd) => ({
-                                    ...fd,
-                                    accountOwner: e.target.value,
-                                  }))
-                                }
-                                isDisabled={isViewMode}
-                              >
-                                {users.map((u) => (
-                                  <option key={u.id} value={u.id}>
-                                    {u.first_name} {u.last_name} ({u.role})
-                                  </option>
-                                ))}
-                              </Select>
-                            ) : (
-                              <Input
-                                value={formData.accountOwner}
-                                onChange={(e) =>
-                                  setFormData((fd) => ({
-                                    ...fd,
-                                    accountOwner: e.target.value,
-                                  }))
-                                }
-                                placeholder="Sales Rep Name"
-                                isDisabled={isViewMode}
-                              />
-                            )}
-                          </FormControl>
+  <FormLabel>Account Owner</FormLabel>
+  {users.length > 0 ? (
+    <Select
+      placeholder={isAdmin ? "Select owner" : undefined}
+      value={formData.accountOwner || ""}
+      onChange={(e) =>
+        setFormData((fd) => ({ ...fd, accountOwner: e.target.value }))
+      }
+      isDisabled={isViewMode || !isAdmin}
+    >
+      {users.map((u) => (
+        <option key={u.id} value={String(u.id)}>
+          {u.first_name} {u.last_name}
+          {isAdmin ? ` (${u.role})` : ""}
+        </option>
+      ))}
+    </Select>
+  ) : (
+    <Input
+      value={formData.accountOwner}
+      onChange={(e) =>
+        setFormData((fd) => ({ ...fd, accountOwner: e.target.value }))
+      }
+      placeholder="Sales Rep Name"
+      isDisabled={isViewMode || !isAdmin}
+    />
+  )}
+  {!isAdmin && (
+    <Box fontSize="xs" color="gray.500" mt={1}>
+      Assigned to you automatically
+    </Box>
+  )}
+</FormControl>
 
                           <FormControl isRequired>
                             <FormLabel>Account Email</FormLabel>

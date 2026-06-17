@@ -518,7 +518,7 @@ exports.marginReport = async (req, res) => {
     const {
       startDate, endDate, accountId = 'all', country = 'all',
       startHour = 0, startMinute = 0, endHour = 23, endMinute = 59,
-      vendorReport = false, trunk = 'all', accountOwner = '', getDailyReport = false,
+      vendorReport = false, trunk = 'all', accountOwner = '', getDailyReport = false, DestinationBreakdown = false,
     } = req.body;
 
     const countryCodes = await getCountryCodes();
@@ -530,7 +530,7 @@ exports.marginReport = async (req, res) => {
     const cdrs = await fetchCDRsForAccounts({
       startDate, endDate, startHour, endHour, startMinute, endMinute,
       accountId, vendorReport, trunk,
-      accountOwner, getDailyReport,
+      accountOwner, getDailyReport, DestinationBreakdown,
       attributes: [
         ...(getDailyReport ? [[dateLit, 'date']] : []),
         vendorReport ? 'agentaccount' : 'customeraccount',
@@ -566,8 +566,8 @@ exports.marginReport = async (req, res) => {
       const destination = getCountryFromNumber(r.calleee164, countryCodes, true);
 
        const key = getDailyReport
-        ? `${r.date}|${r._account.accountId}|${destination}`
-        : `${r._account.accountId}|${destination}`;
+  ? `${r.date}|${r._account.accountId}|${DestinationBreakdown ? destination : ''}`
+  : `${r._account.accountId}|${DestinationBreakdown ? destination : ''}`;
 
       if (!groupedData[key]) {
         groupedData[key] = {
@@ -575,7 +575,7 @@ exports.marginReport = async (req, res) => {
           accountCode: r._account.accountId,
           accountName: r._account.accountName,
           ownerName:   r._account.ownerName,
-          destination,
+          ...(DestinationBreakdown ? { destination } : {}),
           attempts: 0, completed: 0, duration: 0, revenue: 0, cost: 0,
         };
       }
@@ -600,7 +600,7 @@ exports.marginReport = async (req, res) => {
         accountCode:   r.accountCode,
         accountName:   r.accountName,
         accountOwner:  r.ownerName,
-        destination:   r.destination,
+        ...(DestinationBreakdown ? { destination:   r.destination } : {}),
         attempts:      r.attempts,
         completed:     r.completed,
         asr:           r.attempts  > 0 ? parseFloat(((r.completed / r.attempts) * 100).toFixed(4)) : 0,
@@ -1269,7 +1269,7 @@ exports.getReportAccounts = async (req, res) => {
         'customerLastBillingDate', 'customerNextBillingDate',
         'vendorLastBillingDate', 'vendorNextBillingDate',
         'accountOwner', 'customerauthenticationType', 'customerauthenticationValue',
-        'billingType', 'balance', 'originalCreditLimit', 'createdAt', 'trunks',
+        'billingType', 'balance', 'originalCreditLimit', 'createdAt', 'trunks', 'billingEmails'
       ],
       where: { active: true },
       order: [['accountName', 'ASC']],

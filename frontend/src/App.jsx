@@ -125,7 +125,7 @@ function App() {
               </ProtectedRoute>
             } />
             <Route path="/account-exposure" element={
-              <ProtectedRoute allowedRoles={["admin","rates-dept", "view only"]}>
+              <ProtectedRoute allowedRoles={["admin","sales-manager","rates-dept", ]}>
                 <AccountExposure />
               </ProtectedRoute>
             } />

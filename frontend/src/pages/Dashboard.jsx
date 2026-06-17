@@ -25,7 +25,6 @@ import {
   Thead,
   Tr,
   VStack,
-
 } from "@chakra-ui/react";
 import useNotify from "../utils/notify";
 import { MemoizedSelect as Select } from "../components/memoizedinput/memoizedinput";
@@ -196,7 +195,12 @@ const MetricItem = ({ label, value, icon: IconComp, color, valueColor }) => (
       <Text fontSize="sm" color="gray.600" fontWeight="medium">
         {label}
       </Text>
-      <Text fontSize="lg" color={valueColor || "gray.600"} fontWeight="bold" isTruncated>
+      <Text
+        fontSize="lg"
+        color={valueColor || "gray.600"}
+        fontWeight="bold"
+        isTruncated
+      >
         {value}
       </Text>
     </Box>
@@ -334,8 +338,6 @@ const Dashboard = () => {
   );
   const destKey = (d) => `${d.destination}__${d.trunk}`;
 
-
-
   return (
     <Box w="full" maxW="100%" overflowX="clip">
       <VStack spacing={4} align="stretch">
@@ -360,7 +362,11 @@ const Dashboard = () => {
                         {formatInTimeZone(currentTime, "UTC", "MMM dd, yyyy")}
                       </Text>
                     </HStack>
-                    <Divider orientation="vertical" borderColor="gray.400" h="20px" />
+                    <Divider
+                      orientation="vertical"
+                      borderColor="gray.400"
+                      h="20px"
+                    />
                     <HStack spacing={2}>
                       <Icon as={FiClock} color="blue.400" />
                       <Text
@@ -410,7 +416,7 @@ const Dashboard = () => {
               </HStack>
             }
           />
-          
+
           <SimpleGrid
             columns={{ base: 2, sm: 2, lg: 4 }}
             spacing={4}
@@ -517,7 +523,11 @@ const Dashboard = () => {
                       value={`$${Number(financialData?.totalMargin || 0).toFixed(4)}`}
                       icon={FiPercent}
                       color="purple"
-                      valueColor={Number(financialData?.totalMargin || 0) < 0 ? "red.600" : "gray.600"}
+                      valueColor={
+                        Number(financialData?.totalMargin || 0) < 0
+                          ? "red.600"
+                          : "gray.600"
+                      }
                     />
                     <Divider />
                     <MetricItem
@@ -641,70 +651,87 @@ const Dashboard = () => {
                       ) : topDestinations.length > 0 ? (
                         topDestinations.map((d) => (
                           <Tr
-  key={destKey(d)}
-  _hover={{ bg: "gray.100" }}
-  transition="background 0.15s"
-  sx={
-  d.margin < 0
-    ? {
-        backgroundColor: "var(--chakra-colors-red-50) !important",
-        "&:hover": {
-          backgroundColor: "var(--chakra-colors-red-100) !important",
-        },
-      }
-    : {}
-}
->
-  <Td
-    fontWeight="medium"
-    whiteSpace="nowrap"
-    maxW="160px"
-    overflow="hidden"
-    textOverflow="ellipsis"
-  >
-    {d.destination}
-  </Td>
-  <Td whiteSpace="nowrap">
-    <Badge
-      px="8px"
-      py="2px"
-      borderRadius={"full"}
-      fontWeight="600"
-      fontSize="11px"
-      color="blue.400"
-      variant="subtle"
-    >
-      {d.trunk}
-    </Badge>
-  </Td>
-  <Td isNumeric>{d.totalCalls}</Td>
-  <Td isNumeric color="green.700">
-    {d.completedCalls}
-  </Td>
-  <Td isNumeric>{d.minutes}</Td>
-  <Td isNumeric>
-    <Badge
-      borderRadius="full"
-      px="8px"
-      py="2px"
-      fontWeight="500"
-      fontSize="11px"
-      colorScheme={d.ASR > 50 ? "green" : "orange"}
-    >
-      {d.ASR}%
-    </Badge>
-  </Td>
-  <Td isNumeric>{formatACD(d.ACD)}</Td>
-  <Td isNumeric fontWeight="semibold" color="blue.400">
-    ${Number(d.cost || 0).toFixed(4)}
-  </Td>
-  <Td isNumeric color={d.margin >= 0 ? "green.700" : "red.700"}>
-    ${Number(d.margin || 0).toFixed(5)}
-  </Td>
-  <Td isNumeric color={d.marginPercentage >= 0 ? "green.700" : "red.700"}>
-    {Number(d.marginPercentage || 0).toFixed(4)}%
-  </Td>
-</Tr>
+                            cursor="pointer"
+                            key={destKey(d)}
+                            _hover={{ bg: "gray.100" }}
+                            transition="background 0.15s"
+                            sx={
+                              d.margin < 0
+                                ? {
+                                    backgroundColor:
+                                      "var(--chakra-colors-red-50) !important",
+                                    "&:hover": {
+                                      backgroundColor:
+                                        "var(--chakra-colors-red-100) !important",
+                                    },
+                                  }
+                                : {}
+                            }
+                          >
+                            <Td
+                              fontWeight="medium"
+                              whiteSpace="nowrap"
+                              maxW="160px"
+                              overflow="hidden"
+                              textOverflow="ellipsis"
+                            >
+                              {d.destination}
+                            </Td>
+                            <Td whiteSpace="nowrap">
+                              <Badge
+                                px="8px"
+                                py="2px"
+                                borderRadius={"full"}
+                                fontWeight="600"
+                                fontSize="11px"
+                                color="blue.400"
+                                variant="subtle"
+                              >
+                                {d.trunk}
+                              </Badge>
+                            </Td>
+                            <Td isNumeric>{d.totalCalls}</Td>
+                            <Td isNumeric color="green.700">
+                              {d.completedCalls}
+                            </Td>
+                            <Td isNumeric>{d.minutes}</Td>
+                            <Td isNumeric>
+                              <Badge
+                                borderRadius="full"
+                                px="8px"
+                                py="2px"
+                                fontWeight="500"
+                                fontSize="11px"
+                                colorScheme={d.ASR > 50 ? "green" : "orange"}
+                              >
+                                {d.ASR}%
+                              </Badge>
+                            </Td>
+                            <Td isNumeric>{formatACD(d.ACD)}</Td>
+                            <Td
+                              isNumeric
+                              fontWeight="semibold"
+                              color="blue.400"
+                            >
+                              ${Number(d.cost || 0).toFixed(4)}
+                            </Td>
+                            <Td
+                              isNumeric
+                              color={d.margin >= 0 ? "green.700" : "red.700"}
+                            >
+                              ${Number(d.margin || 0).toFixed(5)}
+                            </Td>
+                            <Td
+                              isNumeric
+                              color={
+                                d.marginPercentage >= 0
+                                  ? "green.700"
+                                  : "red.700"
+                              }
+                            >
+                              {Number(d.marginPercentage || 0).toFixed(4)}%
+                            </Td>
+                          </Tr>
                         ))
                       ) : (
                         <Tr>
@@ -866,7 +893,7 @@ const Dashboard = () => {
                             py={3}
                             _hover={{ bg: "gray.50" }}
                           >
-                            <HStack spacing={3} minW={0} flex={1}>
+                            <HStack spacing={3} minW={0} flex={1} cursor="pointer">
                               <Avatar
                                 bg="green.500"
                                 size="xs"
@@ -876,7 +903,7 @@ const Dashboard = () => {
                               <Text
                                 fontSize="sm"
                                 fontWeight="500"
-                                color="gray.700"
+                                color="gray.600"
                                 isTruncated
                                 maxW={{
                                   base: "120px",
@@ -884,7 +911,7 @@ const Dashboard = () => {
                                   md: "full",
                                 }}
                               >
-                                {item.name}
+                                {item.name || "Unnamed Customer"}
                               </Text>
                             </HStack>
                             <HStack spacing={1} flexShrink={0}>

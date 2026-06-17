@@ -18,7 +18,6 @@ import {
   MenuList,
   MenuItem,
   MenuDivider,
-  MenuGroup,
   Flex,
   Stat,
   StatLabel,
@@ -30,10 +29,8 @@ import {
   InputLeftElement,
   InputRightElement,
   Checkbox,
-  SimpleGrid,
   Progress,
   useToast,
-  Spinner,
 } from "@chakra-ui/react";
 import useNotify from "../utils/notify";
 import { SearchIcon, CloseIcon } from "@chakra-ui/icons";
@@ -43,6 +40,7 @@ import {
 } from "../components/memoizedinput/memoizedinput";
 import PageNavBar from "../components/PageNavBar";
 import DataTable from "../components/DataTable";
+import { useAuth } from "../context/AuthContext";
 import {
   FiFileText,
   FiDownload,
@@ -50,19 +48,13 @@ import {
   FiMail,
   FiPlus,
   FiSend,
-  FiFile,
-  FiEdit,
   FiClock,
   FiCheckCircle,
   FiAlertTriangle,
-  FiXCircle,
   FiTrash2,
   FiDollarSign,
   FiRefreshCw,
-  FiCalendar,
-  FiChevronDown,
   FiTrendingUp,
-  FiTrendingDown,
   FiCreditCard,
   FiMoreVertical,
   FiSettings,
@@ -70,6 +62,7 @@ import {
 import ViewInvoiceModal from "../components/modals/CustomerInvoices/ViewInvoiceModal";
 import GenerateInvoiceModal from "../components/modals/CustomerInvoices/GenerateInvoiceModal";
 import RecordPaymentModal from "../components/modals/Payments/RecordPaymentModal";
+import SendInvoiceEmailModal from "../components/modals/CustomerInvoices/SendInvoiceEmailModal";
 import ConfirmDialog from "../components/modals/ConfirmDialog";
 import {
   fetchInvoices,
@@ -93,46 +86,45 @@ import {
 // ─── Constants ────────────────────────────────────────────────────────────────
 
 const STATUS_CONFIG = {
-  paid: { color: "green", icon: FiCheckCircle },
-  overdue: { color: "red", icon: FiAlertTriangle },
-  sent: { color: "orange", icon: FiSend },
-  pending: { color: "gray", icon: FiClock },
+  paid:    { color: "green",  icon: FiCheckCircle },
+  overdue: { color: "red",    icon: FiAlertTriangle },
+  sent:    { color: "orange", icon: FiSend },
+  pending: { color: "gray",   icon: FiClock },
 };
 
 const DEFAULT_PAGINATION = { total: 0, page: 1, limit: 25, totalPages: 1 };
 
 const DEFAULT_GENERATE_FORM = {
-  customerId: "",
-  periodStart: format(new Date(new Date().setDate(1)), "yyyy-MM-dd"),
-  periodEnd: format(new Date(), "yyyy-MM-dd"),
+  customerId:   "",
+  periodStart:  format(new Date(new Date().setDate(1)), "yyyy-MM-dd"),
+  periodEnd:    format(new Date(), "yyyy-MM-dd"),
   billingCycle: "monthly",
 };
 
 const DEFAULT_PAYMENT_FORM = {
-  customerId: "",
-  paymentSource: "new_payment",
-  amount: "",
-  paymentDate: format(new Date(), "yyyy-MM-dd"),
-  paymentMethod: "bank_transfer",
-  transactionId: "",
+  customerId:      "",
+  paymentSource:   "new_payment",
+  amount:          "",
+  paymentDate:     format(new Date(), "yyyy-MM-dd"),
+  paymentMethod:   "bank_transfer",
+  transactionId:   "",
   referenceNumber: "",
-  notes: "",
-  invoiceId: "",
+  notes:           "",
+  invoiceId:       "",
 };
 
-// Max concurrent API calls for bulk operations
+const DEFAULT_SEND_EMAIL_MODAL = {
+  isOpen:    false,
+  invoice:   null,
+  account:   null,
+  isSending: false,
+};
+
 const BULK_CONCURRENCY = 5;
 const NON_SENDABLE_INVOICE_STATUSES = new Set(["cancelled", "void"]);
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
-/**
- * Safely parse a date value that may be:
- *  - a Unix timestamp in ms as a number or numeric string  → new Date(Number)
- *  - an ISO string                                         → new Date(string)
- *  - already a Date                                        → returned as-is
- * Returns `null` if the result is invalid so callers can handle gracefully.
- */
 const safeParseDateValue = (value) => {
   if (!value) return null;
   if (value instanceof Date) return isNaN(value.getTime()) ? null : value;
@@ -141,18 +133,9 @@ const safeParseDateValue = (value) => {
   return isNaN(d.getTime()) ? null : d;
 };
 
-const safeFormat = (value, fmt, fallback = "—") => {
-  const d = safeParseDateValue(value);
-  return d ? format(d, fmt) : fallback;
-};
-
 const getStatusColor = (status) => STATUS_CONFIG[status]?.color ?? "gray";
-const getStatusIcon = (status) => STATUS_CONFIG[status]?.icon ?? FiFileText;
+const getStatusIcon  = (status) => STATUS_CONFIG[status]?.icon  ?? FiFileText;
 
-/**
- * Run an array of async tasks with a max concurrency limit.
- * Returns the same shape as Promise.allSettled.
- */
 const runWithConcurrency = async (tasks, limit = BULK_CONCURRENCY) => {
   const results = [];
   let index = 0;
@@ -161,23 +144,18 @@ const runWithConcurrency = async (tasks, limit = BULK_CONCURRENCY) => {
     while (index < tasks.length) {
       const current = index++;
       try {
-        results[current] = {
-          status: "fulfilled",
-          value: await tasks[current](),
-        };
+        results[current] = { status: "fulfilled", value: await tasks[current]() };
       } catch (err) {
         results[current] = { status: "rejected", reason: err };
       }
     }
   };
 
-  await Promise.all(
-    Array.from({ length: Math.min(limit, tasks.length) }, runNext),
-  );
+  await Promise.all(Array.from({ length: Math.min(limit, tasks.length) }, runNext));
   return results;
 };
 
-// ─── Checkbox sx (stable reference outside component) ────────────────────────
+// ─── Stable sx object ─────────────────────────────────────────────────────────
 
 const CHECKBOX_SX = {
   "& .chakra-checkbox__control": {
@@ -189,35 +167,6 @@ const CHECKBOX_SX = {
 };
 
 // ─── Sub-components ───────────────────────────────────────────────────────────
-
-const InvoiceEmptyState = React.memo(({ searchTerm, statusFilter }) => (
-  <Tr>
-    <Td colSpan={9} border="none">
-      <Box
-        py={12}
-        textAlign="center"
-        display="flex"
-        flexDirection="column"
-        alignItems="center"
-      >
-        <FiFileText
-          size={45}
-          color="#CBD5E0"
-          style={{ marginBottom: "16px" }}
-        />
-        <Text color="gray.500" fontSize="md">
-          No invoices found
-        </Text>
-        <Text color="gray.400" fontSize="xs" mt={1}>
-          {searchTerm || statusFilter !== "all"
-            ? "Try adjusting your search or filter criteria"
-            : "Generate your first invoice to get started"}
-        </Text>
-      </Box>
-    </Td>
-  </Tr>
-));
-InvoiceEmptyState.displayName = "InvoiceEmptyState";
 
 const InvoiceStatusBadge = React.memo(({ status }) => {
   const Icon = getStatusIcon(status);
@@ -242,127 +191,77 @@ const InvoiceStatusBadge = React.memo(({ status }) => {
 });
 InvoiceStatusBadge.displayName = "InvoiceStatusBadge";
 
-// ─── Dashboard stat cards ─────────────────────────────────────────────────────
-
-const STAT_CARDS = [
-  {
-    key: "totalRevenue",
-    label: "Total Revenue",
-    getValue: (s) => `$${s.totalRevenue.toFixed(2)}`,
-    color: "green.600",
-    icon: FiTrendingUp,
-  },
-  {
-    key: "pendingRevenue",
-    label: "Pending Revenue",
-    getValue: (s) => `$${s.pendingRevenue.toFixed(2)}`,
-    subtext: (s) => `${s.pendingInvoices} invoices pending`,
-    color: "orange.600",
-    icon: FiClock,
-  },
-  {
-    key: "overdueAmount",
-    label: "Overdue Amount",
-    getValue: (s) => `$${s.overdueAmount.toFixed(2)}`,
-    subtext: (s) => `${s.overdueInvoices} overdue invoices`,
-    color: "red.600",
-    icon: FiAlertTriangle,
-  },
-  {
-    key: "collectionRate",
-    label: "Collection Rate",
-    getValue: (s) => `${s.collectionRate.toFixed(1)}%`,
-    subtext: (s) => (
-      <Progress value={s.collectionRate} size="sm" colorScheme="blue" mt={1} />
-    ),
-    color: "blue.600",
-    icon: FiDollarSign,
-  },
-];
-
-const DashboardStatCard = React.memo(
-  ({ label, value, subtext, color, icon: Icon, bgColor, borderColor }) => (
-    <Box
-      bg={bgColor}
-      p={4}
-      boxShadow="md"
-      borderRadius="md"
-      borderWidth="1px"
-      borderColor={borderColor}
-    >
-      <Stat>
-        <StatLabel color="gray.600" fontSize="sm">
-          <HStack spacing={1}>
-            <Icon />
-            <Text>{label}</Text>
-          </HStack>
-        </StatLabel>
-        <StatNumber color={color} fontSize="2xl">
-          {value}
-        </StatNumber>
-        {subtext && (
-          <Box mt={1} fontSize="xs" color="gray.500">
-            {typeof subtext === "function" ? subtext() : subtext}
-          </Box>
-        )}
-      </Stat>
-    </Box>
-  ),
-);
-DashboardStatCard.displayName = "DashboardStatCard";
-
 // ─── Main Component ───────────────────────────────────────────────────────────
 
 const Invoices = () => {
-  // ── State ──────────────────────────────────────────────────────────────────
-  const [invoices, setInvoices] = useState([]);
-  const [selectedInvoiceIds, setSelectedInvoiceIds] = useState([]);
-  const [customers, setCustomers] = useState([]);
-  const [searchTerm, setSearchTerm] = useState("");
-  const [debouncedSearch, setDebouncedSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState("all");
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(25);
-  const [pagination, setPagination] = useState(DEFAULT_PAGINATION);
-  const [isLoading, setIsLoading] = useState(true);
-  const [selectedInvoice, setSelectedInvoice] = useState(null);
-  const [isViewModalOpen, setIsViewModalOpen] = useState(false);
-  const [isGenerateModalOpen, setIsGenerateModalOpen] = useState(false);
-  const [isGeneratingInvoice, setIsGeneratingInvoice] = useState(false);
-  const [generateForm, setGenerateForm] = useState(DEFAULT_GENERATE_FORM);
-  const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
-  const [isRecordingPayment, setIsRecordingPayment] = useState(false);
-  const [paymentForm, setPaymentForm] = useState(DEFAULT_PAYMENT_FORM);
+  const { user } = useAuth();
+
+  // ── Core state ─────────────────────────────────────────────────────────────
+  const [invoices,            setInvoices]            = useState([]);
+  const [selectedInvoiceIds,  setSelectedInvoiceIds]  = useState([]);
+  const [customers,           setCustomers]           = useState([]);
+  const [searchTerm,          setSearchTerm]          = useState("");
+  const [debouncedSearch,     setDebouncedSearch]     = useState("");
+  const [statusFilter,        setStatusFilter]        = useState("all");
+  const [page,                setPage]                = useState(1);
+  const [pageSize,            setPageSize]            = useState(25);
+  const [pagination,          setPagination]          = useState(DEFAULT_PAGINATION);
+  const [isLoading,           setIsLoading]           = useState(true);
+
+  // ── Modal state ────────────────────────────────────────────────────────────
+  const [selectedInvoice,       setSelectedInvoice]       = useState(null);
+  const [isViewModalOpen,       setIsViewModalOpen]       = useState(false);
+  const [isGenerateModalOpen,   setIsGenerateModalOpen]   = useState(false);
+  const [isGeneratingInvoice,   setIsGeneratingInvoice]   = useState(false);
+  const [generateForm,          setGenerateForm]          = useState(DEFAULT_GENERATE_FORM);
+  const [isPaymentModalOpen,    setIsPaymentModalOpen]    = useState(false);
+  const [isRecordingPayment,    setIsRecordingPayment]    = useState(false);
+  const [paymentForm,           setPaymentForm]           = useState(DEFAULT_PAYMENT_FORM);
   const [bulkOperationInProgress, setBulkOperationInProgress] = useState(false);
-  const [dashboardStats, setDashboardStats] = useState({
-    totalRevenue: 0,
-    pendingRevenue: 0,
-    collectedRevenue: 0,
-    overdueAmount: 0,
-    totalCalls: 0,
-    averageInvoice: 0,
-    paidInvoices: 0,
-    pendingInvoices: 0,
-    overdueInvoices: 0,
-    collectionRate: 0,
-    recentInvoices: 0,
-    sentInvoices: 0,
-  });
 
-  // Confirmation dialog state (replaces all window.confirm calls)
+  // ── Send-email modal state ─────────────────────────────────────────────────
+  // NAMING FIX: was incorrectly named `SendEmailModal` (capital S) in the previous
+  // version, causing JSX references to the state setter to silently fail.
+  const [sendEmailModal, setSendEmailModal] = useState(DEFAULT_SEND_EMAIL_MODAL);
+
+  // STALE-CLOSURE FIX: keep a ref that always holds the latest sendEmailModal
+  // so handleSendEmailConfirm (defined once via useCallback) never reads a
+  // stale invoice value captured at definition time.
+  const sendEmailModalRef = useRef(sendEmailModal);
+  useEffect(() => {
+    sendEmailModalRef.current = sendEmailModal;
+  }, [sendEmailModal]);
+
+  // ── Confirm-dialog state ───────────────────────────────────────────────────
   const [confirmDialog, setConfirmDialog] = useState({
-    isOpen: false,
-    title: "",
-    message: "",
+    isOpen:      false,
+    title:       "",
+    message:     "",
     confirmText: "Confirm",
-    type: "danger",
-    onConfirm: null,
-    isLoading: false,
+    type:        "danger",
+    onConfirm:   null,
+    isLoading:   false,
   });
 
-  const toast = useNotify();
+  // ── Dashboard stats ────────────────────────────────────────────────────────
+  const [dashboardStats, setDashboardStats] = useState({
+    totalRevenue:     0,
+    pendingRevenue:   0,
+    collectedRevenue: 0,
+    overdueAmount:    0,
+    totalCalls:       0,
+    averageInvoice:   0,
+    paidInvoices:     0,
+    pendingInvoices:  0,
+    overdueInvoices:  0,
+    collectionRate:   0,
+    recentInvoices:   0,
+    sentInvoices:     0,
+  });
+
+  const toast      = useNotify();
   const chakraToast = useToast();
-  const bgColor = useColorModeValue("white", "gray.800");
+  const bgColor    = useColorModeValue("white", "gray.800");
 
   // ── Debounce search ────────────────────────────────────────────────────────
   useEffect(() => {
@@ -373,8 +272,7 @@ const Invoices = () => {
     return () => clearTimeout(id);
   }, [searchTerm]);
 
-  // ── Data loading ────────────────────────────────────────────────────────────
-  // BUG FIX: loadData wrapped in useCallback so the effect dependency is stable
+  // ── Data loading ───────────────────────────────────────────────────────────
   const loadData = useCallback(async () => {
     setIsLoading(true);
     try {
@@ -395,9 +293,9 @@ const Invoices = () => {
       setSelectedInvoiceIds([]);
       setPagination(
         invoicesRes.pagination ?? {
-          total: invoicesData.length,
+          total:      invoicesData.length,
           page,
-          limit: pageSize,
+          limit:      pageSize,
           totalPages: 1,
         },
       );
@@ -407,7 +305,7 @@ const Invoices = () => {
           Array.from(
             new Map([
               ...customersData.customers.map((c) => [c.accountId, c]),
-              ...customersData.vendors.map((v) => [v.accountId, v]),
+              ...customersData.vendors.map((v)   => [v.accountId, v]),
             ]).values(),
           ),
         );
@@ -415,40 +313,31 @@ const Invoices = () => {
         setCustomers([]);
       }
 
-      // BUG FIX: pass fresh data directly — avoids stale-closure read in calculateDashboardStats
       calculateDashboardStats(invoicesData);
     } catch (error) {
       console.error("Error loading data:", error);
-      toast({
-        title: "Error loading data",
-        description: error.message,
-        status: "error",
-        duration: 3000,
-        isClosable: true,
-      });
+      toast({ title: "Error loading data", description: error.message, status: "error", duration: 3000, isClosable: true });
     } finally {
       setIsLoading(false);
     }
   }, [debouncedSearch, statusFilter, page, pageSize, toast]);
 
-  useEffect(() => {
-    loadData();
-  }, [loadData]);
+  useEffect(() => { loadData(); }, [loadData]);
 
+  // ── Auto-fill billing period when customer changes ─────────────────────────
   useEffect(() => {
     if (!generateForm.customerId || customers.length === 0) return;
 
     const selectedAccount = customers.find(
       (c) =>
-        c.gatewayId === generateForm.customerId ||
+        c.gatewayId    === generateForm.customerId ||
         c.customerCode === generateForm.customerId ||
-        c.accountId === generateForm.customerId,
+        c.accountId    === generateForm.customerId,
     );
-
     if (!selectedAccount) return;
 
-    const billingCycle = selectedAccount.billingCycle || "monthly";
-    const lastBillingDate =
+    const billingCycle     = selectedAccount.billingCycle || "monthly";
+    const lastBillingDate  =
       selectedAccount.customerLastBillingDate ||
       selectedAccount.lastbillingdate ||
       selectedAccount.vendorLastBillingDate ||
@@ -458,16 +347,11 @@ const Invoices = () => {
     const periodWindow = lastBillingDate
       ? currentBillingPeriodWindow(lastBillingDate, billingCycle)
       : (() => {
-          const fallbackLastBillingDate = getAutoLastBillingDate(
+          const fallback = getAutoLastBillingDate(
             billingCycle,
-            selectedAccount.billingStartDate ||
-              selectedAccount.createdAt ||
-              new Date(),
+            selectedAccount.billingStartDate || selectedAccount.createdAt || new Date(),
           );
-          return currentBillingPeriodWindow(
-            fallbackLastBillingDate,
-            billingCycle,
-          );
+          return currentBillingPeriodWindow(fallback, billingCycle);
         })();
 
     setGenerateForm((prev) => {
@@ -475,260 +359,184 @@ const Invoices = () => {
       return {
         ...prev,
         periodStart: periodWindow.periodStart || prev.periodStart,
-        periodEnd: periodWindow.periodEnd || prev.periodEnd,
+        periodEnd:   periodWindow.periodEnd   || prev.periodEnd,
       };
     });
-  }, [customers, generateForm.customerId, setGenerateForm]);
+  }, [customers, generateForm.customerId]);
 
-  // BUG FIX: accepts data param — no longer reads stale `invoices` from closure
+  // ── Dashboard stats calculation ────────────────────────────────────────────
   const calculateDashboardStats = (data) => {
-    const now = new Date();
+    const now          = new Date();
     const thirtyDaysAgo = subDays(now, 30);
 
-    const paidInvoices = data.filter((i) => i.status === "paid");
-    const sentInvoices = data.filter((i) => i.status === "sent");
-    const pendingInvoices = data.filter((i) =>
-      ["generated", "pending", "partial"].includes(i.status),
-    );
+    const paidInvoices    = data.filter((i) => i.status === "paid");
+    const sentInvoices    = data.filter((i) => i.status === "sent");
+    const pendingInvoices = data.filter((i) => ["generated", "pending", "partial"].includes(i.status));
     const overdueInvoices = data.filter((i) => i.status === "overdue");
 
-    const sum = (arr, field) =>
-      arr.reduce((s, i) => s + parseFloat(i[field] ?? 0), 0);
+    const sum = (arr, field) => arr.reduce((s, i) => s + parseFloat(i[field] ?? 0), 0);
 
-    const totalRevenue = sum(data, "totalAmount");
-    const pendingRevenue = sum(
-      data.filter((i) =>
-        ["sent", "generated", "pending", "partial", "overdue"].includes(
-          i.status,
-        ),
-      ),
-      "balanceAmount",
-    );
+    const totalRevenue     = sum(data, "totalAmount");
+    const pendingRevenue   = sum(data.filter((i) => ["sent", "generated", "pending", "partial", "overdue"].includes(i.status)), "balanceAmount");
     const collectedRevenue = sum(data, "paidAmount");
-    const overdueAmount = sum(overdueInvoices, "balanceAmount");
-    const totalCalls = data.reduce(
-      (s, i) => s + (parseInt(i.totalCalls) || 0),
-      0,
-    );
-    const averageInvoice = data.length > 0 ? totalRevenue / data.length : 0;
-    const collectionRate =
-      totalRevenue > 0 ? (collectedRevenue / totalRevenue) * 100 : 0;
-    const recentInvoices = data.filter((i) => {
+    const overdueAmount    = sum(overdueInvoices, "balanceAmount");
+    const totalCalls       = data.reduce((s, i) => s + (parseInt(i.totalCalls) || 0), 0);
+    const averageInvoice   = data.length > 0 ? totalRevenue / data.length : 0;
+    const collectionRate   = totalRevenue > 0 ? (collectedRevenue / totalRevenue) * 100 : 0;
+    const recentInvoices   = data.filter((i) => {
       const d = safeParseDateValue(i.invoiceDate);
       return d && d >= thirtyDaysAgo;
     }).length;
 
     setDashboardStats({
-      totalRevenue,
-      pendingRevenue,
-      collectedRevenue,
-      overdueAmount,
-      totalCalls,
-      averageInvoice,
-      paidInvoices: paidInvoices.length,
-      sentInvoices: sentInvoices.length,
+      totalRevenue, pendingRevenue, collectedRevenue, overdueAmount,
+      totalCalls, averageInvoice, collectionRate, recentInvoices,
+      paidInvoices:    paidInvoices.length,
+      sentInvoices:    sentInvoices.length,
       pendingInvoices: pendingInvoices.length,
       overdueInvoices: overdueInvoices.length,
-      collectionRate,
-      recentInvoices,
     });
   };
 
-  // ── Confirmation dialog helper ─────────────────────────────────────────────
-  // BUG FIX: replaces all window.confirm() calls with the existing ConfirmDialog
-  const openConfirm = useCallback(
-    ({
-      title,
-      message,
-      confirmText = "Confirm",
-      type = "danger",
-      onConfirm,
-    }) => {
-      setConfirmDialog({
-        isOpen: true,
-        title,
-        message,
-        confirmText,
-        type,
-        onConfirm,
-      });
-    },
-    [],
-  );
+  // ── Confirm dialog helpers ─────────────────────────────────────────────────
+  const openConfirm = useCallback(({ title, message, confirmText = "Confirm", type = "danger", onConfirm }) => {
+    setConfirmDialog({ isOpen: true, title, message, confirmText, type, onConfirm });
+  }, []);
 
   const closeConfirm = useCallback(() => {
     setConfirmDialog((prev) => ({ ...prev, isOpen: false, onConfirm: null }));
   }, []);
 
-  // ── Invoice actions ────────────────────────────────────────────────────────
+  // ── Generate invoice ───────────────────────────────────────────────────────
   const handleGenerateInvoice = useCallback(async () => {
     if (isGeneratingInvoice) return;
     setIsGeneratingInvoice(true);
     try {
       const customer = customers.find(
         (c) =>
-          c.gatewayId === generateForm.customerId ||
+          c.gatewayId    === generateForm.customerId ||
           c.customerCode === generateForm.customerId ||
-          c.accountId === generateForm.customerId,
+          c.accountId    === generateForm.customerId,
       );
 
       if (!customer) {
-        toast({
-          title: "Customer not found",
-          description: "Please select a valid customer",
-          status: "error",
-          duration: 3000,
-          isClosable: true,
-        });
+        toast({ title: "Customer not found", description: "Please select a valid customer", status: "error", duration: 3000, isClosable: true });
         return;
       }
 
       const response = await apiGenerateInvoice({
-        customerId: generateForm.customerId,
+        customerId:         generateForm.customerId,
         billingPeriodStart: generateForm.periodStart,
-        billingPeriodEnd: generateForm.periodEnd,
+        billingPeriodEnd:   generateForm.periodEnd,
       });
 
       if (response.success) {
-        toast({
-          title: "Invoice generated",
-          description: `Invoice ${response.invoice.invoiceNumber} has been generated successfully`,
-          status: "success",
-          duration: 3000,
-          isClosable: true,
-        });
+        toast({ title: "Invoice generated", description: `Invoice ${response.invoice.invoiceNumber} has been generated successfully`, status: "success", duration: 3000, isClosable: true });
         loadData();
         setIsGenerateModalOpen(false);
         setGenerateForm(DEFAULT_GENERATE_FORM);
       }
     } catch (error) {
       console.error("Error generating invoice:", error);
-      toast({
-        title: "Error generating invoice",
-        description: error.message,
-        status: "error",
-        duration: 3000,
-        isClosable: true,
-      });
+      toast({ title: "Error generating invoice", description: error.message, status: "error", duration: 3000, isClosable: true });
     } finally {
       setIsGeneratingInvoice(false);
     }
   }, [isGeneratingInvoice, generateForm, customers, toast, loadData]);
 
+  // ── View invoice ───────────────────────────────────────────────────────────
   const handleViewInvoice = useCallback((invoice) => {
     setSelectedInvoice(invoice);
     setIsViewModalOpen(true);
   }, []);
 
+  // ── Record payment click ───────────────────────────────────────────────────
   const onRecordPaymentClick = useCallback((invoice) => {
-    // BUG FIX: functional update avoids stale paymentForm closure
     setPaymentForm((prev) => ({
       ...prev,
-      customerId: invoice.customerCode ?? invoice.customerGatewayId ?? "",
+      customerId:    invoice.customerCode ?? invoice.customerGatewayId ?? "",
       paymentSource: "new_payment",
-      invoiceId: invoice.id,
-      amount: invoice.balanceAmount,
+      invoiceId:     invoice.id,
+      amount:        invoice.balanceAmount,
     }));
     setIsPaymentModalOpen(true);
   }, []);
 
-  const handleDownloadInvoice = useCallback(
-    async (invoice) => {
-      try {
-        toast({
-          title: "Preparing Download",
-          description: "Your invoice PDF is being generated...",
-          status: "info",
-          duration: 2000,
-          isClosable: true,
-        });
-        await downloadInvoice(invoice.id, invoice.invoiceNumber);
-        toast({
-          title: "Download Started",
-          description: "Your invoice PDF is downloading",
-          status: "success",
-          duration: 3000,
-          isClosable: true,
-        });
-      } catch (error) {
-        console.error("Error downloading PDF:", error);
-        toast({
-          title: "Download Failed",
-          description: error.message ?? "Failed to download invoice PDF",
-          status: "error",
-          duration: 5000,
-          isClosable: true,
-        });
-      }
-    },
-    [toast],
-  );
+  // ── Download invoice ───────────────────────────────────────────────────────
+  const handleDownloadInvoice = useCallback(async (invoice) => {
+    try {
+      toast({ title: "Preparing Download", description: "Your invoice PDF is being generated...", status: "info", duration: 2000, isClosable: true });
+      await downloadInvoice(invoice.id, invoice.invoiceNumber);
+      toast({ title: "Download Started", description: "Your invoice PDF is downloading", status: "success", duration: 3000, isClosable: true });
+    } catch (error) {
+      console.error("Error downloading PDF:", error);
+      toast({ title: "Download Failed", description: error.message ?? "Failed to download invoice PDF", status: "error", duration: 5000, isClosable: true });
+    }
+  }, [toast]);
 
+  // ── Send email — open modal ────────────────────────────────────────────────
   const handleSendEmail = useCallback(
-    async (invoice) => {
-      try {
-        toast({
-          title: "Sending email",
-          description: `Preparing to send invoice ${invoice.invoiceNumber}`,
-          status: "info",
-          duration: 2000,
-          isClosable: true,
-        });
-        const response = await sendInvoiceEmail(invoice.id);
-        if (response.success) {
-          toast({
-            title: "Email sent",
-            description: `Invoice ${invoice.invoiceNumber} sent to ${invoice.customerEmail ?? "customer"}`,
-            status: "success",
-            duration: 3000,
-            isClosable: true,
-          });
-          loadData();
-        }
-      } catch (error) {
-        console.error("Error sending email:", error);
-        toast({
-          title: "Error sending email",
-          description: error.message,
-          status: "error",
-          duration: 3000,
-          isClosable: true,
-        });
-      }
+    (invoice) => {
+      const account =
+        customers.find(
+          (c) =>
+            c.customerCode === invoice.customerCode
+        ) || null;
+
+      setSendEmailModal({ isOpen: true, invoice, account, isSending: false });
     },
-    [toast, loadData],
+    [customers],
   );
 
-  // ── Delete (single) ────────────────────────────────────────────────────────
-  // BUG FIX: uses ConfirmDialog instead of window.confirm
+  // ── Send email — confirm (reads ref to avoid stale closure) ───────────────
+  const handleSendEmailConfirm = useCallback(async (recipients, cc) => {
+    // STALE-CLOSURE FIX: read the current invoice from ref, not from closed-over state.
+    const currentInvoice = sendEmailModalRef.current?.invoice;
+    if (!currentInvoice) return;
+
+    setSendEmailModal((prev) => ({ ...prev, isSending: true }));
+    try {
+      const response = await sendInvoiceEmail(currentInvoice.id, { recipients, cc });
+      if (response.success) {
+        toast({
+          title:       "Email sent",
+          description: response.message,
+          status:      "success",
+          duration:    3000,
+          isClosable:  true,
+        });
+        setSendEmailModal(DEFAULT_SEND_EMAIL_MODAL);
+        loadData();
+      }
+    } catch (error) {
+      toast({
+        title:       "Error sending email",
+        description: error.message,
+        status:      "error",
+        duration:    3000,
+        isClosable:  true,
+      });
+      setSendEmailModal((prev) => ({ ...prev, isSending: false }));
+    }
+  }, [toast, loadData]); // no longer needs sendEmailModal in deps — uses ref instead
+
+  // ── Delete single invoice ──────────────────────────────────────────────────
   const handleDeleteInvoice = useCallback(
     (invoice) => {
       openConfirm({
-        title: "Delete Invoice",
-        message: `Are you sure you want to delete invoice ${invoice.invoiceNumber}? This action cannot be undone.`,
+        title:       "Delete Invoice",
+        message:     `Are you sure you want to delete invoice ${invoice.invoiceNumber}? This action cannot be undone.`,
         confirmText: "Delete Invoice",
-        type: "danger",
-        onConfirm: async () => {
+        type:        "danger",
+        onConfirm:   async () => {
           try {
             await apiDeleteInvoice(invoice.id);
             loadData();
-            toast({
-              title: "Invoice deleted",
-              description: "Invoice has been deleted successfully",
-              status: "success",
-              duration: 3000,
-              isClosable: true,
-            });
+            toast({ title: "Invoice deleted", description: "Invoice has been deleted successfully", status: "success", duration: 3000, isClosable: true });
             if (isViewModalOpen) setIsViewModalOpen(false);
           } catch (error) {
             console.error("Error deleting invoice:", error);
-            toast({
-              title: "Error deleting invoice",
-              description: error.message,
-              status: "error",
-              duration: 3000,
-              isClosable: true,
-            });
+            toast({ title: "Error deleting invoice", description: error.message, status: "error", duration: 3000, isClosable: true });
           }
         },
       });
@@ -736,154 +544,91 @@ const Invoices = () => {
     [openConfirm, loadData, toast, isViewModalOpen],
   );
 
+  // ── Record payment submit ──────────────────────────────────────────────────
   const handleRecordPayment = useCallback(async () => {
     if (isRecordingPayment) return;
     setIsRecordingPayment(true);
     try {
       const paymentData = {
-        customerId: paymentForm.customerId,
-        paymentSource: paymentForm.paymentSource,
-        amount: parseFloat(paymentForm.amount),
-        paymentDate: paymentForm.paymentDate,
-        paymentMethod: paymentForm.paymentMethod,
-        transactionId: paymentForm.transactionId,
+        customerId:      paymentForm.customerId,
+        paymentSource:   paymentForm.paymentSource,
+        amount:          parseFloat(paymentForm.amount),
+        paymentDate:     paymentForm.paymentDate,
+        paymentMethod:   paymentForm.paymentMethod,
+        transactionId:   paymentForm.transactionId,
         referenceNumber: paymentForm.referenceNumber,
-        notes: paymentForm.notes,
+        notes:           paymentForm.notes,
       };
       if (paymentForm.invoiceId) {
-        paymentData.invoiceAllocations = [
-          {
-            invoiceId: paymentForm.invoiceId,
-            amount: parseFloat(paymentForm.amount),
-          },
-        ];
+        paymentData.invoiceAllocations = [{ invoiceId: paymentForm.invoiceId, amount: parseFloat(paymentForm.amount) }];
       }
 
       const response = await recordPayment(paymentData);
       if (response.success) {
-        toast({
-          title: "Payment recorded",
-          description: `Payment ${response.payment.paymentNumber} recorded successfully`,
-          status: "success",
-          duration: 3000,
-          isClosable: true,
-        });
+        toast({ title: "Payment recorded", description: `Payment ${response.payment.paymentNumber} recorded successfully`, status: "success", duration: 3000, isClosable: true });
         loadData();
         setIsPaymentModalOpen(false);
         setPaymentForm(DEFAULT_PAYMENT_FORM);
       }
     } catch (error) {
       console.error("Error recording payment:", error);
-      toast({
-        title: "Error recording payment",
-        description: error.message,
-        status: "error",
-        duration: 3000,
-        isClosable: true,
-      });
+      toast({ title: "Error recording payment", description: error.message, status: "error", duration: 3000, isClosable: true });
     } finally {
       setIsRecordingPayment(false);
     }
   }, [isRecordingPayment, paymentForm, toast, loadData]);
 
+  // ── Auto-generate invoices ─────────────────────────────────────────────────
   const handleAutoGenerateInvoices = useCallback(async () => {
     setBulkOperationInProgress(true);
     const toastId = chakraToast({
-      position: "top-right",
-      duration: null,
+      position:   "top-right",
+      duration:   null,
       isClosable: false,
-      render: ({ onClose }) => (
-        <Box
-          bg="blue.50"
-          borderWidth="1px"
-          borderColor="blue.200"
-          borderRadius="md"
-          p={4}
-        >
-          <Text fontSize="sm" fontWeight="500" color="blue.700" mb={2}>
-            Auto-generating invoices...
-          </Text>
-          <Progress
-            value={25}
-            size="sm"
-            colorScheme="blue"
-            borderRadius="full"
-            isIndeterminate
-          />
+      render:     () => (
+        <Box bg="blue.50" borderWidth="1px" borderColor="blue.200" borderRadius="md" p={4}>
+          <Text fontSize="sm" fontWeight="500" color="blue.700" mb={2}>Auto-generating invoices...</Text>
+          <Progress value={25} size="sm" colorScheme="blue" borderRadius="full" isIndeterminate />
         </Box>
       ),
     });
 
     try {
       const response = await runBillingAutomation();
-
       if (response.success) {
         const { processed, succeeded, failed, skipped } = response.results;
         chakraToast.update(toastId, {
-          render: ({ onClose }) => (
-            <Box
-              bg="green.50"
-              borderWidth="1px"
-              borderColor="green.200"
-              borderRadius="md"
-              p={4}
-            >
-              <Text fontSize="sm" fontWeight="600" color="green.800" mb={1}>
-                ✓ Automation Completed
-              </Text>
-              <Text fontSize="xs" color="green.700">
-                Processed: {processed} | Succeeded: {succeeded} | Failed:{" "}
-                {failed} | Skipped: {skipped}
-              </Text>
-              <Progress
-                value={100}
-                size="sm"
-                colorScheme="green"
-                borderRadius="full"
-                mt={2}
-              />
+          render:     () => (
+            <Box bg="green.50" borderWidth="1px" borderColor="green.200" borderRadius="md" p={4}>
+              <Text fontSize="sm" fontWeight="600" color="green.800" mb={1}>✓ Automation Completed</Text>
+              <Text fontSize="xs" color="green.700">Processed: {processed} | Succeeded: {succeeded} | Failed: {failed} | Skipped: {skipped}</Text>
+              <Progress value={100} size="sm" colorScheme="green" borderRadius="full" mt={2} />
             </Box>
           ),
-          duration: 5000,
+          duration:   5000,
           isClosable: true,
         });
         loadData();
       } else {
         chakraToast.update(toastId, {
-          render: ({ onClose }) => (
-            <Box
-              bg="red.50"
-              borderWidth="1px"
-              borderColor="red.200"
-              borderRadius="md"
-              p={4}
-            >
-              <Text fontSize="sm" fontWeight="600" color="red.800">
-                ✗ Automation Failed
-              </Text>
+          render:     () => (
+            <Box bg="red.50" borderWidth="1px" borderColor="red.200" borderRadius="md" p={4}>
+              <Text fontSize="sm" fontWeight="600" color="red.800">✗ Automation Failed</Text>
             </Box>
           ),
-          duration: 4000,
+          duration:   4000,
           isClosable: true,
         });
       }
     } catch (error) {
       console.error("Error running automation:", error);
       chakraToast.update(toastId, {
-        render: ({ onClose }) => (
-          <Box
-            bg="red.50"
-            borderWidth="1px"
-            borderColor="red.200"
-            borderRadius="md"
-            p={4}
-          >
-            <Text fontSize="sm" fontWeight="600" color="red.800">
-              ✗ Automation Failed: {error.message}
-            </Text>
+        render:     () => (
+          <Box bg="red.50" borderWidth="1px" borderColor="red.200" borderRadius="md" p={4}>
+            <Text fontSize="sm" fontWeight="600" color="red.800">✗ Automation Failed: {error.message}</Text>
           </Box>
         ),
-        duration: 4000,
+        duration:   4000,
         isClosable: true,
       });
     } finally {
@@ -891,233 +636,126 @@ const Invoices = () => {
     }
   }, [chakraToast, loadData]);
 
-  // ── Bulk operations (concurrent, not sequential) ──────────────────────────
-  // BUG FIX: replaced for-await loops with runWithConcurrency; uses ConfirmDialog
+  // ── Bulk send ──────────────────────────────────────────────────────────────
+  const executeBulkSend = useCallback(async (ids, toastId) => {
+    // Bulk send uses no-payload path → backend falls back to account billing emails
+    const tasks   = ids.map((id) => () => sendInvoiceEmail(id));
+    const results = await runWithConcurrency(tasks);
+    const succeeded = results.filter((r) => r.status === "fulfilled").length;
+    const failed    = results.length - succeeded;
 
-  const executeBulkSend = useCallback(
-    async (ids, toastId) => {
-      const tasks = ids.map((id) => () => sendInvoiceEmail(id));
-      const results = await runWithConcurrency(tasks);
-      const succeeded = results.filter((r) => r.status === "fulfilled").length;
-      const failed = results.length - succeeded;
-      chakraToast.update(toastId, {
-        render: ({ onClose }) => (
-          <Box
-            bg={succeeded > 0 ? "green.50" : "red.50"}
-            borderWidth="1px"
-            borderColor={succeeded > 0 ? "green.200" : "red.200"}
-            borderRadius="md"
-            p={4}
-          >
-            <Text
-              fontSize="sm"
-              fontWeight="600"
-              color={succeeded > 0 ? "green.800" : "red.800"}
-              mb={1}
-            >
-              ✓ Emails Sent
-            </Text>
-            <Text fontSize="xs" color={succeeded > 0 ? "green.700" : "red.700"}>
-              Sent {succeeded} invoice{succeeded !== 1 ? "s" : ""}
-              {failed > 0 ? ` | Failed: ${failed}` : ""}
-            </Text>
-          </Box>
-        ),
-        duration: 5000,
-        isClosable: true,
-      });
-      loadData();
-    },
-    [chakraToast, loadData],
-  );
+    chakraToast.update(toastId, {
+      render:     () => (
+        <Box bg={succeeded > 0 ? "green.50" : "red.50"} borderWidth="1px" borderColor={succeeded > 0 ? "green.200" : "red.200"} borderRadius="md" p={4}>
+          <Text fontSize="sm" fontWeight="600" color={succeeded > 0 ? "green.800" : "red.800"} mb={1}>✓ Emails Sent</Text>
+          <Text fontSize="xs" color={succeeded > 0 ? "green.700" : "red.700"}>
+            Sent {succeeded} invoice{succeeded !== 1 ? "s" : ""}{failed > 0 ? ` | Failed: ${failed}` : ""}
+          </Text>
+        </Box>
+      ),
+      duration:   5000,
+      isClosable: true,
+    });
+    loadData();
+  }, [chakraToast, loadData]);
 
   const handleSendSelectedInvoices = useCallback(() => {
     if (selectedInvoiceIds.length === 0) {
-      toast({
-        title: "No invoices selected",
-        status: "warning",
-        duration: 3000,
-        isClosable: true,
-      });
+      toast({ title: "No invoices selected", status: "warning", duration: 3000, isClosable: true });
       return;
     }
 
-    const selectedInvoices = invoices.filter((inv) =>
-      selectedInvoiceIds.includes(inv.id),
-    );
+    const selectedInvoices = invoices.filter((inv) => selectedInvoiceIds.includes(inv.id));
     const sendableInvoices = selectedInvoices.filter(
-      (inv) =>
-        !NON_SENDABLE_INVOICE_STATUSES.has(
-          String(inv.status || "").toLowerCase(),
-        ),
+      (inv) => !NON_SENDABLE_INVOICE_STATUSES.has(String(inv.status || "").toLowerCase()),
     );
     const skipped = selectedInvoices.length - sendableInvoices.length;
 
     if (sendableInvoices.length === 0) {
-      toast({
-        title: "No sendable invoices selected",
-        description:
-          "Selected invoices are cancelled/void or otherwise not eligible for send.",
-        status: "info",
-        duration: 4000,
-        isClosable: true,
-      });
+      toast({ title: "No sendable invoices selected", description: "Selected invoices are cancelled/void or otherwise not eligible for send.", status: "info", duration: 4000, isClosable: true });
       return;
     }
 
     openConfirm({
-      title: "Send Selected Invoices",
-      message: `Are you sure you want to send ${sendableInvoices.length} selected invoices?${skipped > 0 ? ` ${skipped} selected invoice${skipped !== 1 ? "s" : ""} will be skipped due to status.` : ""}`,
+      title:       "Send Selected Invoices",
+      message:     `Are you sure you want to send ${sendableInvoices.length} selected invoices?${skipped > 0 ? ` ${skipped} selected invoice${skipped !== 1 ? "s" : ""} will be skipped due to status.` : ""}`,
       confirmText: `Send ${sendableInvoices.length} Invoices`,
-      type: "info",
-      onConfirm: async () => {
+      type:        "info",
+      onConfirm:   async () => {
         const toastId = chakraToast({
-          position: "top-right",
-          duration: null,
+          position:   "top-right",
+          duration:   null,
           isClosable: false,
-          render: ({ onClose }) => (
-            <Box
-              bg="blue.50"
-              borderWidth="1px"
-              borderColor="blue.200"
-              borderRadius="md"
-              p={4}
-            >
+          render:     () => (
+            <Box bg="blue.50" borderWidth="1px" borderColor="blue.200" borderRadius="md" p={4}>
               <Text fontSize="sm" fontWeight="600" color="blue.800" mb={2}>
-                Sending {sendableInvoices.length} invoice
-                {sendableInvoices.length !== 1 ? "s" : ""}...
+                Sending {sendableInvoices.length} invoice{sendableInvoices.length !== 1 ? "s" : ""}...
               </Text>
-              <Progress
-                value={20}
-                size="sm"
-                colorScheme="blue"
-                borderRadius="full"
-                isIndeterminate
-              />
+              <Progress value={20} size="sm" colorScheme="blue" borderRadius="full" isIndeterminate />
             </Box>
           ),
         });
-        await executeBulkSend(
-          sendableInvoices.map((inv) => inv.id),
-          toastId,
-        );
+        await executeBulkSend(sendableInvoices.map((inv) => inv.id), toastId);
         setSelectedInvoiceIds([]);
       },
     });
-  }, [
-    selectedInvoiceIds,
-    invoices,
-    openConfirm,
-    toast,
-    chakraToast,
-    executeBulkSend,
-  ]);
+  }, [selectedInvoiceIds, invoices, openConfirm, toast, chakraToast, executeBulkSend]);
 
-  // BUG FIX: uses ConfirmDialog; bulk delete is handled server-side in billing order
+  // ── Bulk delete ────────────────────────────────────────────────────────────
   const handleDeleteSelected = useCallback(() => {
     if (selectedInvoiceIds.length === 0) {
-      toast({
-        title: "No invoices selected",
-        status: "warning",
-        duration: 3000,
-        isClosable: true,
-      });
+      toast({ title: "No invoices selected", status: "warning", duration: 3000, isClosable: true });
       return;
     }
     openConfirm({
-      title: "Delete Selected Invoices",
-      message: `Are you sure you want to delete ${selectedInvoiceIds.length} invoices? This action cannot be undone.`,
+      title:       "Delete Selected Invoices",
+      message:     `Are you sure you want to delete ${selectedInvoiceIds.length} invoices? This action cannot be undone.`,
       confirmText: `Delete ${selectedInvoiceIds.length} Invoices`,
-      type: "danger",
-      onConfirm: async () => {
+      type:        "danger",
+      onConfirm:   async () => {
         setBulkOperationInProgress(true);
         const toastId = chakraToast({
-          position: "top-right",
-          duration: null,
+          position:   "top-right",
+          duration:   null,
           isClosable: false,
-          render: ({ onClose }) => (
-            <Box
-              bg="red.50"
-              borderWidth="1px"
-              borderColor="red.200"
-              borderRadius="md"
-              p={4}
-            >
+          render:     () => (
+            <Box bg="red.50" borderWidth="1px" borderColor="red.200" borderRadius="md" p={4}>
               <Text fontSize="sm" fontWeight="600" color="red.800" mb={2}>
-                Deleting {selectedInvoiceIds.length} invoice
-                {selectedInvoiceIds.length !== 1 ? "s" : ""}...
+                Deleting {selectedInvoiceIds.length} invoice{selectedInvoiceIds.length !== 1 ? "s" : ""}...
               </Text>
-              <Progress
-                value={30}
-                size="sm"
-                colorScheme="red"
-                borderRadius="full"
-                isIndeterminate
-              />
+              <Progress value={30} size="sm" colorScheme="red" borderRadius="full" isIndeterminate />
             </Box>
           ),
         });
 
         try {
-          const result = await apiDeleteInvoices(selectedInvoiceIds);
+          const result    = await apiDeleteInvoices(selectedInvoiceIds);
           const succeeded = Number(result?.summary?.succeeded || 0);
-          const failed = Number(result?.summary?.failed || 0);
+          const failed    = Number(result?.summary?.failed    || 0);
 
           chakraToast.update(toastId, {
-            render: ({ onClose }) => (
-              <Box
-                bg={succeeded > 0 ? "green.50" : "red.50"}
-                borderWidth="1px"
-                borderColor={succeeded > 0 ? "green.200" : "red.200"}
-                borderRadius="md"
-                p={4}
-              >
-                <Text
-                  fontSize="sm"
-                  fontWeight="600"
-                  color={succeeded > 0 ? "green.800" : "red.800"}
-                  mb={1}
-                >
-                  ✓ Delete Complete
+            render:     () => (
+              <Box bg={succeeded > 0 ? "green.50" : "red.50"} borderWidth="1px" borderColor={succeeded > 0 ? "green.200" : "red.200"} borderRadius="md" p={4}>
+                <Text fontSize="sm" fontWeight="600" color={succeeded > 0 ? "green.800" : "red.800"} mb={1}>✓ Delete Complete</Text>
+                <Text fontSize="xs" color={succeeded > 0 ? "green.700" : "red.700"}>
+                  Deleted {succeeded} invoice{succeeded !== 1 ? "s" : ""}{failed > 0 ? ` | Failed: ${failed} paid/sent invoices` : ""}
                 </Text>
-                <Text
-                  fontSize="xs"
-                  color={succeeded > 0 ? "green.700" : "red.700"}
-                >
-                  Deleted {succeeded} invoice{succeeded !== 1 ? "s" : ""}
-                  {failed > 0 ? ` | Failed: ${failed} paid/sent invoices` : ""}
-                </Text>
-                <Progress
-                  value={100}
-                  size="sm"
-                  colorScheme={succeeded > 0 ? "green" : "red"}
-                  borderRadius="full"
-                  mt={2}
-                />
+                <Progress value={100} size="sm" colorScheme={succeeded > 0 ? "green" : "red"} borderRadius="full" mt={2} />
               </Box>
             ),
-            duration: 3000,
+            duration:   3000,
             isClosable: true,
           });
-
           loadData();
           setSelectedInvoiceIds([]);
         } catch (error) {
           chakraToast.update(toastId, {
-            render: ({ onClose }) => (
-              <Box
-                bg="red.50"
-                borderWidth="1px"
-                borderColor="red.200"
-                borderRadius="md"
-                p={4}
-              >
-                <Text fontSize="sm" fontWeight="600" color="red.800">
-                  ✗ Delete Failed: {error.message}
-                </Text>
+            render:     () => (
+              <Box bg="red.50" borderWidth="1px" borderColor="red.200" borderRadius="md" p={4}>
+                <Text fontSize="sm" fontWeight="600" color="red.800">✗ Delete Failed: {error.message}</Text>
               </Box>
             ),
-            duration: 3000,
+            duration:   3000,
             isClosable: true,
           });
         } finally {
@@ -1128,72 +766,30 @@ const Invoices = () => {
   }, [selectedInvoiceIds, openConfirm, toast, loadData, chakraToast]);
 
   const handleDownloadSelected = useCallback(() => {
-    toast({
-      title: "Download initiated",
-      description: "Preparing selected invoices for download",
-      status: "info",
-      duration: 3000,
-      isClosable: true,
-    });
+    toast({ title: "Download initiated", description: "Preparing selected invoices for download", status: "info", duration: 3000, isClosable: true });
   }, [toast]);
 
-  const handleExportToSage = useCallback(() => {
-    toast({
-      title: "Sage export initiated",
-      description: "Exporting invoices to Sage accounting software",
-      status: "info",
-      duration: 3000,
-      isClosable: true,
-    });
-  }, [toast]);
-
-  const handleRegenerateSelected = useCallback(() => {
-    toast({
-      title: "Regenerate selected",
-      description: "Regenerating selected invoices",
-      status: "info",
-      duration: 3000,
-      isClosable: true,
-    });
-  }, [toast]);
-
-  // ── Select-all / row select ───────────────────────────────────────────────
-  // BUG FIX: functional updates — no stale selectedInvoiceIds closure
+  // ── Select-all / row select ────────────────────────────────────────────────
   const handleSelectAll = useCallback(
-    (e) => {
-      setSelectedInvoiceIds(
-        e.target.checked ? invoices.map((inv) => inv.id) : [],
-      );
-    },
+    (e) => { setSelectedInvoiceIds(e.target.checked ? invoices.map((inv) => inv.id) : []); },
     [invoices],
   );
 
   const handleRowSelect = useCallback((id, checked) => {
-    setSelectedInvoiceIds((prev) =>
-      checked ? [...prev, id] : prev.filter((x) => x !== id),
-    );
+    setSelectedInvoiceIds((prev) => checked ? [...prev, id] : prev.filter((x) => x !== id));
   }, []);
 
+  // ── Column definitions ─────────────────────────────────────────────────────
   const invoiceColumns = useMemo(() => {
-    const isAllSelected =
-      invoices.length > 0 && selectedInvoiceIds.length === invoices.length;
-    const isIndeterminate =
-      selectedInvoiceIds.length > 0 &&
-      selectedInvoiceIds.length < invoices.length;
+    const isAllSelected   = invoices.length > 0 && selectedInvoiceIds.length === invoices.length;
+    const isIndeterminate = selectedInvoiceIds.length > 0 && selectedInvoiceIds.length < invoices.length;
 
     return [
       {
-        key: "select",
-        header: (
-          <Checkbox
-            sx={CHECKBOX_SX}
-            isChecked={isAllSelected}
-            isIndeterminate={isIndeterminate}
-            onChange={handleSelectAll}
-          />
-        ),
+        key:      "select",
+        header:   <Checkbox sx={CHECKBOX_SX} isChecked={isAllSelected} isIndeterminate={isIndeterminate} onChange={handleSelectAll} />,
         minWidth: "40px",
-        render: (_, row) => (
+        render:   (_, row) => (
           <Checkbox
             sx={CHECKBOX_SX}
             isChecked={selectedInvoiceIds.includes(row.id)}
@@ -1202,118 +798,75 @@ const Invoices = () => {
         ),
       },
       {
-        key: "invoiceNumber",
-        header: "Invoice No.",
+        key:      "invoiceNumber",
+        header:   "Invoice No.",
         minWidth: "160px",
-        render: (value, row) => {
+        render:   (value, row) => {
           const invoiceDateParsed = safeParseDateValue(row.invoiceDate);
           return (
             <VStack align="start" spacing={0}>
-              <Text fontWeight="500" color="blue.600">
-                {value}
+              <Text fontWeight="500" color="blue.600">{value}</Text>
+              <Text fontSize="xs" color="gray.500">
+                {invoiceDateParsed ? format(invoiceDateParsed, "MMM dd, yyyy") : "—"}
               </Text>
-              <HStack spacing={2}>
-                <Text fontSize="xs" color="gray.500">
-                  {invoiceDateParsed
-                    ? format(invoiceDateParsed, "MMM dd, yyyy")
-                    : "—"}
-                </Text>
-              </HStack>
             </VStack>
           );
         },
       },
       {
-        key: "customerName",
-        header: "Customer",
+        key:      "customerName",
+        header:   "Customer",
         minWidth: "180px",
-        render: (value, row) => (
+        render:   (value, row) => (
           <Box>
             <Text fontWeight="medium">{value}</Text>
-            <Text fontSize="sm" color="gray.600">
-              {row.customerGatewayId ?? row.customerCode}
-            </Text>
+            <Text fontSize="sm" color="gray.600">{row.customerGatewayId ?? row.customerCode}</Text>
           </Box>
         ),
       },
-
       {
-        key: "period",
-        header: "Period",
+        key:      "period",
+        header:   "Period",
         minWidth: "140px",
-        render: (_, row) => {
-          const periodStartParsed = safeParseDateValue(row.billingPeriodStart);
-          const periodEndParsed = safeParseDateValue(row.billingPeriodEnd);
-
+        render:   (_, row) => {
+          const start = safeParseDateValue(row.billingPeriodStart);
+          const end   = safeParseDateValue(row.billingPeriodEnd);
           return (
             <VStack align="start" spacing={0}>
-              <Text fontSize="sm">
-                {periodStartParsed
-                  ? formatInTimeZone(periodStartParsed, "UTC", "MMM dd")
-                  : "—"}
-              </Text>
-
-              <Text fontSize="xs" color="gray.500">
-                to{" "}
-                {periodEndParsed
-                  ? formatInTimeZone(periodEndParsed, "UTC", "MMM dd, yyyy")
-                  : "—"}
-              </Text>
+              <Text fontSize="sm">{start ? formatInTimeZone(start, "UTC", "MMM dd") : "—"}</Text>
+              <Text fontSize="xs" color="gray.500">to {end ? formatInTimeZone(end, "UTC", "MMM dd, yyyy") : "—"}</Text>
             </VStack>
           );
         },
       },
       {
-        key: "totalAmount",
-        header: "Amount",
-        minWidth: "120px",
+        key:       "totalAmount",
+        header:    "Amount",
+        minWidth:  "120px",
         isNumeric: true,
-        render: (value, row) => (
-          <VStack align="start" spacing={0}>
-            <Text
-              fontWeight="medium"
-              color="green.700"
-              fontSize="md"
-              textAlign="right"
-            >
-              ${parseFloat(value ?? 0).toFixed(4)}
-            </Text>
-            {/* <Text fontSize="xs" color="gray.500">
-              {row.items?.length ?? 0} destinations
-            </Text> */}
-          </VStack>
+        render:    (value) => (
+          <Text fontWeight="medium" color="green.700" fontSize="md" textAlign="right">
+            ${parseFloat(value ?? 0).toFixed(4)}
+          </Text>
         ),
       },
       {
-        key: "dueDate",
-        header: "Due Date",
+        key:      "dueDate",
+        header:   "Due Date",
         minWidth: "140px",
-        render: (value, row) => {
+        render:   (value, row) => {
           const dueDateParsed = safeParseDateValue(value);
-          const isOverdue =
+          const isOverdue     =
             row.status === "overdue" ||
-            (row.status === "sent" &&
-              dueDateParsed &&
-              differenceInDays(new Date(), dueDateParsed) > 0);
-          const daysOverdue = dueDateParsed
-            ? differenceInDays(new Date(), dueDateParsed)
-            : 0;
-
+            (row.status === "sent" && dueDateParsed && differenceInDays(new Date(), dueDateParsed) > 0);
+          const daysOverdue = dueDateParsed ? differenceInDays(new Date(), dueDateParsed) : 0;
           return (
             <VStack align="start" spacing={1}>
               <Text color={isOverdue ? "red.600" : "inherit"}>
                 {dueDateParsed ? format(dueDateParsed, "MMM dd, yyyy") : "—"}
               </Text>
               {isOverdue && daysOverdue > 0 && (
-                <Badge
-                  colorScheme="red"
-                  borderRadius="full"
-                  px="8px"
-                  py="2px"
-                  fontWeight="500"
-                  fontSize="13px"
-                  textTransform="none"
-                >
+                <Badge colorScheme="red" borderRadius="full" px="8px" py="2px" fontWeight="500" fontSize="13px" textTransform="none">
                   {daysOverdue}d overdue
                 </Badge>
               )}
@@ -1322,37 +875,24 @@ const Invoices = () => {
         },
       },
       {
-        key: "status",
-        header: "Status",
+        key:      "status",
+        header:   "Status",
         minWidth: "120px",
-        render: (value) => (
+        render:   (value) => (
           <Flex justify="center" w="100%">
             <InvoiceStatusBadge status={value || "generated"} />
           </Flex>
         ),
       },
       {
-        key: "actions",
-        header: "Actions",
+        key:      "actions",
+        header:   "Actions",
         minWidth: "160px",
-        render: (_, row) => (
+        render:   (_, row) => (
           <HStack spacing={2} justify="center">
-            <IconButton
-              bg="transparent"
-              icon={<FiEye />}
-              size="sm"
-              aria-label="View invoice"
-              onClick={() => handleViewInvoice(row)}
-            />
+            <IconButton bg="transparent" icon={<FiEye />} size="sm" aria-label="View invoice" onClick={() => handleViewInvoice(row)} />
             {row.status !== "paid" && (
-              <IconButton
-                bg="transparent"
-                color="green"
-                icon={<FiDollarSign />}
-                size="sm"
-                aria-label="Record payment"
-                onClick={() => onRecordPaymentClick(row)}
-              />
+              <IconButton bg="transparent" color="green" icon={<FiDollarSign />} size="sm" aria-label="Record payment" onClick={() => onRecordPaymentClick(row)} />
             )}
             <Menu>
               <MenuButton
@@ -1366,43 +906,19 @@ const Invoices = () => {
                 aria-label="Invoice actions"
               />
               <MenuList fontSize="sm" minW="160px" shadow="lg">
-                <MenuItem
-                  icon={<FiDownload />}
-                  fontSize="13px"
-                  onClick={() => handleDownloadInvoice(row)}
-                >
+                <MenuItem icon={<FiDownload />} fontSize="13px" onClick={() => handleDownloadInvoice(row)}>
                   Download
                 </MenuItem>
-                <MenuItem
-                  icon={<FiMail />}
-                  fontSize="13px"
-                  onClick={() => handleSendEmail(row)}
-                >
+                <MenuItem icon={<FiMail />} fontSize="13px" onClick={() => handleSendEmail(row)}>
                   Send Email
                 </MenuItem>
-                <MenuItem
-                  icon={<FiCreditCard />}
-                  fontSize="13px"
-                  onClick={() => onRecordPaymentClick(row)}
-                  isDisabled={row.status === "paid"}
-                >
+                <MenuItem icon={<FiCreditCard />} fontSize="13px" onClick={() => onRecordPaymentClick(row)} isDisabled={row.status === "paid"}>
                   Record Payment
                 </MenuItem>
-                {/* <MenuItem icon={<FiEdit />} fontSize="13px" onClick={() => handleViewInvoice(row)}>
-                  View details
-                </MenuItem> */}
-
-                {!["paid", "sent"].includes(
-                  String(row.status || "").toLowerCase(),
-                ) && (
+                {!["paid", "sent"].includes(String(row.status || "").toLowerCase()) && (
                   <>
                     <MenuDivider />
-                    <MenuItem
-                      icon={<FiTrash2 />}
-                      fontSize="13px"
-                      color="red.500"
-                      onClick={() => handleDeleteInvoice(row)}
-                    >
+                    <MenuItem icon={<FiTrash2 />} fontSize="13px" color="red.500" onClick={() => handleDeleteInvoice(row)}>
                       Delete Invoice
                     </MenuItem>
                   </>
@@ -1414,15 +930,10 @@ const Invoices = () => {
       },
     ];
   }, [
-    invoices,
-    selectedInvoiceIds,
-    handleSelectAll,
-    handleRowSelect,
-    handleViewInvoice,
-    handleDownloadInvoice,
-    handleSendEmail,
-    onRecordPaymentClick,
-    handleDeleteInvoice,
+    invoices, selectedInvoiceIds,
+    handleSelectAll, handleRowSelect,
+    handleViewInvoice, handleDownloadInvoice,
+    handleSendEmail, onRecordPaymentClick, handleDeleteInvoice,
   ]);
 
   // ── Render ─────────────────────────────────────────────────────────────────
@@ -1435,40 +946,15 @@ const Invoices = () => {
         description="Manage customer invoices, track payments, and generate reports"
         rightContent={
           <Flex gap={3}>
-            {selectedInvoiceIds.length != 0 && (
+            {selectedInvoiceIds.length > 0 && (
               <Menu>
-                <MenuButton
-                  as={Button}
-                  colorScheme="blue"
-                  leftIcon={<FiSettings />}
-                  variant="solid"
-                  size="sm"
-                >
+                <MenuButton as={Button} colorScheme="blue" leftIcon={<FiSettings />} variant="solid" size="sm">
                   Actions
                 </MenuButton>
                 <MenuList>
-                  <MenuItem
-                    icon={<FiSend />}
-                    onClick={handleSendSelectedInvoices}
-                    color={"gray.600"}
-                  >
-                    Send Selected Invoices
-                  </MenuItem>
-                  <MenuItem
-                    icon={<FiDownload />}
-                    onClick={handleDownloadSelected}
-                    color={"gray.600"}
-                  >
-                    Download Selected
-                  </MenuItem>
-                  {/* <MenuItem icon={<FiEdit />}   onClick={handleRegenerateSelected}>Regenerate Selected</MenuItem> */}
-                  <MenuItem
-                    icon={<FiTrash2 />}
-                    onClick={handleDeleteSelected}
-                    color="red.500"
-                  >
-                    Delete Selected
-                  </MenuItem>
+                  <MenuItem icon={<FiSend />}   onClick={handleSendSelectedInvoices} color="gray.600">Send Selected Invoices</MenuItem>
+                  <MenuItem icon={<FiDownload />} onClick={handleDownloadSelected}   color="gray.600">Download Selected</MenuItem>
+                  <MenuItem icon={<FiTrash2 />}  onClick={handleDeleteSelected}      color="red.500">Delete Selected</MenuItem>
                 </MenuList>
               </Menu>
             )}
@@ -1486,23 +972,13 @@ const Invoices = () => {
                 Generate Invoice
               </MenuButton>
               <MenuList>
-                <MenuItem
-                  icon={<FiFileText />}
-                  onClick={() => setIsGenerateModalOpen(true)}
-                >
+                <MenuItem icon={<FiFileText />} onClick={() => setIsGenerateModalOpen(true)}>
                   Manual Invoice
-                  <Text fontSize="xs" color="gray.500">
-                    Generate invoice for specific customer/period
-                  </Text>
+                  <Text fontSize="xs" color="gray.500">Generate invoice for specific customer/period</Text>
                 </MenuItem>
-                <MenuItem
-                  icon={<FiRefreshCw />}
-                  onClick={handleAutoGenerateInvoices}
-                >
+                <MenuItem icon={<FiRefreshCw />} onClick={handleAutoGenerateInvoices}>
                   Automatic Invoices
-                  <Text fontSize="xs" color="gray.500">
-                    Generate invoices for all due customers
-                  </Text>
+                  <Text fontSize="xs" color="gray.500">Generate invoices for all due customers</Text>
                 </MenuItem>
               </MenuList>
             </Menu>
@@ -1511,14 +987,7 @@ const Invoices = () => {
       />
 
       {/* ── Filters ─────────────────────────────────────────────────────────── */}
-      <Flex
-        px={3}
-        borderRadius="12px"
-        alignItems="center"
-        gap={8}
-        mb={3}
-        wrap="wrap"
-      >
+      <Flex px={3} borderRadius="12px" alignItems="center" gap={8} mb={3} wrap="wrap">
         <HStack spacing={4}>
           <Text color="gray.600">Status:</Text>
           <Select
@@ -1526,10 +995,7 @@ const Invoices = () => {
             borderRadius="8px"
             value={statusFilter}
             size="sm"
-            onChange={(e) => {
-              setStatusFilter(e.target.value);
-              setPage(1);
-            }}
+            onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }}
           >
             <option value="all">All Statuses</option>
             <option value="pending">Pending</option>
@@ -1538,26 +1004,13 @@ const Invoices = () => {
             <option value="overdue">Overdue</option>
           </Select>
           {selectedInvoiceIds.length > 0 && (
-            <Badge
-              borderRadius="full"
-              px="8px"
-              py="2px"
-              fontWeight="500"
-              fontSize="11px"
-              colorScheme="orange"
-              textTransform="none"
-            >
+            <Badge borderRadius="full" px="8px" py="2px" fontWeight="500" fontSize="11px" colorScheme="orange" textTransform="none">
               {selectedInvoiceIds.length} Invoices selected
             </Badge>
           )}
         </HStack>
 
-        <InputGroup
-          maxW="360px"
-          w="100%"
-          ml={{ base: 0, md: "auto" }}
-          size="sm"
-        >
+        <InputGroup maxW="360px" w="100%" ml={{ base: 0, md: "auto" }} size="sm">
           <InputLeftElement pointerEvents="none">
             <SearchIcon color="gray.400" />
           </InputLeftElement>
@@ -1568,10 +1021,7 @@ const Invoices = () => {
             onChange={(e) => setSearchTerm(e.target.value)}
           />
           {searchTerm && (
-            <InputRightElement
-              cursor="pointer"
-              onClick={() => setSearchTerm("")}
-            >
+            <InputRightElement cursor="pointer" onClick={() => setSearchTerm("")}>
               <CloseIcon color="gray.400" boxSize={3} />
             </InputRightElement>
           )}
@@ -1579,7 +1029,6 @@ const Invoices = () => {
       </Flex>
 
       {/* ── Table ───────────────────────────────────────────────────────────── */}
-
       <DataTable
         columns={invoiceColumns}
         data={invoices}
@@ -1589,10 +1038,7 @@ const Invoices = () => {
         pageSize={pagination.limit ?? pageSize}
         total={pagination.total ?? 0}
         onPageChange={setPage}
-        onPageSizeChange={(size) => {
-          setPageSize(size);
-          setPage(1);
-        }}
+        onPageSizeChange={(size) => { setPageSize(size); setPage(1); }}
         isLoading={isLoading}
         emptyMessage="No invoices found."
         striped
@@ -1630,7 +1076,20 @@ const Invoices = () => {
         isSubmitting={isRecordingPayment}
       />
 
-      {/* BUG FIX: single unified ConfirmDialog replaces all window.confirm() calls */}
+      {/*
+        NAMING FIX: state var was `SendEmailModal` (capital S) in the previous version.
+        Corrected to `sendEmailModal` throughout. The ref pattern above ensures
+        handleSendEmailConfirm never reads a stale invoice from its closure.
+      */}
+      <SendInvoiceEmailModal
+        isOpen={sendEmailModal.isOpen}
+        onClose={() => setSendEmailModal(DEFAULT_SEND_EMAIL_MODAL)}
+        invoice={sendEmailModal.invoice}
+        account={sendEmailModal.account}
+        onSend={handleSendEmailConfirm}
+        isSending={sendEmailModal.isSending}
+      />
+
       <ConfirmDialog
         isOpen={confirmDialog.isOpen}
         onClose={closeConfirm}
