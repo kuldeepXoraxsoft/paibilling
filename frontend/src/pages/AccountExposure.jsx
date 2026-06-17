@@ -18,6 +18,7 @@ import { fetchAllAccountExposure, fetchUsers } from "../utils/api";
 import DataTable from "../components/DataTable";
 import { useAuth } from "../context/AuthContext";
 
+
 const formatAmount = (amount) =>
   Number(amount || 0).toLocaleString("en-US", {
     minimumFractionDigits: 4,
