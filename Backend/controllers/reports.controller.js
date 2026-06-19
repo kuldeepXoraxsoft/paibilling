@@ -1267,7 +1267,6 @@ exports.getReportAccounts = async (req, res) => {
         'id', 'accountId', 'accountName', 'accountRole', 'gatewayId',
         'customerCode', 'vendorCode', 'billingCycle', 'billingStartDate',
         'customerLastBillingDate', 'customerNextBillingDate',
-        'vendorLastBillingDate', 'vendorNextBillingDate',
         'accountOwner', 'customerauthenticationType', 'customerauthenticationValue',
         'billingType', 'balance', 'originalCreditLimit', 'createdAt', 'trunks', 'billingEmails'
       ],
@@ -2002,6 +2001,142 @@ exports.exportSOA = async (req, res) => {
 
   } catch (e) {
     console.error('Export SOA Error:', e);
+    res.status(500).json({ error: e.message });
+  }
+};
+
+/* ===================== EXPORT EXPOSURE ===================== */
+exports.exportExposure = async (req, res) => {
+  try {
+    const { data, format, filename, startDate, endDate } = req.body;
+
+    if (!data || !Array.isArray(data)) {
+      return res.status(400).json({ error: 'Data is required and must be an array' });
+    }
+
+    const safeName = filename || 'Account_Exposure';
+
+    const total = data.reduce((sum, row) => sum + Number(row.exposure || 0), 0);
+
+    if (format === 'csv') {
+      const { Parser } = require('json2csv');
+      const fields = ['accountName', 'exposure'];
+      const parser  = new Parser({ fields });
+      const csvBody = parser.parse(data);
+
+      const header = [
+        'Account Exposure',
+        `Filter: date: ${startDate || ''} - ${endDate || ''}`,
+        '',
+      ].join('\n');
+
+      const footer = `\n"TOTAL","","${total.toFixed(4)}"`;
+
+      res.setHeader('Content-Type', 'text/csv');
+      res.setHeader('Content-Disposition', `attachment; filename=${safeName}.csv`);
+      return res.status(200).send(header + csvBody + footer);
+    }
+
+    const ExcelJS = require('exceljs');
+    const workbook  = new ExcelJS.Workbook();
+    const worksheet = workbook.addWorksheet('Account Exposure');
+
+    // ── Title & filter header ────────────────────────────────────────────────
+    worksheet.mergeCells('A1:C1');
+    const titleCell = worksheet.getCell('A1');
+    titleCell.value = 'Account Exposure';
+    titleCell.font  = { bold: true, size: 14 };
+    titleCell.alignment = { horizontal: 'center' };
+
+    worksheet.mergeCells('A2:C2');
+    const filterCell = worksheet.getCell('A2');
+    filterCell.value = `Filter: date: ${startDate || ''} - ${endDate || ''}`;
+    filterCell.font  = { size: 10, italic: true };
+    filterCell.alignment = { horizontal: 'center' };
+
+    // ── Column headers ───────────────────────────────────────────────────────
+    const headerRow = worksheet.getRow(4);
+    const headers   = [
+      { label: '#',                key: null,          width: 6  },
+      { label: 'Account Name',     key: 'accountName', width: 40 },
+      { label: 'Account Exposure', key: 'exposure',    width: 20 },
+    ];
+
+    headers.forEach((h, i) => {
+      const cell = headerRow.getCell(i + 1);
+      cell.value = h.label;
+      cell.font  = { bold: true };
+      cell.alignment = { horizontal: i === 2 ? 'right' : 'center', vertical: 'middle' };
+      cell.fill   = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEEEEEE' } };
+      cell.border = {
+        top:    { style: 'thin' },
+        bottom: { style: 'thin' },
+        left:   { style: 'thin' },
+        right:  { style: 'thin' },
+      };
+      worksheet.getColumn(i + 1).width = h.width;
+    });
+
+    // ── Data rows ────────────────────────────────────────────────────────────
+    data.forEach((row, idx) => {
+      const excelRow = worksheet.getRow(5 + idx);
+      const exposure = Number(row.exposure || 0);
+      const isNeg    = exposure < 0;
+
+      excelRow.getCell(1).value = idx + 1;
+      excelRow.getCell(2).value = row.accountName || '';
+
+      const expCell     = excelRow.getCell(3);
+      expCell.value     = parseFloat(exposure.toFixed(4));
+      expCell.numFmt    = '#,##0.0000';
+      expCell.font      = { color: { argb: isNeg ? 'FFCC0000' : 'FF006600' } };
+      expCell.alignment = { horizontal: 'right' };
+
+      if (idx % 2 === 0) {
+        [1, 2, 3].forEach((c) => {
+          excelRow.getCell(c).fill = {
+            type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFAFAFA' },
+          };
+        });
+      }
+
+      [1, 2, 3].forEach((c) => {
+        excelRow.getCell(c).border = {
+          left: { style: 'thin' }, right: { style: 'thin' },
+        };
+      });
+    });
+
+    // ── Total row ────────────────────────────────────────────────────────────
+    const totalRowIdx = 5 + data.length;
+    const totalRow    = worksheet.getRow(totalRowIdx);
+
+    totalRow.getCell(2).value = 'TOTAL';
+    totalRow.getCell(2).font  = { bold: true };
+
+    const totalCell     = totalRow.getCell(3);
+    totalCell.value     = parseFloat(total.toFixed(4));
+    totalCell.numFmt    = '#,##0.0000';
+    totalCell.font      = { bold: true, color: { argb: total < 0 ? 'FFCC0000' : 'FF006600' } };
+    totalCell.alignment = { horizontal: 'right' };
+    totalCell.fill      = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEEEEEE' } };
+
+    [1, 2, 3].forEach((c) => {
+      totalRow.getCell(c).border = {
+        top:    { style: 'thin' },
+        bottom: { style: 'double' },
+        left:   { style: 'thin' },
+        right:  { style: 'thin' },
+      };
+    });
+
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename=${safeName}.xlsx`);
+    await workbook.xlsx.write(res);
+    res.end();
+
+  } catch (e) {
+    console.error('Export Exposure Error:', e);
     res.status(500).json({ error: e.message });
   }
 };

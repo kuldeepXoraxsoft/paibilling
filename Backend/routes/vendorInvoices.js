@@ -6,7 +6,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { vendorInvoiceUploadDir, ensureDirSync } = require('../config/storage');
 
-const maxFileSizeMb = Math.max(1, Number(process.env.MAX_VENDOR_INVOICE_FILE_MB) || 25);
+const maxFileSizeMb = Math.max(1, Number(process.env.MAX_VENDOR_INVOICE_FILE_MB) || 5);
 const maxFileSize = maxFileSizeMb * 1024 * 1024;
 const allowedExtensions = new Set(['.pdf', '.png', '.jpg', '.jpeg', '.csv', '.xls', '.xlsx']);
 const allowedMimeTypes = new Set([

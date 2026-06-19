@@ -52,6 +52,7 @@
     Switch,
   } from "@chakra-ui/react";
   import { MemoizedInput as Input, MemoizedSelect as Select } from "../components/memoizedinput/memoizedinput";
+  import { FaFileCsv, FaFileExcel } from "react-icons/fa";
   import PageNavBar from "../components/PageNavBar";
   import DataTable from "../components/DataTable";
   import {
@@ -1319,11 +1320,13 @@ const hasActiveFilters =
       >
         <DownloadIcon mr={2} />Export
       </MenuButton>
-      <MenuList>
-        <MenuItem icon={<DownloadIcon />} onClick={() => handleExport("csv")}>Export as CSV</MenuItem>
-        <MenuItem icon={<DownloadIcon />} onClick={() => handleExport("excel")}>Export as Excel</MenuItem>
-        <Divider />
-        <MenuItem icon={<SettingsIcon />} onClick={() => window.print()}>Print Report</MenuItem>
+     <MenuList minW="160px">
+        <MenuItem icon={<FaFileCsv />} onClick={() => handleExport("csv")}>
+          Export as CSV
+        </MenuItem>
+        <MenuItem icon={<FaFileExcel />} onClick={() => handleExport("excel")}>
+          Export as Excel
+        </MenuItem>
       </MenuList>
     </Menu>
   }

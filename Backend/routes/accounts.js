@@ -17,7 +17,7 @@ const {
   normalizeStoredPath,
 } = require('../config/storage');
 
-const accountDocMaxFileSizeMb = Math.max(1, Number(process.env.MAX_ACCOUNT_DOCUMENT_FILE_MB) || 25);
+const accountDocMaxFileSizeMb = Math.max(1, Number(process.env.MAX_ACCOUNT_DOCUMENT_FILE_MB));
 const accountDocMaxFileSize = accountDocMaxFileSizeMb * 1024 * 1024;
 const accountDocAllowedExtensions = new Set([
   '.pdf', '.png', '.jpg', '.jpeg', '.doc', '.docx', '.xls', '.xlsx', '.csv', '.txt',
@@ -184,8 +184,6 @@ const normalizeDateFields = (payload) => {
     'lastbillingdate',
     'customerLastBillingDate',
     'customerNextBillingDate',
-    'vendorLastBillingDate',
-    'vendorNextBillingDate',
     'nextbillingdate',
   ];
 
@@ -268,34 +266,25 @@ const computeNextBillingDate = (lastBillingDate, billingCycle) => {
 
 const syncDirectionalBillingDates = (data, existingAccount = null) => {
   const role = String(data.accountRole || existingAccount?.accountRole || '').toLowerCase();
-  const baseLastDate = data.lastbillingdate || data.customerLastBillingDate || data.vendorLastBillingDate || null;
+  const baseLastDate =  data.customerLastBillingDate ;
 
   if (baseLastDate) {
     if (!data.customerLastBillingDate) {
       data.customerLastBillingDate = baseLastDate;
     }
 
-    if (role === 'vendor' || role === 'both') {
-      if (!data.vendorLastBillingDate) {
-        data.vendorLastBillingDate = baseLastDate;
-      }
-    }
   }
 
   if (data.billingCycle && data.customerLastBillingDate && !data.customerNextBillingDate) {
     data.customerNextBillingDate = computeNextBillingDate(data.customerLastBillingDate, data.billingCycle);
   }
 
-  if (data.billingCycle && data.vendorLastBillingDate && !data.vendorNextBillingDate) {
-    data.vendorNextBillingDate = computeNextBillingDate(data.vendorLastBillingDate, data.billingCycle);
-  }
-
   if (!data.lastbillingdate) {
-    data.lastbillingdate = data.customerLastBillingDate || data.vendorLastBillingDate || null;
+    data.lastbillingdate = data.customerLastBillingDate || null;
   }
 
   if (!data.nextbillingdate) {
-    data.nextbillingdate = data.customerNextBillingDate || data.vendorNextBillingDate || null;
+    data.nextbillingdate = data.customerNextBillingDate || null;
   }
 
   return data;

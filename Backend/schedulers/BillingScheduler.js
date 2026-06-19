@@ -10,8 +10,8 @@ class BillingScheduler {
   }
 
   init() {
-    // Run every day at midnight (00:00)
-    cron.schedule('0 0 * * *', async () => {
+    // Run every day at midnight (02:00)
+    cron.schedule('0 2 * * *', async () => {
       console.log('--- Starting Daily Billing Automation ---');
       try {
         const results = await BillingAutomationService.runAutomation();
@@ -24,7 +24,7 @@ class BillingScheduler {
     });
 
     if (billingConfig.scheduler?.overdueCheckEnabled) {
-      cron.schedule(billingConfig.scheduler.overdueCheckSchedule || '0 1 * * *', async () => {
+      cron.schedule(billingConfig.scheduler.overdueCheckSchedule, async () => {
         console.log('--- Starting Overdue Invoice Status Sync ---');
         try {
           const results = await InvoiceService.syncOverdueInvoiceStatuses();
@@ -36,10 +36,10 @@ class BillingScheduler {
         }
       });
 
-      console.log(`Billing overdue status sync initialized: ${billingConfig.scheduler.overdueCheckSchedule || '0 1 * * *'}`);
+      console.log(`Billing overdue status sync initialized: ${billingConfig.scheduler.overdueCheckSchedule}`);
     }
 
-    console.log('Billing Scheduler initialized: Daily at 00:00');
+    console.log('Billing Scheduler initialized: Daily at 02:00');
   }
 }
 

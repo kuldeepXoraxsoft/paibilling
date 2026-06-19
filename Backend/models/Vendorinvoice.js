@@ -34,11 +34,11 @@ const VendorInvoice = sequelize.define('VendorInvoice', {
     allowNull: false
   },
   grandTotal: {
-    type: DataTypes.DECIMAL(15, 2),
+    type: DataTypes.DECIMAL(15, 4),
     allowNull: false
   },
   creditNoteAmount: {
-    type: DataTypes.DECIMAL(15, 2),
+    type: DataTypes.DECIMAL(15, 4),
     allowNull: false,
     defaultValue: 0
   },

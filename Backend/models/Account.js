@@ -333,18 +333,6 @@ const Account = sequelize.define('Account', {
     comment: 'Next billing date for customer invoices'
   },
 
-  vendorLastBillingDate: {
-    type: DataTypes.DATEONLY,
-    allowNull: true,
-    comment: 'Last billing date for vendor invoices'
-  },
-
-  vendorNextBillingDate: {
-    type: DataTypes.DATEONLY,
-    allowNull: true,
-    comment: 'Next billing date for vendor invoices'
-  },
-
   nextbillingdate: {
     type: DataTypes.DATEONLY,
     allowNull: true,

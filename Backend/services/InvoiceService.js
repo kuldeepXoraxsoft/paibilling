@@ -322,7 +322,6 @@ class InvoiceService {
         throw new Error('An invoice already exists for this billing period');
       }
 
-      // ✅ Build CDR WHERE conditions using authentication logic
       const authConditions = buildAccountConditions(account, isVendor);
       
       if (authConditions.length === 0) {

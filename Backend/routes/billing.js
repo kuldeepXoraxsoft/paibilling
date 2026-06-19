@@ -29,6 +29,9 @@ router.get('/invoices/:id/download', billingController.downloadInvoice);
 // Send invoice email
 router.post('/invoices/:id/send-email', billingController.sendInvoiceEmail);
 
+// Bulk send invoice emails
+router.post("/invoices/bulk-send-emails", billingController.bulkSendInvoiceEmails);
+
 // Run billing automation manually
 router.post('/automation/run', billingController.runBillingAutomation);
 

@@ -7,8 +7,16 @@ import {
   CardBody,
   Flex,
   Spinner,
+  Menu,
+  MenuButton,
+  MenuList,
+  MenuItem,
+  Divider,
   Text,
 } from "@chakra-ui/react";
+import { ChevronDownIcon, DownloadIcon } from "@chakra-ui/icons";
+// import {FiFileMinus, FiFile} from "react-icons/fi";
+import { FaFileExcel, FaFileCsv } from "react-icons/fa";
 import {MemoizedSelect as Select} from "../components/memoizedinput/memoizedinput";
 import useNotify from "../utils/notify";
 import { SearchIcon } from "@chakra-ui/icons";
@@ -17,6 +25,7 @@ import PageNavBar from "../components/PageNavBar";
 import { fetchAllAccountExposure, fetchUsers } from "../utils/api";
 import DataTable from "../components/DataTable";
 import { useAuth } from "../context/AuthContext";
+import { exportAccountExposure } from "../utils/api";
 
 const formatAmount = (amount) =>
   Number(amount || 0).toLocaleString("en-US", {
@@ -201,12 +210,67 @@ const AccountExposure = () => {
   const [selectedOwner, setSelectedOwner] = useState('');
   const [data, setData] = useState([]);
   const isAdmin = user?.role === "admin";
+  const [exporting, setExporting] = useState(false);
   const [pagination, setPagination] = useState({
     total: 0,
     page: 1,
     totalPages: 1,
   });
   const [hasCalculated, setHasCalculated] = useState(false);
+
+ const handleExport = async (format) => {
+  if (!hasCalculated || data.length === 0) {
+    toast({
+      title: "No data to export",
+      description: "Please calculate account exposure first.",
+      status: "warning",
+      duration: 3000,
+      isClosable: true,
+    });
+    return;
+  }
+
+  setExporting(true);
+  try {
+    const filename = `Account_Exposure_${startDate}_to_${endDate}`;
+
+    const dataToExport = data.map((row) => ({
+      accountName:  row.accountName,
+      accountRole:  accountRoleLabel[row.accountRole] || "-",
+      exposure:     row.netPosition === "receivable"
+                      ? row.netAmount
+                      : row.netPosition === "payable"
+                        ? -row.netAmount
+                        : 0,
+    }));
+
+    await exportAccountExposure({
+      data:     dataToExport,
+      format,
+      filename,
+      startDate,
+      endDate,
+    });
+
+    toast({
+      title: "Export Complete",
+      description: `Exported as ${format.toUpperCase()}`,
+      status: "success",
+      duration: 3000,
+      isClosable: true,
+    });
+  } catch (error) {
+    toast({
+      title: "Export failed",
+      description: error.message,
+      status: "error",
+      duration: 3000,
+      isClosable: true,
+    });
+  } finally {
+    setExporting(false);
+  }
+};
 
   const loadAccountOwners = useCallback(async () => {
     if (!user) return;
@@ -298,6 +362,29 @@ const AccountExposure = () => {
         title="Account Exposure"
         description="CDR-based exposure summary for all accounts"
         mb={5}
+        rightContent={
+            <Menu>
+  <MenuButton
+    as={Button}
+    size="sm"
+    leftIcon={<DownloadIcon />}
+    rightIcon={<ChevronDownIcon />}
+    colorScheme="green"
+    isLoading={exporting}
+    isDisabled={!hasCalculated || data.length === 0}
+  >
+    Export
+  </MenuButton>
+  <MenuList minW="160px">
+    <MenuItem icon={<FaFileCsv />} onClick={() => handleExport("csv")}>
+      Export as CSV
+    </MenuItem>
+    <MenuItem icon={<FaFileExcel />} onClick={() => handleExport("excel")}>
+      Export as Excel
+    </MenuItem>
+  </MenuList>
+</Menu>
+          }
       />
 
       {/* Filter Bar */}
@@ -383,6 +470,7 @@ const AccountExposure = () => {
                 {pagination.totalPages}
               </Text>
             )}
+            
           </Flex>
         </CardBody>
       </Card>

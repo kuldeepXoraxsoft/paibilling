@@ -136,8 +136,7 @@ const ViewInvoiceModal = ({
         <ModalBody overflowY="auto" mb={4}>
           <VStack spacing={3} align="stretch">
             {/* Top Section: Customer Info & Summary */}
-            <Grid templateColumns={{ base: "1fr", lg: "2fr 1fr" }} gap={3}>
-              {/* Customer Info */}
+            {/* <Grid templateColumns={{ base: "1fr", lg: "2fr 1fr" }} gap={3}>
               <Card variant="outline">
                 <CardBody>
                   <SimpleGrid columns={2} spacing={6}>
@@ -209,7 +208,6 @@ const ViewInvoiceModal = ({
                 </CardBody>
               </Card>
 
-              {/* Summary Card - Moved next to Customer Info */}
               <Card variant="outline" bg="blue.50">
                 <CardBody>
                   <Heading
@@ -227,24 +225,6 @@ const ViewInvoiceModal = ({
                         ${parseFloat(selectedInvoice.subtotal || 0).toFixed(2)}
                       </Text>
                     </Flex>
-                    {/* <Flex justify="space-between" fontSize="sm">
-                      <Text color="gray.600">
-                        Tax (
-                        {parseFloat(selectedInvoice.taxRate || 0).toFixed(0)}%)
-                      </Text>
-                      <Text color="orange.600">
-                        ${parseFloat(selectedInvoice.taxAmount || 0).toFixed(2)}
-                      </Text>
-                    </Flex> */}
-                    {/* <Flex justify="space-between" fontSize="sm">
-                      <Text color="gray.600">Discount</Text>
-                      <Text color="green.600">
-                        $
-                        {parseFloat(
-                          selectedInvoice.discountAmount || 0,
-                        ).toFixed(2)}
-                      </Text>
-                    </Flex> */}
                     <Divider borderColor="blue.200" />
                     <Flex justify="space-between">
                       <Text fontWeight="bold">Total</Text>
@@ -267,7 +247,7 @@ const ViewInvoiceModal = ({
                   </VStack>
                 </CardBody>
               </Card>
-            </Grid>
+            </Grid> */}
 
             {/* Quick Actions - Moved to top of Table section */}
             <Card variant="outline">
@@ -275,7 +255,7 @@ const ViewInvoiceModal = ({
                 <HStack justify="space-between">
                   <Heading size="sm">Call Details & Actions</Heading>
                   <HStack spacing={2}>
-                    <InputGroup size="sm" w="200px" borderRadius={"md"}>
+                    <InputGroup size="sm" w="200px" borderRadius={"12px"}>
                       <InputLeftElement borderLeftRadius={"full"} bg={"gray.100"} pointerEvents="none">
                         <FiSearch color="gray" />
                       </InputLeftElement>
@@ -287,7 +267,7 @@ const ViewInvoiceModal = ({
                       />
                     </InputGroup>
                     <Button
-                      borderRadius="4px"
+                      borderRadius="12px"
                       size="sm"
                       leftIcon={<FiCreditCard />}
                       colorScheme="blue"
@@ -298,7 +278,7 @@ const ViewInvoiceModal = ({
                     </Button>
 
                     <Button
-                      borderRadius="4px"
+                      borderRadius="12px"
                       size="sm"
                       leftIcon={<FiMail />}
                       colorScheme="green"
@@ -307,7 +287,7 @@ const ViewInvoiceModal = ({
                       Send on Mail
                     </Button>
                     <Button
-                      borderRadius="4px"
+                      borderRadius="12px"
                       size="sm"
                       leftIcon={<FiDownload />}
                       variant="outline"
@@ -396,17 +376,6 @@ const ViewInvoiceModal = ({
             </Card>
           </VStack>
         </ModalBody>
-        {/* <ModalFooter borderTopWidth="1px">
-          <Button
-            leftIcon={<FiX />}
-            colorScheme="gray"
-            variant="ghost"
-            mr={3}
-            onClick={onClose}
-          >
-            Close
-          </Button>
-        </ModalFooter> */}
       </ModalContent>
     </Modal>
   );

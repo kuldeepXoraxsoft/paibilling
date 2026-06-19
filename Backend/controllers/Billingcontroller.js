@@ -69,8 +69,6 @@ const getBillingDateSnapshot = (account) => {
     accountRole: data.accountRole || null,
     customerLastBillingDate: data.customerLastBillingDate || null,
     customerNextBillingDate: data.customerNextBillingDate || null,
-    vendorLastBillingDate: data.vendorLastBillingDate || null,
-    vendorNextBillingDate: data.vendorNextBillingDate || null,
   };
 };
 
@@ -328,10 +326,7 @@ const normalizeAuthValues = (value) => {
 const buildAccountConditions = (account, vendorReport = false) => {
   const or = [];
 
-  // ✅ FIX (Bug 2): Determine auth type and value independently for vendor vs customer.
-  // Previously, vendor auth fell back to customerauthenticationType, which caused
-  // vendor CDR queries to use customer-side fields (callerip, customeraccount),
-  // resulting in zero matching CDR rows for the vendor.
+  
   let authType, authValue;
 
   if (vendorReport) {
@@ -346,7 +341,6 @@ const buildAccountConditions = (account, vendorReport = false) => {
 
   const authValues = normalizeAuthValues(authValue);
 
-  // 1️⃣ IP authentication
   if (authType === "ip" && authValues.length > 0) {
     authValues.forEach((value) => {
       if (vendorReport) {
@@ -359,7 +353,6 @@ const buildAccountConditions = (account, vendorReport = false) => {
     });
   }
 
-  // 2️⃣ Custom authentication → search in account fields
   if (authType === "custom" && authValues.length > 0) {
     authValues.forEach((value) => {
       const v = `${value}`;
@@ -373,7 +366,6 @@ const buildAccountConditions = (account, vendorReport = false) => {
     });
   }
 
-  // 3️⃣ Fallback to vendorCode/customerCode or gatewayId if nothing else matched
   if (or.length === 0) {
     if (vendorReport) {
       const vCode = account.vendorCode || account.gatewayId;
@@ -555,14 +547,10 @@ exports.generateInvoice = async (req, res) => {
       });
     }
 
-    // Defensive correction: some clients historically sent billingPeriodEnd as the
-    // account.nextBillingDate (period end), whereas server semantics now treat
-    // nextBillingDate as the trigger (periodEnd + 1). If the supplied
-    // billingPeriodEnd equals the account's stored nextBillingDate, convert it
-    // to the true period end (previous day) to avoid missing the final day's CDRs.
+    
     let adjustedBillingPeriodEnd = billingPeriodEnd;
     try {
-      const accNext = normalizeDateOnly(account.customerNextBillingDate || account.nextbillingdate || account.vendorNextBillingDate || account.vendorNextbillingdate);
+      const accNext = normalizeDateOnly(account.customerNextBillingDate || account.nextbillingdate);
       const suppliedEnd = normalizeDateOnly(adjustedBillingPeriodEnd);
       if (accNext && suppliedEnd && suppliedEnd === accNext) {
         console.warn(`[Billing] Adjusting billingPeriodEnd from account.nextBillingDate to previous day for account ${account.id}`);
@@ -596,7 +584,6 @@ exports.generateInvoice = async (req, res) => {
     // Get country codes for mapping
     const countryCodes = await CountryCode.findAll({ raw: true });
 
-    // ✅ Build CDR WHERE conditions using authentication logic (customer only)
     const authConditions = buildAccountConditions(account, false);
 
     if (authConditions.length === 0) {
@@ -1133,56 +1120,44 @@ exports.downloadInvoice = async (req, res) => {
 exports.sendInvoiceEmail = async (req, res) => {
   try {
     const { id } = req.params;
-    const {
-      recipients: recipientsOverride,
-      cc: ccOverride,
-    } = req.body || {};
-    const isNumeric = /^\d+$/.test(id);
-    if (!isNumeric) {
-      return res
-        .status(404)
-        .json({ success: false, error: "Invoice not found" });
-    }
+    if (!/^\d+$/.test(id)) return res.status(404).json({ success: false, error: "Invoice not found" });
 
-    const invoice = await Invoice.findByPk(id, {
-      include: [
-        {
-          model: InvoiceItem,
-          as: "items",
+    const { recipients: recipientsOverride, cc: ccOverride } = req.body || {};
+
+    // Parallel: settings + invoice fetch
+    const [globalSettings, invoice] = await Promise.all([
+      getGlobalSettings(),
+      Invoice.findByPk(id, { include: [{ model: InvoiceItem, as: "items" }] }),
+    ]);
+
+    if (!invoice) return res.status(404).json({ success: false, error: "Invoice not found" });
+
+    const billingEmailRaw = String(globalSettings.billingSmtpEmail || "").trim();
+
+    // Parallel: PDF generation + account lookup (both need invoice, neither needs each other)
+    const [pdfBuffer, account] = await Promise.all([
+      generateInvoicePDFBuffer(invoice),
+      Account.findOne({
+        where: {
+          [Op.or]: [
+            { gatewayId: invoice.customerGatewayId },
+            { customerCode: invoice.customerCode },
+            { accountName: invoice.customerName },
+          ],
         },
-      ],
-    });
+      }),
+    ]);
 
-    if (!invoice) {
-      return res
-        .status(404)
-        .json({ success: false, error: "Invoice not found" });
-    }
+    const recipients =
+      Array.isArray(recipientsOverride) && recipientsOverride.length > 0
+        ? recipientsOverride
+        : EmailService.getBillingRecipients(account || {}, invoice);
 
-    const pdfBuffer = await generateInvoicePDFBuffer(invoice);
-
-    // Fetch account to get billing email
-    const account = await Account.findOne({
-      where: {
-        [Op.or]: [
-          { gatewayId: invoice.customerGatewayId },
-          { customerCode: invoice.customerCode },
-          { accountName: invoice.customerName },
-        ],
-      },
-    });
-
-    const recipients = Array.isArray(recipientsOverride) && recipientsOverride.length > 0
-      ? recipientsOverride
-      : EmailService.getBillingRecipients(account || {}, invoice);
-
-   if (recipients.length === 0) {
+    if (recipients.length === 0)
       return res.status(400).json({ success: false, error: "No recipient email address provided" });
-    }
 
-   const cc = Array.isArray(ccOverride) && ccOverride.length > 0
-      ? ccOverride
-      : [];
+    const cc = Array.isArray(ccOverride) && ccOverride.length > 0 ? [...ccOverride] : [];
+    cc.push(billingEmailRaw);
 
     await EmailService.sendInvoiceWithAttachment(recipients, invoice, pdfBuffer, cc);
 
@@ -1200,6 +1175,99 @@ exports.sendInvoiceEmail = async (req, res) => {
   }
 };
 
+/* ===================== BULK SEND INVOICE EMAILS ===================== */
+exports.bulkSendInvoiceEmails = async (req, res) => {
+  const { invoiceIds } = req.body || {};
+
+  if (!Array.isArray(invoiceIds) || invoiceIds.length === 0)
+    return res.status(400).json({ success: false, error: "invoiceIds array is required" });
+
+  const validIds = invoiceIds.filter((id) => /^\d+$/.test(String(id)));
+  if (validIds.length === 0)
+    return res.status(400).json({ success: false, error: "No valid invoice IDs provided" });
+
+  // Parallel: settings + all invoices in one query
+  const [globalSettings, invoices] = await Promise.all([
+    getGlobalSettings(),
+    Invoice.findAll({
+      where: { id: validIds },
+      include: [{ model: InvoiceItem, as: "items" }],
+    }),
+  ]);
+
+  const billingEmailRaw = String(globalSettings.billingSmtpEmail || "").trim();
+
+  // Build a map for quick lookup
+  const invoiceMap = new Map(invoices.map((inv) => [String(inv.id), inv]));
+
+  // Batch fetch all accounts needed — one query instead of N queries
+  const customerCodes = invoices.map((inv) => inv.customerCode).filter(Boolean);
+  const accountNames  = invoices.map((inv) => inv.customerName).filter(Boolean);
+
+  const accounts = await Account.findAll({
+    where: {
+      [Op.or]: [
+        ...(customerCodes.length ? [{ customerCode: { [Op.in]: customerCodes } }] : []),
+        ...(accountNames.length  ? [{ accountName:  { [Op.in]: accountNames  } }] : []),
+      ],
+    },
+  });
+
+  // Index accounts by customerCode and accountName for O(1) lookup
+  const accountByCode = new Map(accounts.map((a) => [a.customerCode, a]));
+  const accountByName = new Map(accounts.map((a) => [a.accountName,  a]));
+
+  // Now process all invoices in parallel — only PDF gen + send remain per invoice
+  const results = await Promise.all(
+    validIds.map(async (id) => {
+      try {
+        const invoice = invoiceMap.get(String(id));
+        if (!invoice) return { id, success: false, error: "Invoice not found" };
+
+        const account = accountByCode.get(invoice.customerCode)
+          || accountByName.get(invoice.customerName)
+          || null;
+
+        const recipients = EmailService.getBillingRecipients(account || {}, invoice);
+        if (recipients.length === 0)
+          return { id, success: false, error: "No billing email configured for this account" };
+
+        const cc = [billingEmailRaw];
+        const contactPersonEmail = String(account?.contactPersonEmail || "").trim();
+        if (
+          contactPersonEmail &&
+          /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactPersonEmail) &&
+          !recipients.map((e) => e.toLowerCase()).includes(contactPersonEmail.toLowerCase())
+        ) {
+          cc.push(contactPersonEmail);
+        }
+
+        // PDF gen + send are the only async ops left per invoice
+        const pdfBuffer = await generateInvoicePDFBuffer(invoice);
+        await EmailService.sendInvoiceWithAttachment(recipients, invoice, pdfBuffer, cc);
+
+        if (String(invoice.status || "").toLowerCase() !== "paid") {
+          await invoice.update({ status: "sent" });
+        }
+
+        return { id, success: true, invoiceNumber: invoice.invoiceNumber, sentTo: recipients, cc };
+      } catch (error) {
+        console.error(`[bulkSendInvoiceEmails] Failed for invoice ${id}:`, error.message);
+        return { id, success: false, error: error.message };
+      }
+    }),
+  );
+
+  const succeeded = results.filter((r) => r.success).length;
+  const failed    = results.length - succeeded;
+
+  return res.json({
+    success: true,
+    message: `Sent ${succeeded} invoice email${succeeded !== 1 ? "s" : ""}${failed > 0 ? `, ${failed} failed` : ""}`,
+    results,
+    summary: { requested: validIds.length, succeeded, failed },
+  });
+};
 /* ===================== HELPER: GENERATE PDF BUFFER ===================== */
 const generateInvoicePDFBuffer = async (invoice) => {
   let browser;
@@ -1286,7 +1354,7 @@ const generateInvoicePDFBuffer = async (invoice) => {
     const accountCurrency = escapeHtml(paymentInfo.accountCurrency || "USD");
     // Footer text is hardcoded server-side. Inject the system billing email into the message.
     const globalSettings = await getGlobalSettings();
-    const billingEmailRaw = String(globalSettings.billingSmtpEmail || globalSettings.notificationEmail || "").trim();
+    const billingEmailRaw = String(globalSettings.billingSmtpEmail || "").trim();
     const billingEmail = escapeHtml(billingEmailRaw);
     const footerText = billingEmail
       ? `Thank you for your business. For billing enquiries, email ${billingEmail}.`
@@ -2692,7 +2760,6 @@ exports.getVendorUsage = async (req, res) => {
         });
     }
 
-    // ✅ FIX (Bug 3): Also search by accountId (consistent with customer lookup)
     const isNumeric = /^\d+$/.test(vendorCode);
     const vendorWhere = {
       [Op.or]: [{ gatewayId: vendorCode }, { vendorCode: vendorCode }],
@@ -2705,10 +2772,8 @@ exports.getVendorUsage = async (req, res) => {
         .status(404)
         .json({ success: false, error: "Vendor not found" });
 
-    // ✅ FIX (Bug 2): buildAccountConditions now correctly uses vendorauthenticationType only
     const authConditions = buildAccountConditions(vendor, true);
 
-    // 🛡️ Extra safety: log what conditions were built for debugging
     console.log(
       "[getVendorUsage] Auth conditions for vendor",
       vendorCode,
@@ -2735,25 +2800,19 @@ exports.getVendorUsage = async (req, res) => {
         [Op.or]: authConditions,
       };
 
-      // ✅ FIX (Bug 1): Use H.cost for vendor (what we owe the vendor), NOT H.revenue
-      // H.revenue = what customer pays us (our income)
-      // H.cost    = what we pay the vendor (our expense / vendor's receivable)
-      // Both must be defined in reportHelper.js pointing to correct CDR columns.
+     
       const usage = await CDR.findOne({
         attributes: [
           [fn("COUNT", col("*")), "totalCalls"],
           [fn("SUM", H.completedCall), "completedCalls"],
           [fn("SUM", H.durationSec), "duration"],
-          // ✅ Use H.cost — the amount we owe the vendor per CDR row
-          // If H.cost is still returning null/0, verify that reportHelper.js
-          // maps H.cost to the correct CDR column (e.g., 'agentcost', 'vendorcost', 'cost', etc.)
+        
           [fn("SUM", H.cost), "totalAmount"],
         ],
         where: cdrWhere,
         raw: true,
       });
 
-      // ✅ FIX: Safely parse values — SUM of NULL rows returns null, not 0
       const totalCalls = parseInt(usage?.totalCalls || 0);
       const completedCalls = parseInt(usage?.completedCalls || 0);
       const duration = parseFloat(usage?.duration || 0);

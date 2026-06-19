@@ -31,7 +31,6 @@ import {
   fetchReportAccounts,
   fetchLiteInvoices,
   fetchVendorInvoices,
-  exportReport,
   exportSOA,
   sendSOAEmail,
 } from "../utils/api";

@@ -208,7 +208,7 @@ const ChangePasswordModal = ({ isOpen, onClose }) => {
             )}
 
             <FormControl isInvalid={!!errors.currentPassword}>
-              <FormLabel fontSize="sm" fontWeight="600" color="gray.700">
+              <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>
                 Current Password
               </FormLabel>
               <InputGroup>
@@ -236,7 +236,7 @@ const ChangePasswordModal = ({ isOpen, onClose }) => {
             </FormControl>
 
             <FormControl isInvalid={!!errors.newPassword}>
-              <FormLabel fontSize="sm" fontWeight="600" color="gray.700">
+              <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>
                 New Password
               </FormLabel>
               <InputGroup>
@@ -264,7 +264,7 @@ const ChangePasswordModal = ({ isOpen, onClose }) => {
             </FormControl>
 
             <FormControl isInvalid={!!errors.confirmPassword}>
-              <FormLabel fontSize="sm" fontWeight="600" color="gray.700">
+              <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>
                 Confirm New Password
               </FormLabel>
               <InputGroup>

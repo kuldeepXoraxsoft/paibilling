@@ -205,7 +205,7 @@ const TopupModal = ({ isOpen, onClose, account, onTopupSuccess }) => {
             )}
 
             <FormControl isRequired>
-              <FormLabel fontWeight="600" fontSize="sm">
+              <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>
                 Topup Amount
               </FormLabel>
               <NumberInput
@@ -223,7 +223,7 @@ const TopupModal = ({ isOpen, onClose, account, onTopupSuccess }) => {
             </FormControl>
 
             <FormControl isRequired>
-              <FormLabel fontWeight="600" fontSize="sm">
+              <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>
                 Payment Method
               </FormLabel>
               <Select
@@ -244,7 +244,7 @@ const TopupModal = ({ isOpen, onClose, account, onTopupSuccess }) => {
             </FormControl>
 
             <FormControl isRequired>
-              <FormLabel fontWeight="600" fontSize="sm">
+              <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>  
                 Payment Reference / Transaction ID
               </FormLabel>
               <Input
@@ -257,7 +257,7 @@ const TopupModal = ({ isOpen, onClose, account, onTopupSuccess }) => {
             </FormControl>
 
             {/* <FormControl>
-              <FormLabel fontWeight="600" fontSize="sm">
+              <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}> fontWeight="600" fontSize="sm">
                 Payment Proof (Document Reference)
               </FormLabel>
               <Input
@@ -270,7 +270,7 @@ const TopupModal = ({ isOpen, onClose, account, onTopupSuccess }) => {
             </FormControl> */}
 
             <FormControl isRequired>
-              <FormLabel fontWeight="600" fontSize="sm">
+              <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>
                 Topup Date
               </FormLabel>
               <Input
@@ -282,7 +282,7 @@ const TopupModal = ({ isOpen, onClose, account, onTopupSuccess }) => {
             </FormControl>
 
             <FormControl>
-              <FormLabel fontWeight="600" fontSize="sm">
+              <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}> 
                 Notes
               </FormLabel>
               <Input

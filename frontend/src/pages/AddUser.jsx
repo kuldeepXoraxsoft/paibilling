@@ -134,13 +134,13 @@ const UsersTab = ({ onAddNew, refreshSignal, onEdit }) => {
      u.role?.toLowerCase().includes(search.toLowerCase()))
   );
 
-  const adminCount  = users.filter(u => u.role?.toLowerCase() === "admin").length;
-  const activeCount = users.length; // extend if API returns isActive
+  // const adminCount  = users.filter(u => u.role?.toLowerCase() === "admin").length;
+  // const activeCount = users.length; // extend if API returns isActive
 
   return (
     <VStack spacing={4} align="stretch">
       {/* Stat cards */}
-      <SimpleGrid columns={{ base: 2, md: 3 }} spacing={3}>
+      {/* <SimpleGrid columns={{ base: 2, md: 3 }} spacing={3}>
         {[
           { label: "Total Users",  value: users.length, color: "blue"  },
           { label: "Admins",       value: adminCount,   color: "red"   },
@@ -153,7 +153,7 @@ const UsersTab = ({ onAddNew, refreshSignal, onEdit }) => {
             </CardBody>
           </Card>
         ))}
-      </SimpleGrid>
+      </SimpleGrid> */}
 
       {/* Table */}
       <Card bg={cardBg} border="1px" borderColor={border} shadow="sm" borderRadius="12px">
@@ -162,7 +162,7 @@ const UsersTab = ({ onAddNew, refreshSignal, onEdit }) => {
             <HStack>
               <Box w={1} h={5} bg="blue.500" borderRadius="full" />
               <Heading size="sm" color="gray.800">System Users</Heading>
-              <Badge colorScheme="blue" variant="subtle" fontSize="xs">{filtered.length} records</Badge>
+              <Badge colorScheme="blue" borderRadius="full" px="8px" py="2px" fontWeight="600" fontSize="11px">{filtered.length} records</Badge>
             </HStack>
             <HStack spacing={3}>
               <InputGroup size="sm" maxW="220px">
@@ -412,7 +412,7 @@ const AddUserTab = ({ onSuccess, editingUser, onCancel }) => {
             <CardBody pt={2}>
               <SimpleGrid columns={{ base: 1, md: 2 }} spacing={4}>
                 <FormControl isInvalid={!!errors.firstName} isRequired>
-                  <FormLabel fontSize="sm" color={labelColor} fontWeight="500">First Name</FormLabel>
+                  <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>First Name</FormLabel>
                   <InputGroup>
                     <InputLeftElement pointerEvents="none" color="gray.400"><IconUser /></InputLeftElement>
                     <Input pl={10} placeholder="First name" value={form.firstName}
@@ -424,7 +424,7 @@ const AddUserTab = ({ onSuccess, editingUser, onCancel }) => {
                 </FormControl>
 
                 <FormControl isInvalid={!!errors.lastName} isRequired>
-                  <FormLabel fontSize="sm" color={labelColor} fontWeight="500">Last Name</FormLabel>
+                  <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Last Name</FormLabel>
                   <Input placeholder="Last name" value={form.lastName}
                     onChange={e => handleChange("lastName", e.target.value)}
                     borderColor={borderColor} fontSize="sm"
@@ -433,7 +433,7 @@ const AddUserTab = ({ onSuccess, editingUser, onCancel }) => {
                 </FormControl>
 
                 <FormControl isInvalid={!!errors.email} isRequired>
-                  <FormLabel fontSize="sm" color={labelColor} fontWeight="500">Email Address</FormLabel>
+                  <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Email Address</FormLabel>
                   <InputGroup>
                     <InputLeftElement pointerEvents="none" color="gray.400"><IconMail /></InputLeftElement>
                     <Input pl={10} type="email" placeholder="user@example.com" value={form.email}
@@ -445,7 +445,7 @@ const AddUserTab = ({ onSuccess, editingUser, onCancel }) => {
                 </FormControl>
 
                 <FormControl>
-                  <FormLabel fontSize="sm" color={labelColor} fontWeight="500">Phone Number</FormLabel>
+                  <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Phone Number</FormLabel>
                   <InputGroup>
                     <InputLeftElement pointerEvents="none" color="gray.400"><IconPhone /></InputLeftElement>
                     <Input pl={10} type="tel" placeholder="+91 0000000000" value={form.phone}
@@ -469,7 +469,7 @@ const AddUserTab = ({ onSuccess, editingUser, onCancel }) => {
 
 
                 <FormControl isInvalid={!!errors.password} isRequired>
-                  <FormLabel fontSize="sm" color={labelColor} fontWeight="500">Password</FormLabel>
+                  <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Password</FormLabel>
                   <InputGroup>
                     <InputLeftElement pointerEvents="none" color="gray.400"><IconLock /></InputLeftElement>
                     <Input pl={10} type={showPassword ? "text" : "password"} placeholder="Min. 8 characters"
@@ -491,7 +491,7 @@ const AddUserTab = ({ onSuccess, editingUser, onCancel }) => {
                 </FormControl>
 
                 <FormControl isInvalid={!!errors.confirmPassword} isRequired>
-                  <FormLabel fontSize="sm" color={labelColor} fontWeight="500">Confirm Password</FormLabel>
+                  <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Confirm Password</FormLabel>
                   <InputGroup>
                     <InputLeftElement pointerEvents="none" color="gray.400"><IconLock /></InputLeftElement>
                     <Input pl={10} type={showConfirm ? "text" : "password"} placeholder="Repeat password"
@@ -516,7 +516,7 @@ const AddUserTab = ({ onSuccess, editingUser, onCancel }) => {
             <CardBody pt={2}>
               <SimpleGrid columns={{ base: 1, md: 2 }} spacing={4}>
                 <FormControl isInvalid={!!errors.role} isRequired>
-                  <FormLabel fontSize="sm" color={labelColor} fontWeight="500">User Role</FormLabel>
+                  <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>User Role</FormLabel>
                   <Select placeholder="Select role..." value={form.role}
                     onChange={e => handleChange("role", e.target.value)}
                     borderColor={borderColor} fontSize="sm"

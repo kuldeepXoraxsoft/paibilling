@@ -346,74 +346,77 @@ const Dashboard = () => {
             position="static"
             pb="70px"
             title="CDR Analytics Dashboard"
-            description="Real-time insights into call data records, destinations and customers"
+            description="Real-time insights into CDRs, destinations and customers"
             rightContent={
-              <HStack
-                spacing={3}
-                flexWrap="wrap"
-                justify={{ base: "center", md: "flex-end" }}
-                w="full"
-              >
-                <Box px={3} py={2} bg={"gray.200"} borderRadius={"md"}>
-                  <HStack spacing={3} alignItems={"center"}>
-                    <HStack spacing={2}>
-                      <Icon as={FiCalendar} color="blue.400" />
-                      <Text fontSize="13px" fontWeight="bold" color="gray.600">
-                        {formatInTimeZone(currentTime, "UTC", "MMM dd, yyyy")}
-                      </Text>
-                    </HStack>
-                    <Divider
-                      orientation="vertical"
-                      borderColor="gray.400"
-                      h="20px"
-                    />
-                    <HStack spacing={2}>
-                      <Icon as={FiClock} color="blue.400" />
-                      <Text
-                        fontSize="13px"
-                        fontWeight="bold"
-                        color="gray.600"
-                        minW="72px"
-                      >
-                        {formatInTimeZone(currentTime, "UTC", "HH:mm:ss")} UTC
-                      </Text>
-                    </HStack>
-                  </HStack>
-                </Box>
+              <Flex
+  w="full"
+  align="center"
+  justify={{ base: "space-between", md: "flex-end" }}
+  gap={2}
+  wrap="nowrap"
+>
+  <Box
+    px={3}
+    py={2}
+    bg="gray.200"
+    borderRadius="md"
+    minW={0}
+    flex="1"
+  >
+    <Flex
+      align="center"
+      gap={3}
+      whiteSpace="nowrap"
+      overflow="hidden"
+    >
+      <Flex align="center" gap={2}>
+        <Icon as={FiCalendar} color="blue.400" />
+        <Text
+          fontSize="13px"
+          fontWeight="bold"
+          color="gray.600"
+          isTruncated
+        >
+          {formatInTimeZone(currentTime, "UTC", "MMM dd, yyyy")}
+        </Text>
+      </Flex>
 
-                {/* <Box
-                  px={3}
-                  py={1}
-                  bg="gray.200"
-                  borderRadius="md"
-                  border="1px solid"
-                  borderColor="gray.100"
-                  boxShadow="sm"
-                >
-                  <VStack align="start" spacing={0}>
-                    <Text fontSize="13px" color="gray.600" fontWeight="600">
-                      Last CDR : {lastProcessedMeta.timeLabel}
-                    </Text>
-                    <Text fontSize="xs" color="gray.500" maxW="240px" isTruncated title={lastProcessedMeta.filename || "No processed file yet"}>
-                      {lastProcessedMeta.filename || "No processed file yet"}
-                    </Text>
-                  </VStack>
-                </Box> */}
+      <Divider
+        orientation="vertical"
+        borderColor="gray.400"
+        h="20px"
+      />
 
-                <Select
-                  value={timeRange}
-                  onChange={(e) => setTimeRange(e.target.value)}
-                  w={{ base: "full", md: "150px" }}
-                  size="sm"
-                  borderRadius="md"
-                  border="1px solid gray"
-                  bg="gray.200"
-                >
-                  <option value="today">Today</option>
-                  <option value="week">Weekly</option>
-                  <option value="biweekly">Biweekly</option>
-                </Select>
-              </HStack>
+      <Flex align="center" gap={2}>
+        <Icon as={FiClock} color="blue.400" />
+        <Text
+          fontSize="13px"
+          fontWeight="bold"
+          color="gray.600"
+          isTruncated
+        >
+          {formatInTimeZone(currentTime, "UTC", "HH:mm:ss")} UTC
+        </Text>
+      </Flex>
+    </Flex>
+  </Box>
+
+  <Select
+    value={timeRange}
+    onChange={(e) => setTimeRange(e.target.value)}
+    w={{ base: "110px", md: "150px" }}
+    flexShrink={0}
+    size="sm"
+    borderRadius="md"
+    border="1px solid"
+    borderColor="gray.300"
+    bg="gray.200"
+  >
+    <option value="today">Today</option>
+    <option value="week">Weekly</option>
+    <option value="biweekly">Biweekly</option>
+  </Select>
+</Flex>
             }
           />
 

@@ -408,13 +408,7 @@ const AdminCDRDownload = () => {
                   {/* CDR Type selector */}
                   <GridItem>
                     <FormControl>
-                      <FormLabel
-                        fontSize={"xs"}
-                        color={"gray.600"}
-                        display="flex"
-                        alignItems="center"
-                        gap={2}
-                      >
+                      <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2} display="flex" alignItems="center" gap={2}>
                         <Icon as={FiDatabase} boxSize={4} />
                         CDR Type
                       </FormLabel>
@@ -443,13 +437,7 @@ const AdminCDRDownload = () => {
                   {/* Account selector */}
                   <GridItem>
                     <FormControl>
-                      <FormLabel
-                        fontSize={"xs"}
-                        color={"gray.600"}
-                        display="flex"
-                        alignItems="center"
-                        gap={2}
-                      >
+                      <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2} display="flex" alignItems="center" gap={2}>
                         <Icon as={FiUsers} boxSize={4} />
                         Account
                       </FormLabel>
@@ -495,13 +483,7 @@ const AdminCDRDownload = () => {
                   {/* Start datetime */}
                   <GridItem>
                     <FormControl isRequired>
-                      <FormLabel
-                        fontSize="xs"
-                        color={"gray.600"}
-                        display="flex"
-                        alignItems="center"
-                        gap={2}
-                      >
+                      <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2} display="flex" alignItems="center" gap={2}>
                         <Icon as={FiCalendar} boxSize={4} />
                         Start Date and Time (UTC)
                       </FormLabel>
@@ -519,13 +501,7 @@ const AdminCDRDownload = () => {
                   {/* End datetime */}
                   <GridItem>
                     <FormControl isRequired>
-                      <FormLabel
-                        fontSize="xs"
-                        color={"gray.600"}
-                        display="flex"
-                        alignItems="center"
-                        gap={2}
-                      >
+                      <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2} display="flex" alignItems="center" gap={2}>
                         <Icon as={FiClock} boxSize={4} />
                         End Date and Time (UTC)
                       </FormLabel>

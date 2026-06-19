@@ -618,6 +618,42 @@ export const exportSOA = async (params) => {
   }
 };
 
+export const exportAccountExposure = async (params) => {
+  try {
+    const response = await fetch(`${API_BASE_URL}/reports/export-exposure`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...getAuthHeaders()
+      },
+      body: JSON.stringify(params)   // { data, format, filename, startDate, endDate }
+    });
+
+    if (response.status === 401) {
+      localStorage.removeItem('token');
+      localStorage.removeItem('user');
+      window.location.href = '/';
+      return;
+    }
+
+    if (!response.ok) throw new Error('Export failed');
+
+    const blob = await response.blob();
+    const url  = window.URL.createObjectURL(blob);
+    const a    = document.createElement('a');
+    a.href     = url;
+    a.download = `${params.filename || 'Account_Exposure'}.${params.format === 'excel' ? 'xlsx' : 'csv'}`;
+    document.body.appendChild(a);
+    a.click();
+    window.URL.revokeObjectURL(url);
+    document.body.removeChild(a);
+    return { success: true };
+  } catch (error) {
+    console.error('Error exporting account exposure:', error);
+    throw error;
+  }
+};
+
 export const sendSOAEmail = async (params) => {
   try {
     const response = await fetch(`${API_BASE_URL}/reports/send-soa-email`, {
@@ -634,22 +670,7 @@ export const sendSOAEmail = async (params) => {
     throw error;
   }
 };
-   {/* single account's account exposure  */}
-// export const fetchAccountExposure = async (params = {}) => {
-//   try {
-//     return await fetchWithTokenRefresh(`${API_BASE_URL}/reports/account-exposure`, {
-//       method: 'POST',
-//       headers: {
-//         'Content-Type': 'application/json',
-//       },
-//       body: JSON.stringify(params),
-//     });
-//   } catch (error) {
-//     console.error('Error fetching account exposure:', error);
-//     throw error;
-//   }
-// };
-
+ 
 export const fetchAllAccountExposure = async ({ accountOwner, startDate, endDate, page = 1, limit = 10 } = {}) => {
   try {
     const params = new URLSearchParams();
@@ -871,6 +892,19 @@ export const sendInvoiceEmail = async (id, payload = {}) => {
     });
   } catch (error) {
     console.error(`Error sending email for invoice ${id}:`, error);
+    throw error;
+  }
+};
+
+export const bulkSendInvoiceEmails = async (invoiceIds) => {
+  try {
+    return await fetchWithTokenRefresh(`${API_BASE_URL}/billing/invoices/bulk-send-emails`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ invoiceIds }),
+    });
+  } catch (error) {
+    console.error('Error bulk sending invoice emails:', error);
     throw error;
   }
 };

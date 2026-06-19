@@ -20,16 +20,11 @@ class BillingAutomationService {
   }
 
   getStreamConfig(invoiceType) {
-    return invoiceType === 'vendor'
-      ? {
-          lastField: 'vendorLastBillingDate',
-          nextField: 'vendorNextBillingDate',
-        }
-      : {
-          lastField: 'customerLastBillingDate',
-          nextField: 'customerNextBillingDate',
-        };
-  }
+  return {
+    lastField: 'customerLastBillingDate',
+    nextField: 'customerNextBillingDate',
+  };
+}
 
   resolveStreamWindow(account, invoiceType) {
     const { lastField, nextField } = this.getStreamConfig(invoiceType);
@@ -68,14 +63,12 @@ class BillingAutomationService {
       where: {
         [Op.or]: [
           { customerNextBillingDate: null },
-          { vendorNextBillingDate: null },
         ]
       }
     });
 
     for (const account of accounts) {
       const startDate = account.billingStartDate || account.createdAt || new Date();
-      const role = String(account.accountRole || '').toLowerCase();
       const updates = {};
 
       if (!account.customerLastBillingDate) {
@@ -88,18 +81,7 @@ class BillingAutomationService {
         );
       }
 
-      if (role === 'vendor' || role === 'both') {
-        if (!account.vendorLastBillingDate) {
-          updates.vendorLastBillingDate = getInitialLastBillingDate(account.billingCycle || 'monthly', startDate);
-        }
-        if (!account.vendorNextBillingDate) {
-          updates.vendorNextBillingDate = this.calculateNextBillingDate(
-            account.vendorLastBillingDate || updates.vendorLastBillingDate,
-            account.billingCycle
-          );
-        }
-      }
-
+     
       if (Object.keys(updates).length > 0) {
         await account.update(updates);
       }

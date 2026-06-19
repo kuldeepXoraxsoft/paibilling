@@ -447,8 +447,6 @@ const CreateAccountModal = ({
       // Directional billing dates
       customerLastBillingDate: "",
       customerNextBillingDate: "",
-      vendorLastBillingDate: "",
-      vendorNextBillingDate: "",
       billingClass: "",
       billingType: "prepaid",
       billingTimezone: "UTC",
@@ -798,47 +796,19 @@ const CreateAccountModal = ({
     }
   };
 
-  const buildBillingDateDefaults = (
-    billingCycle,
-    referenceDateStr,
-    accountRole,
-  ) => {
-    const role = String(accountRole || "customer").toLowerCase();
-    const lastBillingDate = getInitialLastBillingDate(
-      billingCycle,
-      referenceDateStr,
-    );
-    const nextBillingDate = lastBillingDate
-      ? calculateNextBillingDate(lastBillingDate, billingCycle)
-      : "";
+  const buildBillingDateDefaults = (billingCycle, referenceDateStr, accountRole) => {
+  const lastBillingDate = getInitialLastBillingDate(billingCycle, referenceDateStr);
+  const nextBillingDate = lastBillingDate
+    ? calculateNextBillingDate(lastBillingDate, billingCycle)
+    : "";
 
-    const updates = {
-      lastbillingdate: lastBillingDate || "",
-      nextbillingdate: nextBillingDate || "",
-    };
-
-    if (role === "vendor") {
-      updates.vendorLastBillingDate = lastBillingDate || "";
-      updates.vendorNextBillingDate = nextBillingDate || "";
-      updates.customerLastBillingDate = "";
-      updates.customerNextBillingDate = "";
-      return updates;
-    }
-
-    if (role === "both") {
-      updates.customerLastBillingDate = lastBillingDate || "";
-      updates.customerNextBillingDate = nextBillingDate || "";
-      updates.vendorLastBillingDate = lastBillingDate || "";
-      updates.vendorNextBillingDate = nextBillingDate || "";
-      return updates;
-    }
-
-    updates.customerLastBillingDate = lastBillingDate || "";
-    updates.customerNextBillingDate = nextBillingDate || "";
-    updates.vendorLastBillingDate = "";
-    updates.vendorNextBillingDate = "";
-    return updates;
+  return {
+    lastbillingdate: lastBillingDate || "",
+    nextbillingdate: nextBillingDate || "",
+    customerLastBillingDate: lastBillingDate || "",
+    customerNextBillingDate: nextBillingDate || "",
   };
+};
 
   // ── Reset on open / customer change ─────────────────────────────────────────
   useEffect(() => {
@@ -961,35 +931,27 @@ const CreateAccountModal = ({
 
   // ── Next billing date auto-calc ──────────────────────────────────────────────
   useEffect(() => {
-    const {
-      lastbillingdate,
-      customerLastBillingDate,
-      vendorLastBillingDate,
-      billingCycle,
-    } = formData;
-    if (!billingCycle) return;
+   const {
+  lastbillingdate,
+  customerLastBillingDate,
+  billingCycle,
+} = formData;
+if (!billingCycle) return;
 
-    const computeNext = (lastDate) => {
-      return lastDate
-        ? calculateNextBillingDate(lastDate, billingCycle) || ""
-        : "";
-    };
+const computeNext = (lastDate) =>
+  lastDate ? calculateNextBillingDate(lastDate, billingCycle) || "" : "";
 
-    const updates = {};
-    const nextMain = computeNext(lastbillingdate);
-    if (nextMain && nextMain !== formData.nextbillingdate)
-      updates.nextbillingdate = nextMain;
+const updates = {};
+const nextMain = computeNext(lastbillingdate);
+if (nextMain && nextMain !== formData.nextbillingdate)
+  updates.nextbillingdate = nextMain;
 
-    const nextCustomer = computeNext(customerLastBillingDate);
-    if (nextCustomer && nextCustomer !== formData.customerNextBillingDate)
-      updates.customerNextBillingDate = nextCustomer;
+const nextCustomer = computeNext(customerLastBillingDate);
+if (nextCustomer && nextCustomer !== formData.customerNextBillingDate)
+  updates.customerNextBillingDate = nextCustomer;
 
-    const nextVendor = computeNext(vendorLastBillingDate);
-    if (nextVendor && nextVendor !== formData.vendorNextBillingDate)
-      updates.vendorNextBillingDate = nextVendor;
-
-    if (Object.keys(updates).length > 0)
-      setFormData((fd) => ({ ...fd, ...updates }));
+if (Object.keys(updates).length > 0)
+  setFormData((fd) => ({ ...fd, ...updates }));
   }, [
     formData.lastbillingdate,
     formData.customerLastBillingDate,
@@ -997,14 +959,7 @@ const CreateAccountModal = ({
     formData.billingCycle,
   ]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // ── Country select handlers ──────────────────────────────────────────────────
-  /**
-   * Called on every keystroke in the SearchSelect input.
-   * Updates the local search term — the debounced hook fires the API call.
-   *
-   * FIX: We used to sync countryCodeSearch with formData which caused the
-   * display value and the search term to conflict. Now they are separate.
-   */
+  
   const handleCountryInputChange = useCallback((e) => {
     const raw = typeof e === "string" ? e : (e?.target?.value ?? "");
     setCountrySearchTerm(raw);
@@ -1015,15 +970,6 @@ const CreateAccountModal = ({
     }
   }, []);
 
-  /**
-   * Called when the user picks an option from the dropdown list.
-   *
-   * FIX 1: SearchSelect may pass a raw string value OR an event — handle both.
-   * FIX 2: Match by the canonical label string (defined once in buildCountryLabel).
-   * FIX 3: Guard against unmatched selections — show toast instead of silent fail.
-   * FIX 4: After selection, set the search term to the country NAME only (not the
-   *         full label) so a subsequent re-open pre-populates the field cleanly.
-   */
   const handleCountrySelect = useCallback(
     (eventOrValue) => {
       // Normalise: SearchSelect may fire a string or a synthetic event
@@ -1040,8 +986,6 @@ const CreateAccountModal = ({
       );
 
       if (!matched) {
-        // Selection doesn't match any loaded option — this can happen if the
-        // user types very fast and options haven't updated yet. Ignore gracefully.
         return;
       }
 
@@ -1051,8 +995,6 @@ const CreateAccountModal = ({
         countryCode: matched.code,
       }));
 
-      // FIX: Keep search term as country name so field looks correct after selection
-      // and a subsequent open pre-populates correctly
       setCountrySearchTerm(matched.country_name);
     },
     [countryOptions],
@@ -1383,12 +1325,6 @@ const CreateAccountModal = ({
       );
       if (custNext) sanitizedData.customerNextBillingDate = custNext;
 
-      const vendNext = calculateNextBillingDate(
-        sanitizedData.vendorLastBillingDate,
-        sanitizedData.billingCycle,
-      );
-      if (vendNext) sanitizedData.vendorNextBillingDate = vendNext;
-
       const savedAccount = selectedCustomer
         ? await updateCustomer(selectedCustomer.id, sanitizedData)
         : await createCustomer(sanitizedData);
@@ -1555,7 +1491,7 @@ const CreateAccountModal = ({
     <Modal
       isOpen={isOpen}
       onClose={() => !loading && onClose()}
-      size={{ base: "sm", md: "4xl", lg: "6xl" }}
+      size={{ base: "md", md: "4xl", lg: "6xl" }}
       closeOnOverlayClick={!loading}
     >
       <ModalOverlay />
@@ -1632,7 +1568,7 @@ const CreateAccountModal = ({
                           spacing={4}
                         >
                           <FormControl isRequired>
-                            <FormLabel>Account Role</FormLabel>
+                            <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Account Role</FormLabel>
                             <Select
                               value={formData.accountRole}
                               onChange={(e) =>
@@ -1652,7 +1588,7 @@ const CreateAccountModal = ({
                           </FormControl>
 
                           <FormControl>
-                            <FormLabel>Billing Type</FormLabel>
+                            <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Billing Type</FormLabel>
                             <Select
                               value={formData.billingType}
                               onChange={(e) =>
@@ -1685,7 +1621,7 @@ const CreateAccountModal = ({
                           </FormControl>
 
                           <FormControl isRequired>
-                            <FormLabel>Account Name</FormLabel>
+                            <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Account Name</FormLabel>
                             <Input
                               value={formData.accountName}
                               onChange={(e) =>
@@ -1700,7 +1636,7 @@ const CreateAccountModal = ({
                           </FormControl>
 
                           <FormControl>
-                            <FormLabel>Contact Person</FormLabel>
+                            <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Contact Person</FormLabel>
                             <Input
                               value={formData.contactPerson}
                               onChange={(e) =>
@@ -1715,7 +1651,7 @@ const CreateAccountModal = ({
                           </FormControl>
 
                           <FormControl>
-                            <FormLabel>Contact Person Email</FormLabel>
+                            <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Contact Person Email</FormLabel>
                             <Input
                               value={formData.contactPersonEmail}
                               onChange={(e) =>
@@ -1730,7 +1666,7 @@ const CreateAccountModal = ({
                           </FormControl>
 
                           <FormControl>
-                            <FormLabel>Contact Person Phone</FormLabel>
+                            <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Contact Person Phone</FormLabel>
                             <Input
                               value={formData.contactPersonPhone}
                               onChange={(e) =>
@@ -1745,7 +1681,7 @@ const CreateAccountModal = ({
                           </FormControl>
 
                           <FormControl>
-  <FormLabel>Account Owner</FormLabel>
+  <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Account Owner</FormLabel>
   {users.length > 0 ? (
     <Select
       placeholder={isAdmin ? "Select owner" : undefined}
@@ -1780,7 +1716,7 @@ const CreateAccountModal = ({
 </FormControl>
 
                           <FormControl isRequired>
-                            <FormLabel>Account Email</FormLabel>
+                            <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Account Email</FormLabel>
                             <Input
                               type="email"
                               value={formData.email}
@@ -1805,7 +1741,7 @@ const CreateAccountModal = ({
                         </Heading>
                         <SimpleGrid columns={{ base: 1, md: 2 }} spacing={4}>
                           <FormControl>
-                            <FormLabel>Rates Emails</FormLabel>
+                            <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Rates Emails</FormLabel>
                             <Input
                               value={formData.ratesEmails}
                               onChange={(e) =>
@@ -1858,7 +1794,7 @@ const CreateAccountModal = ({
                           </FormControl>
 
                           <FormControl>
-                            <FormLabel>Billing Emails</FormLabel>
+                            <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Billing Emails</FormLabel>
                             <Input
                               value={formData.billingEmails}
                               onChange={(e) =>
@@ -1879,7 +1815,7 @@ const CreateAccountModal = ({
                           </FormControl>
 
                           <FormControl>
-                            <FormLabel>Dispute Emails</FormLabel>
+                            <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Dispute Emails</FormLabel>
                             <Input
                               value={formData.disputeEmails}
                               onChange={(e) =>
@@ -1900,7 +1836,7 @@ const CreateAccountModal = ({
                           </FormControl>
 
                           <FormControl>
-                            <FormLabel>NOC Emails</FormLabel>
+                            <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>NOC Emails</FormLabel>
                             <Input
                               value={formData.nocEmails}
                               onChange={(e) =>
@@ -1921,7 +1857,7 @@ const CreateAccountModal = ({
                           </FormControl>
 
                           <FormControl>
-                            <FormLabel>SOA Email</FormLabel>
+                            <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>SOA Email</FormLabel>
                             <Input
                               type="email"
                               value={formData.soaEmail}
@@ -1940,7 +1876,7 @@ const CreateAccountModal = ({
                           </FormControl>
 
                           <FormControl>
-                            <FormLabel>Primary Phone</FormLabel>
+                            <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Primary Phone</FormLabel>
                             <Input
                               value={formData.phone}
                               onChange={(e) =>
@@ -1963,7 +1899,7 @@ const CreateAccountModal = ({
                           Account Status
                         </Heading>
                         <FormControl isRequired>
-                          <FormLabel>Account Status</FormLabel>
+                          <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Account Status</FormLabel>
                           <Select
                             value={formData.accountStatus}
                             onChange={(e) =>
@@ -1992,7 +1928,7 @@ const CreateAccountModal = ({
                         </Heading>
                         <VStack spacing={3}>
                           <FormControl>
-                            <FormLabel>Address Line 1</FormLabel>
+                            <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Address Line 1</FormLabel>
                             <Input
                               value={formData.addressLine1}
                               onChange={(e) =>
@@ -2006,7 +1942,7 @@ const CreateAccountModal = ({
                             />
                           </FormControl>
                           <FormControl>
-                            <FormLabel>Address Line 2</FormLabel>
+                            <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Address Line 2</FormLabel>
                             <Input
                               value={formData.addressLine2}
                               onChange={(e) =>
@@ -2020,7 +1956,7 @@ const CreateAccountModal = ({
                             />
                           </FormControl>
                           <FormControl>
-                            <FormLabel>Address Line 3</FormLabel>
+                            <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Address Line 3</FormLabel>
                             <Input
                               value={formData.addressLine3}
                               onChange={(e) =>
@@ -2036,7 +1972,7 @@ const CreateAccountModal = ({
 
                           <SimpleGrid columns={2} spacing={4} w="full">
                             <FormControl>
-                              <FormLabel>City</FormLabel>
+                              <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>City</FormLabel>
                               <Input
                                 value={formData.city}
                                 onChange={(e) =>
@@ -2050,7 +1986,7 @@ const CreateAccountModal = ({
                               />
                             </FormControl>
                             <FormControl>
-                              <FormLabel>State / Province</FormLabel>
+                              <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>State / Province</FormLabel>
                               <Input
                                 value={formData.state}
                                 onChange={(e) =>
@@ -2064,7 +2000,7 @@ const CreateAccountModal = ({
                               />
                             </FormControl>
                             <FormControl>
-                              <FormLabel>Postal Code</FormLabel>
+                              <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Postal Code</FormLabel>
                               <Input
                                 value={formData.postalCode}
                                 onChange={(e) =>
@@ -2093,7 +2029,7 @@ const CreateAccountModal = ({
                                 the display / search conflict that broke the original.
                             */}
                             <FormControl isRequired>
-                              <FormLabel>Country</FormLabel>
+                              <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Country</FormLabel>
                               <SearchSelect
                                 // The confirmed selection label (from formData)
                                 data={savedCountryLabel}
@@ -2128,7 +2064,7 @@ const CreateAccountModal = ({
                         </Heading>
                         <SimpleGrid columns={2} spacing={4}>
                           <FormControl>
-                            <FormLabel>Timezone</FormLabel>
+                            <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Timezone</FormLabel>
                             <Select
                               value={formData.timezone}
                               onChange={(e) =>
@@ -2137,7 +2073,7 @@ const CreateAccountModal = ({
                                   timezone: e.target.value,
                                 }))
                               }
-                              isDisabled={isViewMode}
+                              isDisabled
                             >
                               {[
                                 "UTC",
@@ -2156,7 +2092,7 @@ const CreateAccountModal = ({
                             </Select>
                           </FormControl>
                           <FormControl>
-                            <FormLabel>Preferred Language</FormLabel>
+                            <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Preferred Language</FormLabel>
                             <Select
                               value={formData.languages}
                               onChange={(e) =>
@@ -2165,7 +2101,7 @@ const CreateAccountModal = ({
                                   languages: e.target.value,
                                 }))
                               }
-                              isDisabled={isViewMode}
+                              isDisabled
                             >
                               {[
                                 ["en", "English"],
@@ -2190,12 +2126,12 @@ const CreateAccountModal = ({
                       <Divider />
 
                       <Box>
-                        <Heading size="sm" mb={2}>
+                        <Heading color="gray.700" size="sm" mb={2}>
                           Financial Information
                         </Heading>
                         <SimpleGrid columns={2} spacing={4}>
                           <FormControl>
-                            <FormLabel>Currency</FormLabel>
+                            <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Currency</FormLabel>
                             <Select
                               value={formData.currency}
                               onChange={(e) =>
@@ -2204,7 +2140,7 @@ const CreateAccountModal = ({
                                   currency: e.target.value,
                                 }))
                               }
-                              isDisabled={isViewMode}
+                              isDisabled
                             >
                               {["USD", "EUR", "GBP", "INR", "AUD", "CAD"].map(
                                 (c) => (
@@ -2215,8 +2151,8 @@ const CreateAccountModal = ({
                               )}
                             </Select>
                           </FormControl>
-                          <FormControl>
-                            <FormLabel>VAT Number</FormLabel>
+                          {/* <FormControl>
+                            <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>VAT Number</FormLabel>
                             <Input
                               value={formData.vatNumber}
                               onChange={(e) =>
@@ -2228,9 +2164,9 @@ const CreateAccountModal = ({
                               placeholder="VAT / Tax ID"
                               isDisabled={isViewMode}
                             />
-                          </FormControl>
-                          <FormControl>
-                            <FormLabel>Nominal Code</FormLabel>
+                          </FormControl> */}
+                          {/* <FormControl>
+                            <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Nominal Code</FormLabel>
                             <Input
                               value={formData.nominalCode}
                               onChange={(e) =>
@@ -2242,9 +2178,9 @@ const CreateAccountModal = ({
                               placeholder="Accounting code"
                               isDisabled={isViewMode}
                             />
-                          </FormControl>
-                          <FormControl>
-                            <FormLabel>Verification Status</FormLabel>
+                          </FormControl> */}
+                          {/* <FormControl>
+                            <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Verification Status</FormLabel>
                             <Select
                               value={formData.verificationStatus}
                               onChange={(e) =>
@@ -2259,7 +2195,7 @@ const CreateAccountModal = ({
                               <option value="verified">Verified</option>
                               <option value="unverified">Not Verified</option>
                             </Select>
-                          </FormControl>
+                          </FormControl> */}
                         </SimpleGrid>
                       </Box>
                     </VStack>
@@ -2273,7 +2209,7 @@ const CreateAccountModal = ({
                       </Heading>
                       <SimpleGrid columns={3} spacing={4}>
                         <FormControl>
-                          <FormLabel>Billing Class</FormLabel>
+                          <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Billing Class</FormLabel>
                           <Select
                             placeholder="Select class"
                             value={formData.billingClass}
@@ -2294,7 +2230,7 @@ const CreateAccountModal = ({
                         </FormControl>
 
                         <FormControl>
-                          <FormLabel>Billing Timezone</FormLabel>
+                          <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Billing Timezone</FormLabel>
                           <Select value={formData.billingTimezone} isDisabled>
                             {["UTC", "EST", "PST", "IST", "GMT"].map((tz) => (
                               <option key={tz} value={tz}>
@@ -2305,7 +2241,7 @@ const CreateAccountModal = ({
                         </FormControl>
 
                         <FormControl isRequired>
-                          <FormLabel>Billing Start Date</FormLabel>
+                          <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Billing Start Date</FormLabel>
                           <Input
                             type="date"
                             value={formData.billingStartDate}
@@ -2329,7 +2265,7 @@ const CreateAccountModal = ({
                         </FormControl>
 
                         <FormControl isRequired>
-                          <FormLabel>Billing Cycle</FormLabel>
+                          <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Billing Cycle</FormLabel>
                           <Select
                             value={formData.billingCycle}
                             onChange={(e) => {
@@ -2361,7 +2297,7 @@ const CreateAccountModal = ({
 
                         {selectedCustomer && (
                           <FormControl>
-                            <FormLabel>Last Billing Date</FormLabel>
+                            <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Last Billing Date</FormLabel>
                             <Input
                               type="date"
                               value={formData.lastbillingdate || ""}
@@ -2377,7 +2313,7 @@ const CreateAccountModal = ({
                         )}
                         {formData.billingType === "postpaid" && (
                           <FormControl isDisabled={isViewMode}>
-                            <FormLabel>Credit Limit ($)</FormLabel>
+                            <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Credit Limit ($)</FormLabel>
                             <NumberInput
                               value={formData.originalCreditLimit}
                               onChange={(v) => {
@@ -2416,7 +2352,7 @@ const CreateAccountModal = ({
                           formData.accountRole === "both") && (
                           <SimpleGrid columns={2} spacing={4}>
                             <FormControl>
-                              <FormLabel>Customer Last Billing Date</FormLabel>
+                              <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Customer Last Billing Date</FormLabel>
                               <Input
                                 type="date"
                                 value={formData.customerLastBillingDate || ""}
@@ -2431,39 +2367,10 @@ const CreateAccountModal = ({
                             </FormControl>
 
                             <FormControl>
-                              <FormLabel>Customer Next Billing Date</FormLabel>
+                              <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Customer Next Billing Date</FormLabel>
                               <Input
                                 type="date"
                                 value={formData.customerNextBillingDate || ""}
-                                readOnly
-                              />
-                            </FormControl>
-                          </SimpleGrid>
-                        )}
-
-                        {(formData.accountRole === "vendor" ||
-                          formData.accountRole === "both") && (
-                          <SimpleGrid columns={2} spacing={4}>
-                            <FormControl>
-                              <FormLabel>Vendor Last Billing Date</FormLabel>
-                              <Input
-                                type="date"
-                                value={formData.vendorLastBillingDate || ""}
-                                onChange={(e) =>
-                                  setFormData((fd) => ({
-                                    ...fd,
-                                    vendorLastBillingDate: e.target.value,
-                                  }))
-                                }
-                                isDisabled={isViewMode}
-                              />
-                            </FormControl>
-
-                            <FormControl>
-                              <FormLabel>Vendor Next Billing Date</FormLabel>
-                              <Input
-                                type="date"
-                                value={formData.vendorNextBillingDate || ""}
                                 readOnly
                               />
                             </FormControl>
@@ -2484,7 +2391,7 @@ const CreateAccountModal = ({
                             <Box>
                               <VStack align="stretch" spacing={4}>
                                 <FormControl>
-                                  <FormLabel>Customer Code</FormLabel>
+                                  <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Customer Code</FormLabel>
                                   <Input
                                     value={formData.customerCode}
                                     onChange={(e) =>
@@ -2501,7 +2408,7 @@ const CreateAccountModal = ({
                                 </FormControl>
 
                                 <FormControl isRequired>
-                                  <FormLabel>Auth Type</FormLabel>
+                                  <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Auth Type</FormLabel>
                                   <Select
                                     value={formData.customerauthenticationType}
                                     onChange={(e) =>
@@ -2533,7 +2440,7 @@ const CreateAccountModal = ({
                                 </FormControl>
 
                                 <FormControl isRequired>
-                                  <FormLabel>Auth Value</FormLabel>
+                                  <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Auth Value</FormLabel>
                                   <Input
                                     value={
                                       Array.isArray(
@@ -2579,7 +2486,7 @@ const CreateAccountModal = ({
                             <Box>
                               <VStack align="stretch" spacing={4}>
                                 <FormControl>
-                                  <FormLabel>Vendor Code</FormLabel>
+                                  <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Vendor Code</FormLabel>
                                   <Input
                                     value={formData.vendorCode}
                                     onChange={(e) =>
@@ -2596,7 +2503,7 @@ const CreateAccountModal = ({
                                 </FormControl>
 
                                 <FormControl isRequired>
-                                  <FormLabel>Auth Type</FormLabel>
+                                  <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Auth Type</FormLabel>
                                   <Select
                                     value={formData.vendorauthenticationType}
                                     onChange={(e) =>
@@ -2626,7 +2533,7 @@ const CreateAccountModal = ({
                                 </FormControl>
 
                                 <FormControl isRequired>
-                                  <FormLabel>Auth Value</FormLabel>
+                                  <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Auth Value</FormLabel>
                                   <Input
                                     value={
                                       Array.isArray(
@@ -2666,10 +2573,8 @@ const CreateAccountModal = ({
                         {/* ── TRUNKS SECTION ── */}
                         <Box
                           borderWidth="1px"
-                          borderColor="gray.200"
                           borderRadius="lg"
                           overflow="hidden"
-                          _dark={{ borderColor: "gray.600" }}
                         >
                           {/* Header row */}
                           <HStack
@@ -2761,6 +2666,7 @@ const CreateAccountModal = ({
                                     leftIcon={<FiPlus size={12} />}
                                     variant="outline"
                                     onClick={handleAddTrunk}
+                                    colorScheme={"blue"}
                                   >
                                     Add your first trunk
                                   </Button>
@@ -3035,7 +2941,7 @@ const CreateAccountModal = ({
                               onClick={handleAddDocument}
                               isLoading={documentBusy}
                               isDisabled={!canAddDocument}
-                              w="full"
+                              size={"sm"}
                               borderRadius="lg"
                               fontWeight="600"
                               title={
@@ -3248,7 +3154,8 @@ const CreateAccountModal = ({
                 <>
                   <Button
                     size={"sm"}
-                    variant="outline"
+                    variant="ghost"
+                    colorScheme="red"
                     onClick={handleClearDraft}
                     isDisabled={loading}
                   >
@@ -3256,7 +3163,8 @@ const CreateAccountModal = ({
                   </Button>
                   <Button
                     size={"sm"}
-                    variant="outline"
+                    variant="ghost"
+                    colorScheme="green"
                     onClick={handleSaveDraft}
                     isDisabled={loading}
                   >
@@ -3264,12 +3172,13 @@ const CreateAccountModal = ({
                   </Button>
                 </>
               )}
-              <Button variant="outline" onClick={onClose} isDisabled={loading}>
+              <Button size={"sm"} variant="outline" onClick={onClose} isDisabled={loading}>
                 {isViewMode ? "Close" : "Cancel"}
               </Button>
               {!isViewMode && (
                 <Button
                   colorScheme="blue"
+                  size={"sm"}
                   onClick={handleSave}
                   isLoading={loading}
                   leftIcon={<FiUser />}

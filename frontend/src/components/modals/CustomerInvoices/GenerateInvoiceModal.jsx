@@ -222,7 +222,7 @@ const GenerateInvoiceModal = ({
           <VStack spacing={6} align="stretch">
             {/* Customer Selection */}
             <FormControl isRequired>
-              <FormLabel fontWeight={"bold"} color={"blue.700"}>
+              <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>
                 Select Customer
               </FormLabel>
               <Select
@@ -252,7 +252,7 @@ const GenerateInvoiceModal = ({
 
             {/* Billing Period */}
             <Box>
-              <FormLabel fontWeight={"bold"} color={"blue.700"}> Billing Period </FormLabel>
+              <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}> Billing Period </FormLabel>
               <HStack spacing={4} align="flex-start">
                 <FormControl isRequired>
                   <Input
@@ -314,6 +314,7 @@ const GenerateInvoiceModal = ({
           <Button
             variant="outline"
             mr={3}
+            size={"sm"}
             onClick={onClose}
             isDisabled={isSubmitting}
           >
@@ -326,7 +327,7 @@ const GenerateInvoiceModal = ({
             loadingText="Generating..."
             isDisabled={!canSubmit}
             leftIcon={<FiFileText />}
-            size="md"
+            size="sm"
           >
             Generate Invoice
           </Button>

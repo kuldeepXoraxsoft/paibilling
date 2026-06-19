@@ -447,10 +447,11 @@ const RecordPaymentModal = ({
           </VStack>
         </ModalBody>
         <ModalFooter borderTopWidth="1px">
-          <Button variant="ghost" mr={3} onClick={onClose} isDisabled={isSubmitting}>
+          <Button size={"sm"} variant="ghost" mr={3} onClick={onClose} isDisabled={isSubmitting}>
             Cancel
           </Button>
           <Button
+          size="sm"
             colorScheme="blue"
             onClick={onRecordPayment}
             isLoading={isSubmitting}

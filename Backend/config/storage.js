@@ -2,10 +2,10 @@ const fs = require('fs');
 const path = require('path');
 
 const backendRoot = path.resolve(__dirname, '..');
-const storageRoot = path.resolve(backendRoot, process.env.LOCAL_STORAGE_ROOT || 'uploads');
-const vendorInvoiceDirName = process.env.VENDOR_INVOICE_UPLOAD_DIR || 'vendor_invoices';
+const storageRoot = path.resolve(backendRoot, process.env.LOCAL_STORAGE_ROOT);
+const vendorInvoiceDirName = process.env.VENDOR_INVOICE_UPLOAD_DIR;
 const vendorInvoiceUploadDir = path.resolve(storageRoot, vendorInvoiceDirName);
-const accountDocumentDirName = process.env.ACCOUNT_DOCUMENT_UPLOAD_DIR || 'account_documents';
+const accountDocumentDirName = process.env.ACCOUNT_DOCUMENT_UPLOAD_DIR;
 const accountDocumentUploadDir = path.resolve(storageRoot, accountDocumentDirName);
 
 const ensureDirSync = (dirPath) => {

@@ -96,8 +96,6 @@ const getBillingDateSnapshot = (account) => {
     accountRole: data.accountRole || null,
     customerLastBillingDate: data.customerLastBillingDate || null,
     customerNextBillingDate: data.customerNextBillingDate || null,
-    vendorLastBillingDate: data.vendorLastBillingDate || null,
-    vendorNextBillingDate: data.vendorNextBillingDate || null,
   };
 };
 
@@ -107,38 +105,11 @@ const getBillingSnapshotUpdatePayload = (snapshot) => {
   return {
     customerLastBillingDate: snapshot.customerLastBillingDate || null,
     customerNextBillingDate: snapshot.customerNextBillingDate || null,
-    vendorLastBillingDate: snapshot.vendorLastBillingDate || null,
-    vendorNextBillingDate: snapshot.vendorNextBillingDate || null,
-    lastbillingdate: snapshot.customerLastBillingDate || snapshot.vendorLastBillingDate || null,
-    nextbillingdate: snapshot.customerNextBillingDate || snapshot.vendorNextBillingDate || null,
+    lastbillingdate: snapshot.customerLastBillingDate || null,
+    nextbillingdate: snapshot.customerNextBillingDate || null,
   };
 };
 
-/* =====================================================================
- * recalculateVendorBillingDatesAfterDelete
- *
- * MIRRORS the customer logic in BillingController.js exactly:
- *
- * 1. Find the LATEST remaining vendor invoice (no date restriction —
- *    just ORDER BY endDate DESC).  This is the key fix: the old code
- *    filtered to endDate < deletedInvoiceEndValue which caused it to
- *    ignore newer invoices and rewind dates, skipping days.
- *
- * 2. If a latest remaining invoice exists:
- *    - Anchor lastBillingDate to that invoice's startDate (same as
- *      customer logic which uses billingPeriodStart).
- *    - Call buildStreamUpdates with that invoice's endDate so that
- *      vendorLastBillingDate and vendorNextBillingDate are set
- *      consistently with how creation sets them.
- *
- * 3. Safety clamp: deleting an invoice must NEVER move billing cursors
- *    forward (same guard as customer logic).
- *
- * 4. If no remaining invoice exists, fall back in order:
- *    a. billingStateSnapshot stored on the deleted invoice
- *    b. calculatePrevBillingDate from the deleted invoice's endDate
- *    c. getInitialLastBillingDate
- * ===================================================================== */
 const recalculateVendorBillingDatesAfterDelete = async (account, deletedInvoice, transaction) => {
   if (!account) return;
 
@@ -164,18 +135,13 @@ const recalculateVendorBillingDatesAfterDelete = async (account, deletedInvoice,
       ? { [Op.or]: vendorLookupConditions }
       : { vendorCode: account.vendorCode };
 
-    // ── KEY FIX: find the latest remaining invoice with NO date filter ─────
-    // The old code used endDate < deletedInvoiceEndValue which skipped
-    // any invoices newer than the deleted one, causing billing dates to
-    // rewind when a newer invoice still existed.
     const latestRemainingInvoice = await VendorInvoice.findOne({
       where: whereBase,
       order: [['endDate', 'DESC'], ['createdAt', 'DESC']],
       transaction,
     });
 
-    // Convert endDate / startDate strings to normalised date-only strings
-    // (addDaysAsDateOnly with 0 days just normalises the format).
+
     const latestRemainingInvoiceStart = latestRemainingInvoice?.startDate
       ? addDaysAsDateOnly(latestRemainingInvoice.startDate, 0)
       : null;
@@ -207,10 +173,7 @@ const recalculateVendorBillingDatesAfterDelete = async (account, deletedInvoice,
 
     if (!lastBillingDate) return;
 
-    // ── Apply updates (mirrors customer logic exactly) ────────────────────
-    // If a remaining invoice exists and we did NOT clamp, delegate to
-    // buildStreamUpdates with that invoice's endDate (same as customer).
-    // Otherwise fall back to explicit field assignment.
+
     if (latestRemainingInvoiceStart && !wasClampedToCurrentLast) {
       const updates = BillingAutomationService.buildStreamUpdates(
         account,
@@ -221,8 +184,6 @@ const recalculateVendorBillingDatesAfterDelete = async (account, deletedInvoice,
       return;
     }
 
-    // No remaining invoice or clamped: use billingStateSnapshot if available,
-    // otherwise compute from lastBillingDate.
     const billingSnapshot = deletedInvoice?.billingStateSnapshot || null;
     if (billingSnapshot && !latestRemainingInvoiceStart) {
       const snapshotUpdates = getBillingSnapshotUpdatePayload(billingSnapshot);
@@ -237,8 +198,6 @@ const recalculateVendorBillingDatesAfterDelete = async (account, deletedInvoice,
 
     await account.update(
       {
-        vendorLastBillingDate: lastBillingDate,
-        vendorNextBillingDate: nextBillingDate,
         lastbillingdate: lastBillingDate,
         nextbillingdate: nextBillingDate,
       },
@@ -608,17 +567,9 @@ exports.createVendorInvoice = async (req, res) => {
         filePaths: JSON.stringify(filePaths),
         status: shouldRaiseDispute ? 'disputed' : 'pending',
         disputeDetails,
-        // Store current billing state so deletion can restore it if no
-        // remaining invoices exist (same safety net as customer logic).
-        billingStateSnapshot: getBillingDateSnapshot(account),
       },
       { transaction },
     );
-
-    // Update vendor billing dates using the invoice endDate — mirrors how
-    // customer billing dates are updated on invoice creation.
-    await account.update(buildVendorBillingUpdates(account, normalizedEndDate), { transaction });
-
     await transaction.commit();
 
     let disputeEmailSent = false;
@@ -1188,29 +1139,11 @@ exports.deleteVendorInvoice = async (req, res) => {
     }
 
     await invoice.destroy({ transaction });
-
-    // Recalculate vendor billing dates using the corrected logic that mirrors
-    // the customer billing date recalculation in BillingController.js.
-    await recalculateVendorBillingDatesAfterDelete(account, invoice, transaction);
-
     await transaction.commit();
 
-    // Reload AFTER commit so the read reflects the persisted state.
-    let billingDatesAfter = null;
-    if (account) {
-      await account.reload();
-      billingDatesAfter = getBillingDateSnapshot(account);
-    }
-
-    res.status(200).json({
-      message: 'Vendor invoice deleted successfully',
-      billingDateRestore: {
-        accountFound: Boolean(account),
-        stream: 'vendor',
-        before: billingDatesBefore,
-        after: billingDatesAfter,
-      },
-    });
+   res.status(200).json({
+  message: 'Vendor invoice deleted successfully',
+});
   } catch (error) {
     await transaction.rollback();
     console.error('Error deleting vendor invoice:', error);

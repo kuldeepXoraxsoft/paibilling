@@ -75,6 +75,7 @@ import {
   downloadInvoice,
   sendInvoiceEmail,
   runBillingAutomation,
+  bulkSendInvoiceEmails,
 } from "../utils/api";
 import { format, differenceInDays, subDays } from "date-fns";
 import { formatInTimeZone } from "date-fns-tz";
@@ -219,14 +220,9 @@ const Invoices = () => {
   const [paymentForm,           setPaymentForm]           = useState(DEFAULT_PAYMENT_FORM);
   const [bulkOperationInProgress, setBulkOperationInProgress] = useState(false);
 
-  // ── Send-email modal state ─────────────────────────────────────────────────
-  // NAMING FIX: was incorrectly named `SendEmailModal` (capital S) in the previous
-  // version, causing JSX references to the state setter to silently fail.
+
   const [sendEmailModal, setSendEmailModal] = useState(DEFAULT_SEND_EMAIL_MODAL);
 
-  // STALE-CLOSURE FIX: keep a ref that always holds the latest sendEmailModal
-  // so handleSendEmailConfirm (defined once via useCallback) never reads a
-  // stale invoice value captured at definition time.
   const sendEmailModalRef = useRef(sendEmailModal);
   useEffect(() => {
     sendEmailModalRef.current = sendEmailModal;
@@ -340,8 +336,6 @@ const Invoices = () => {
     const lastBillingDate  =
       selectedAccount.customerLastBillingDate ||
       selectedAccount.lastbillingdate ||
-      selectedAccount.vendorLastBillingDate ||
-      selectedAccount.vendorLastbillingdate ||
       "";
 
     const periodWindow = lastBillingDate
@@ -554,7 +548,7 @@ const Invoices = () => {
         paymentSource:   paymentForm.paymentSource,
         amount:          parseFloat(paymentForm.amount),
         paymentDate:     paymentForm.paymentDate,
-        paymentMethod:   paymentForm.paymentMethod,
+        paymentMethod:   paymentForm.paymentMethod, 
         transactionId:   paymentForm.transactionId,
         referenceNumber: paymentForm.referenceNumber,
         notes:           paymentForm.notes,
@@ -638,73 +632,90 @@ const Invoices = () => {
 
   // ── Bulk send ──────────────────────────────────────────────────────────────
   const executeBulkSend = useCallback(async (ids, toastId) => {
-    // Bulk send uses no-payload path → backend falls back to account billing emails
-    const tasks   = ids.map((id) => () => sendInvoiceEmail(id));
-    const results = await runWithConcurrency(tasks);
-    const succeeded = results.filter((r) => r.status === "fulfilled").length;
-    const failed    = results.length - succeeded;
+  // Single request — backend handles parallel PDF generation + sending internally
+  const result = await bulkSendInvoiceEmails(ids);
 
-    chakraToast.update(toastId, {
-      render:     () => (
-        <Box bg={succeeded > 0 ? "green.50" : "red.50"} borderWidth="1px" borderColor={succeeded > 0 ? "green.200" : "red.200"} borderRadius="md" p={4}>
-          <Text fontSize="sm" fontWeight="600" color={succeeded > 0 ? "green.800" : "red.800"} mb={1}>✓ Emails Sent</Text>
-          <Text fontSize="xs" color={succeeded > 0 ? "green.700" : "red.700"}>
-            Sent {succeeded} invoice{succeeded !== 1 ? "s" : ""}{failed > 0 ? ` | Failed: ${failed}` : ""}
-          </Text>
-        </Box>
-      ),
-      duration:   5000,
-      isClosable: true,
-    });
-    loadData();
-  }, [chakraToast, loadData]);
+  const succeeded = Number(result?.summary?.succeeded ?? 0);
+  const failed    = Number(result?.summary?.failed    ?? 0);
+
+  // Surface per-invoice failures in console for debugging
+  result?.results
+    ?.filter((r) => !r.success)
+    .forEach((r) => console.warn(`[bulkSend] Invoice ${r.id} failed: ${r.error}`));
+
+  chakraToast.update(toastId, {
+    render: () => (
+      <Box
+        bg={succeeded > 0 ? "green.50" : "red.50"}
+        borderWidth="1px"
+        borderColor={succeeded > 0 ? "green.200" : "red.200"}
+        borderRadius="md"
+        p={4}
+      >
+        <Text fontSize="sm" fontWeight="600" color={succeeded > 0 ? "green.800" : "red.800"} mb={1}>
+          ✓ Emails Sent
+        </Text>
+        <Text fontSize="xs" color={succeeded > 0 ? "green.700" : "red.700"}>
+          Sent {succeeded} invoice{succeeded !== 1 ? "s" : ""}
+          {failed > 0 ? ` | Failed: ${failed}` : ""}
+        </Text>
+      </Box>
+    ),
+    duration:   5000,
+    isClosable: true,
+  });
+  loadData();
+}, [chakraToast, loadData]);
 
   const handleSendSelectedInvoices = useCallback(() => {
-    if (selectedInvoiceIds.length === 0) {
-      toast({ title: "No invoices selected", status: "warning", duration: 3000, isClosable: true });
-      return;
-    }
+  if (selectedInvoiceIds.length === 0) {
+    toast({ title: "No invoices selected", status: "warning", duration: 2000, isClosable: true });
+    return;
+  }
 
-    const selectedInvoices = invoices.filter((inv) => selectedInvoiceIds.includes(inv.id));
-    const sendableInvoices = selectedInvoices.filter(
-      (inv) => !NON_SENDABLE_INVOICE_STATUSES.has(String(inv.status || "").toLowerCase()),
-    );
-    const skipped = selectedInvoices.length - sendableInvoices.length;
+  const selectedInvoices = invoices.filter((inv) => selectedInvoiceIds.includes(inv.id));
+  const sendableInvoices = selectedInvoices.filter(
+    (inv) => !NON_SENDABLE_INVOICE_STATUSES.has(String(inv.status || "").toLowerCase()),
+  );
+  const skipped = selectedInvoices.length - sendableInvoices.length;
 
-    if (sendableInvoices.length === 0) {
-      toast({ title: "No sendable invoices selected", description: "Selected invoices are cancelled/void or otherwise not eligible for send.", status: "info", duration: 4000, isClosable: true });
-      return;
-    }
+  if (sendableInvoices.length === 0) {
+    toast({ title: "No sendable invoices selected", description: "Selected invoices are cancelled/void or otherwise not eligible for send.", status: "info", duration: 4000, isClosable: true });
+    return;
+  }
 
-    openConfirm({
-      title:       "Send Selected Invoices",
-      message:     `Are you sure you want to send ${sendableInvoices.length} selected invoices?${skipped > 0 ? ` ${skipped} selected invoice${skipped !== 1 ? "s" : ""} will be skipped due to status.` : ""}`,
-      confirmText: `Send ${sendableInvoices.length} Invoices`,
-      type:        "info",
-      onConfirm:   async () => {
-        const toastId = chakraToast({
-          position:   "top-right",
-          duration:   null,
-          isClosable: false,
-          render:     () => (
-            <Box bg="blue.50" borderWidth="1px" borderColor="blue.200" borderRadius="md" p={4}>
-              <Text fontSize="sm" fontWeight="600" color="blue.800" mb={2}>
-                Sending {sendableInvoices.length} invoice{sendableInvoices.length !== 1 ? "s" : ""}...
-              </Text>
-              <Progress value={20} size="sm" colorScheme="blue" borderRadius="full" isIndeterminate />
-            </Box>
-          ),
-        });
-        await executeBulkSend(sendableInvoices.map((inv) => inv.id), toastId);
-        setSelectedInvoiceIds([]);
-      },
-    });
-  }, [selectedInvoiceIds, invoices, openConfirm, toast, chakraToast, executeBulkSend]);
+  openConfirm({
+    title:       "Send Selected Invoices",
+    message:     `Are you sure you want to send ${sendableInvoices.length} selected invoices?${skipped > 0 ? ` ${skipped} selected invoice${skipped !== 1 ? "s" : ""} will be skipped due to status.` : ""}`,
+    confirmText: `Send ${sendableInvoices.length} Invoices`,
+    type:        "info",
+    onConfirm:   async () => {
+      closeConfirm();
+
+      const toastId = chakraToast({
+        position:   "top-right",
+        duration:   null,
+        isClosable: false,
+        render:     () => (
+          <Box bg="blue.50" borderWidth="1px" borderColor="blue.200" borderRadius="md" p={4}>
+            <Text fontSize="sm" fontWeight="600" color="blue.800" mb={2}>
+              Sending {sendableInvoices.length} invoice{sendableInvoices.length !== 1 ? "s" : ""}...
+            </Text>
+            <Progress value={20} size="sm" colorScheme="blue" borderRadius="full" isIndeterminate />
+          </Box>
+        ),
+      });
+
+      await executeBulkSend(sendableInvoices.map((inv) => inv.id), toastId);
+      setSelectedInvoiceIds([]);
+    },
+  });
+}, [selectedInvoiceIds, invoices, openConfirm, closeConfirm, toast, chakraToast, executeBulkSend]);
 
   // ── Bulk delete ────────────────────────────────────────────────────────────
   const handleDeleteSelected = useCallback(() => {
     if (selectedInvoiceIds.length === 0) {
-      toast({ title: "No invoices selected", status: "warning", duration: 3000, isClosable: true });
+      toast({ title: "No invoices selected", status: "warning", duration: 2000, isClosable: true });
       return;
     }
     openConfirm({

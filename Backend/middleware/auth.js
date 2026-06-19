@@ -1,7 +1,7 @@
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 
-const ACCESS_TOKEN_SECRET = process.env.JWT_ACCESS_SECRET || process.env.JWT_SECRET;
+const ACCESS_TOKEN_SECRET = process.env.JWT_SECRET;
 
 const auth = async (req, res, next) => {
   const authHeader = req.header('Authorization') || req.header('authorization');
@@ -33,7 +33,7 @@ const auth = async (req, res, next) => {
     }
 
     // Any logout/password security event can invalidate all previously issued tokens.
-    if (Number(decoded.tv) !== Number(user.tokenVersion || 0)) {
+    if (Number(decoded.tv) !== Number(user.tokenVersion)) {
       return res.status(401).json({ error: 'Session expired, please login again' });
     }
 

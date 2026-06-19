@@ -232,7 +232,7 @@ const BulkAccountUploadModal = ({ isOpen, onClose, onUploaded }) => {
             </HStack>
 
             <FormControl>
-              <FormLabel>Account CSV File</FormLabel>
+              <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Account CSV File</FormLabel>
               <input
                 ref={fileInputRef}
                 type="file"

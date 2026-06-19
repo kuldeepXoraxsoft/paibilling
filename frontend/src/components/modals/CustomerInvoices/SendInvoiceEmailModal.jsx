@@ -459,7 +459,7 @@ const SendInvoiceEmailModal = ({
             {/* ── CC section ── */}
             <Box>
               <FormControl display="flex" alignItems="center" mb={ccEnabled ? 3 : 0}>
-                <FormLabel fontSize="13px" fontWeight="600" color="gray.600" mb={0} mr={3}>
+                <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>
                   CC
                 </FormLabel>
                 <Switch

@@ -109,10 +109,6 @@ import {
   FiImage,
   FiEdit2,
 } from "react-icons/fi";
-import {
-  currentBillingPeriodWindow,
-  calculatePrevBillingDate,
-} from "../utils/billingDateUtils";
 
 const CURRENCY = ["USD", "EUR", "GBP", "INR", "AED", "SGD"];
 const fmtBytes = (b) => {
@@ -202,75 +198,18 @@ const toLocalDateInputValue = (value) => {
   return `${source.getFullYear()}-${pad2(source.getMonth() + 1)}-${pad2(source.getDate())}`;
 };
 
-const addDaysToDateInputValue = (dateStr, days = 0) => {
-  if (!dateStr) return "";
-  const base = new Date(`${String(dateStr).slice(0, 10)}T00:00:00`);
-  if (Number.isNaN(base.getTime())) return "";
-  base.setDate(base.getDate() + Number(days || 0));
-  return toLocalDateInputValue(base);
-};
+
 
 const getTodayInputValue = () => toLocalDateInputValue(new Date());
 
-const getVendorBillingDefaults = (vendor) => {
-  const billingCycle = vendor?.billingCycle || "monthly";
-  
-  // Try vendor dates first, then fall back to customer dates
-  const vendorLastBillingDate =
-    vendor?.vendorLastBillingDate ||
-    vendor?.customerLastBillingDate ||
-    vendor?.lastbillingdate ||
-    "";
-  const vendorNextBillingDate =
-    vendor?.vendorNextBillingDate ||
-    vendor?.customerNextBillingDate ||
-    vendor?.nextbillingdate ||
-    "";
 
-  // DEBUG: Log the selected vendor's dates
-  console.debug('VendorInvoice: getVendorBillingDefaults called', {
-    vendorCode: vendor?.vendorCode,
-    vendorLastBillingDate,
-    vendorNextBillingDate,
-    billingCycle,
-    billingStartDate: vendor?.billingStartDate,
-  });
-
-  if (vendorLastBillingDate) {
-    // Always derive current period start from the cursor: day after last billing date.
-    const window = currentBillingPeriodWindow(vendorLastBillingDate, billingCycle);
-    const periodStart = addDaysToDateInputValue(vendorLastBillingDate) || window.periodStart || "";
-
-    return {
-      issueDate: getTodayInputValue(),
-      startDate: periodStart,
-      endDate: addDaysToDateInputValue(vendorNextBillingDate, -1) || window.periodEnd || "",
-    };
-  }
-
-  if (vendorNextBillingDate) {
-    const startDate = toLocalDateInputValue(vendor?.billingStartDate || vendor?.createdAt || new Date());
-    return {
-      issueDate: getTodayInputValue(),
-      startDate,
-      endDate: vendorNextBillingDate,
-    };
-  }
-
-  const startDate = toLocalDateInputValue(vendor?.billingStartDate || vendor?.createdAt || new Date());
-  return {
-    issueDate: getTodayInputValue(),
-    startDate,
-    endDate: "",
-  };
-};
 
 // ── Status badge helper ───────────────────────────────────────
 const StatusBadge = ({ status }) => {
   const map = {
-    pending: { icon: FiClock, color: "orange", label: "Pending" },
+    pending: { icon: FiClock, color: "gray", label: "Pending" },
     disputed: { icon: FiAlertTriangle, color: "red", label: "Disputed" },
-    paid: { icon: FiDollarSign, color: "teal", label: "Paid" },
+    paid: { icon: FiDollarSign, color: "green", label: "Paid" },
   };
   const s = map[status?.toLowerCase()] || {
     icon : FiAlertTriangle,
@@ -852,7 +791,7 @@ const InvoicesTab = ({ onAddNew, onVendorDataChanged }) => {
           <Text fontSize="13px" fontWeight="500" color="gray.700">
             {row.vendor?.accountName || "N/A"}
           </Text>
-          <Text fontSize="11px" color="gray.400">
+          <Text fontSize="11px" color="gray.500">
             {row.vendor?.vendorCode || "N/A"}
           </Text>
         </VStack>
@@ -899,8 +838,8 @@ const InvoicesTab = ({ onAddNew, onVendorDataChanged }) => {
       key: "grandTotal",
       header: "Grand Total",
       render: (value, row) => (
-        <Text fontSize="13px" fontWeight="500" color="gray.800">
-          {row.currency || "USD"}{" "}
+        <Text fontSize="13px" fontWeight="500" color="gray.700">
+          {"$"}{" "}
           {Number(value || 0).toLocaleString("en", {
             minimumFractionDigits: 4,
             maximumFractionDigits: 4,
@@ -917,7 +856,7 @@ const InvoicesTab = ({ onAddNew, onVendorDataChanged }) => {
           fontWeight="500"
           color={Number(value || 0) > 0 ? "orange.600" : "gray.500"}
         >
-          {row.currency || "USD"}{" "}
+          {"$"}{" "}
           {Number(value || 0).toLocaleString("en", {
             minimumFractionDigits: 4,
             maximumFractionDigits: 4,
@@ -941,7 +880,7 @@ const InvoicesTab = ({ onAddNew, onVendorDataChanged }) => {
             fontWeight="500"
           >
             {hasDispute
-              ? `${row.currency || "USD"} ${disputedAmount.toLocaleString("en", { minimumFractionDigits: 4, maximumFractionDigits: 4 })}`
+              ? `${"$"} ${disputedAmount.toLocaleString("en", { minimumFractionDigits: 4, maximumFractionDigits: 4 })}`
               : "-"}
           </Text>
         );
@@ -1317,9 +1256,14 @@ const InvoicesTab = ({ onAddNew, onVendorDataChanged }) => {
         <ModalOverlay />
         <ModalContent borderRadius="12px">
           <ModalHeader>
+            <VStack spacing={0} align="start">
+              <Text fonSize="md" fontWeight="600" color="gray.600">
             {isSelectedInvoicePaid
-              ? "View Vendor Invoice Details"
+              ? "Invoice Details"
               : "Edit Vendor Invoice"}
+              </Text>
+              <Text fontSize="xs" fontWeight="600" color = "gray.400">{selectedInvoice?.invoiceNumber}</Text>
+              </VStack>
           </ModalHeader>
           <ModalCloseButton />
           <ModalBody pb={5} maxH={"400px"} overflowY={"auto"}>
@@ -1396,7 +1340,7 @@ const InvoicesTab = ({ onAddNew, onVendorDataChanged }) => {
                     }
                   />
                 </FormControl>
-                <FormControl isRequired>
+                {/* <FormControl isRequired>
                   <FormLabel fontSize="sm">Total Seconds</FormLabel>
                   <Input
                     isDisabled={isSelectedInvoicePaid}
@@ -1408,7 +1352,7 @@ const InvoicesTab = ({ onAddNew, onVendorDataChanged }) => {
                       handleEditField("totalSeconds", e.target.value)
                     }
                   />
-                </FormControl>
+                </FormControl> */}
               </SimpleGrid>
 
               <Box>
@@ -1531,7 +1475,7 @@ const InvoicesTab = ({ onAddNew, onVendorDataChanged }) => {
           <ModalFooter>
             <HStack justify="flex-end" spacing={3}>
               {isSelectedInvoicePaid ? (
-                <Button colorScheme="blue" onClick={() => setIsEditOpen(false)}>
+                <Button colorScheme="gray" size={"sm"} onClick={() => setIsEditOpen(false)}>
                   Close
                 </Button>
               ) : (
@@ -1684,42 +1628,8 @@ const UploadTab = ({ onViewInvoices, onSuccess, vendorRefreshToken }) => {
             sample: data[0],
           });
         }
-        
-        // BACKFILL: if vendor has nextBillingDate but no lastBillingDate, compute it
-        const enrichedVendors = (data || []).map((vendor) => {
-          // Try vendor dates first, then fall back to customer dates
-          const last = vendor.vendorLastBillingDate;
-          const next = vendor.vendorNextBillingDate ;
-          const cycle = vendor.billingCycle || 'monthly';
-          
-          // If missing last but has next, compute the last date from next
-          if (!last && next) {
-            const computedLast = calculatePrevBillingDate(next, cycle);
-            return {
-              ...vendor,
-              vendorLastBillingDate: computedLast || last,
-              lastbillingdate: computedLast || last,
-            };
-          }
-          return vendor;
-        });
-        
-        setVendors(enrichedVendors);
-        // DEBUG: log enriched vendors to verify backfill
-        try {
-          // eslint-disable-next-line no-console
-          console.debug('VendorInvoice: enriched vendors with backfilled dates', enrichedVendors.slice(0, 3).map(v => ({
-            id: v.id,
-            vendorCode: v.vendorCode,
-            accountName: v.accountName,
-            accountRole: v.accountRole,
-            vendorLastBillingDate: v.vendorLastBillingDate || v.lastbillingdate,
-            vendorNextBillingDate: v.vendorNextBillingDate || v.nextbillingdate,
-            customerLastBillingDate: v.customerLastBillingDate,
-            customerNextBillingDate: v.customerNextBillingDate,
-            billingCycle: v.billingCycle,
-          })));
-        } catch (e) {}
+        setVendors(data || []);
+            
       } catch (error) {
         toast({
           title: "Error fetching vendors",
@@ -1736,30 +1646,16 @@ const UploadTab = ({ onViewInvoices, onSuccess, vendorRefreshToken }) => {
   }, [toast, vendorRefreshToken]);
 
   const handleField = (k, v) => {
-    if (k === "vendorCode") {
-      const selectedVendor = vendors.find(
-        (vendor) => String(vendor.vendorCode || vendor.accountId) === String(v),
-      );
-      // DEBUG: log selected vendor and its billing cursors to aid troubleshooting
-      try {
-        // eslint-disable-next-line no-console
-        console.debug('VendorInvoice: handleField selectedVendor', {
-          vendor: selectedVendor ? { id: selectedVendor.id, vendorCode: selectedVendor.vendorCode } : null,
-          vendorLastBillingDate: selectedVendor?.vendorLastBillingDate || selectedVendor?.lastbillingdate || null,
-          vendorNextBillingDate: selectedVendor?.vendorNextBillingDate || selectedVendor?.nextbillingdate || null,
-          billingCycle: selectedVendor?.billingCycle || null,
-        });
-      } catch (e) {}
-      const billingDefaults = selectedVendor
-        ? getVendorBillingDefaults(selectedVendor)
-        : { issueDate: getTodayInputValue(), startDate: "", endDate: "" };
-
-      setForm((p) => ({
-        ...p,
-        vendorCode: v,
-        ...billingDefaults,
-      }));
-    } else {
+    // In handleField, replace the vendorCode branch:
+if (k === "vendorCode") {
+  setForm((p) => ({
+    ...p,
+    vendorCode: v,
+    issueDate: getTodayInputValue(),
+    startDate: "",
+    endDate: "",
+  }));
+}else {
       setForm((p) => ({ ...p, [k]: v }));
     }
     if (errors[k] || k === "vendorCode") {
@@ -1777,40 +1673,7 @@ const UploadTab = ({ onViewInvoices, onSuccess, vendorRefreshToken }) => {
     }
   };
 
-  useEffect(() => {
-    if (!form.vendorCode || vendors.length === 0) return;
-
-    const selectedVendor = vendors.find(
-      (vendor) => String(vendor.vendorCode || vendor.accountId) === String(form.vendorCode),
-    );
-
-    if (!selectedVendor) return;
-
-    // DEBUG: log vendor selection and billing defaults when vendors array updates
-    try {
-      // eslint-disable-next-line no-console
-      console.debug('VendorInvoice: selectedVendor on vendors change', {
-        vendor: { id: selectedVendor.id, vendorCode: selectedVendor.vendorCode },
-        vendorLastBillingDate: selectedVendor?.vendorLastBillingDate || selectedVendor?.lastbillingdate || null,
-        vendorNextBillingDate: selectedVendor?.vendorNextBillingDate || selectedVendor?.nextbillingdate || null,
-        billingCycle: selectedVendor?.billingCycle || null,
-      });
-    } catch (e) {}
-
-    const billingDefaults = getVendorBillingDefaults(selectedVendor);
-    if (
-      billingDefaults.issueDate === form.issueDate &&
-      billingDefaults.startDate === form.startDate &&
-      billingDefaults.endDate === form.endDate
-    ) {
-      return;
-    }
-
-    setForm((prev) => ({
-      ...prev,
-      ...billingDefaults,
-    }));
-  }, [vendors, form.vendorCode, form.issueDate, form.startDate, form.endDate]);
+ 
 
   const addFiles = (incoming) => {
     const valid = [...incoming].filter((f) =>
@@ -2202,8 +2065,7 @@ const UploadTab = ({ onViewInvoices, onSuccess, vendorRefreshToken }) => {
           >
             <CardHeader pb={3}>
               <HStack>
-                <Box w={1} h={5} bg="blue.500" borderRadius="full" />
-                <Heading size="sm" color="gray.800">
+                <Heading size="sm" color="gray.700">
                   Vendor & Invoice Details
                 </Heading>
               </HStack>
@@ -2213,12 +2075,12 @@ const UploadTab = ({ onViewInvoices, onSuccess, vendorRefreshToken }) => {
                 <FormControl
                   isInvalid={!!errors.vendorCode}
                   isRequired
-                  gridColumn={{ md: "span 2" }}
+                  gridColumn={{ md: "span 1" }}
                 >
                   <FormLabel fontSize="sm" color={label} fontWeight="500">
                     Vendor
                   </FormLabel>
-                  <InputGroup>
+                  <InputGroup size="sm">
                     <InputLeftElement pointerEvents="none" color="gray.400">
                       <FiTruck />
                     </InputLeftElement>
@@ -2260,9 +2122,9 @@ const UploadTab = ({ onViewInvoices, onSuccess, vendorRefreshToken }) => {
                   <FormLabel fontSize="sm" color={label} fontWeight="500">
                     Invoice Number
                   </FormLabel>
-                  <InputGroup>
+                  <InputGroup size="sm">
                     <InputLeftElement pointerEvents="none" color="gray.400">
-                      <FiHash />
+                      <FiFile />
                     </InputLeftElement>
                     <Input
                       pl={10}
@@ -2287,7 +2149,7 @@ const UploadTab = ({ onViewInvoices, onSuccess, vendorRefreshToken }) => {
                   <FormLabel fontSize="sm" color={label} fontWeight="500">
                     Issue Date
                   </FormLabel>
-                  <InputGroup>
+                  <InputGroup size="sm">
                     <InputLeftElement pointerEvents="none" color="gray.400">
                       <FiCalendar />
                     </InputLeftElement>
@@ -2312,40 +2174,50 @@ const UploadTab = ({ onViewInvoices, onSuccess, vendorRefreshToken }) => {
                 <FormControl
                   isInvalid={!!errors.files}
                   isRequired
-                  gridColumn={{ md: "span 2" }}
+                  gridColumn={{ md: "span 1" }}
                 >
                   <FormLabel fontSize="sm" color={label} fontWeight="500">
                     Invoice Documents
                   </FormLabel>
-                  <HStack spacing={2} align="center" mb={2}>
-                    <input
-                      ref={fileRef}
-                      type="file"
-                      multiple
-                      hidden
-                      accept=".pdf,.png,.jpg,.jpeg,.csv,.xls,.xlsx"
-                      onChange={(e) => {
-                        addFiles(e.target.files);
-                        e.target.value = "";
-                      }}
-                    />
-                    <Button
-                      size="sm"
-                      leftIcon={<FiUploadCloud size={14} />}
-                      variant="outline"
-                      borderColor={border}
-                      onClick={() => fileRef.current?.click()}
-                      isDisabled={isSubmitting}
-                    >
-                      Upload Files
-                    </Button>
-                    <Text fontSize="xs" color="gray.500">
-                      PDF, PNG, JPG, CSV, XLS/XLSX
-                    </Text>
-                  </HStack>
+                 <Flex
+  direction={{ base: "row", md: "column" }}
+  gap={2}
+  align="flex-start"
+  mb={2}
+>
+  <input
+    ref={fileRef}
+    type="file"
+    multiple
+    hidden
+    accept=".pdf,.png,.jpg,.jpeg,.csv,.xls,.xlsx"
+    onChange={(e) => {
+      addFiles(e.target.files);
+      e.target.value = "";
+    }}
+  />
 
-                  {files.length > 0 && (
-                    <Grid templateColumns="repeat(2, 1fr)" gap={2}>
+  <Button
+    size="sm"
+    leftIcon={<FiUploadCloud size={14} />}
+    variant="ghost"
+    colorScheme="blue"
+    onClick={() => fileRef.current?.click()}
+    isDisabled={isSubmitting}
+  >
+    Upload Files
+  </Button>
+
+  <Text fontSize="xs" color="gray.500">
+    PDF, PNG, JPG, CSV, XLS/XLSX
+  </Text>
+</Flex>
+
+                  
+                </FormControl>
+              </SimpleGrid>
+              {files.length > 0 && (
+                    <Grid mt={2} templateColumns="repeat(2, 1fr)" gap={2}>
                       {files.map(({ file, id }) => (
                         <Flex
                           key={id}
@@ -2393,8 +2265,6 @@ const UploadTab = ({ onViewInvoices, onSuccess, vendorRefreshToken }) => {
                       <Text fontSize="xs">{errors.files}</Text>
                     </HStack>
                   )}
-                </FormControl>
-              </SimpleGrid>
             </CardBody>
           </Card>
 
@@ -2408,8 +2278,7 @@ const UploadTab = ({ onViewInvoices, onSuccess, vendorRefreshToken }) => {
           >
             <CardHeader pb={3}>
               <HStack>
-                <Box w={1} h={5} bg="purple.500" borderRadius="full" />
-                <Heading size="sm" color="gray.800">
+                <Heading size="sm" color="gray.700">
                   Billing Period
                 </Heading>
               </HStack>
@@ -2420,7 +2289,7 @@ const UploadTab = ({ onViewInvoices, onSuccess, vendorRefreshToken }) => {
                   <FormLabel fontSize="sm" color={label} fontWeight="500">
                     Usage Start Date
                   </FormLabel>
-                  <InputGroup>
+                  <InputGroup size="sm">
                     <InputLeftElement pointerEvents="none" color="gray.400">
                       <FiCalendar />
                     </InputLeftElement>
@@ -2448,7 +2317,7 @@ const UploadTab = ({ onViewInvoices, onSuccess, vendorRefreshToken }) => {
                   <FormLabel fontSize="sm" color={label} fontWeight="500">
                     Usage End Date
                   </FormLabel>
-                  <InputGroup>
+                  <InputGroup size="sm">
                     <InputLeftElement pointerEvents="none" color="gray.400">
                       <FiCalendar />
                     </InputLeftElement>
@@ -2513,19 +2382,19 @@ const UploadTab = ({ onViewInvoices, onSuccess, vendorRefreshToken }) => {
                   form.startDate <= form.endDate &&
                   !hasDateError && (
                     <Box
-                      gridColumn={{ md: "span 2" }}
+                      gridColumn={{ md: "span 1" }}
                       p={3}
-                      bg="purple.50"
+                      bg="blue.50"
                       borderRadius="lg"
                       border="1px"
-                      borderColor="purple.100"
+                      borderColor="blue.100"
                     >
                       <HStack spacing={2}>
-                        <Box color="purple.500">
+                        <Box color="blue.500">
                           <FiCalendar />
                         </Box>
-                        <Text fontSize="xs" color="purple.700" fontWeight="500">
-                          Billing period:{" "}
+                        <Text fontSize="xs" color="blue.700" fontWeight="500">
+                          Billing period :-{" "}
                           {Math.round(
                             (new Date(form.endDate) -
                               new Date(form.startDate)) /
@@ -2562,8 +2431,7 @@ const UploadTab = ({ onViewInvoices, onSuccess, vendorRefreshToken }) => {
           >
             <CardHeader pb={3}>
               <HStack>
-                <Box w={1} h={5} bg="green.500" borderRadius="full" />
-                <Heading size="sm" color="gray.800">
+                <Heading size="sm" color="gray.700">
                   Financial & Usage Summary
                 </Heading>
               </HStack>
@@ -2574,7 +2442,7 @@ const UploadTab = ({ onViewInvoices, onSuccess, vendorRefreshToken }) => {
                   <FormLabel fontSize="sm" color={label} fontWeight="500">
                     Grand Total
                   </FormLabel>
-                  <InputGroup>
+                  <InputGroup size="sm">
                     <InputLeftElement pointerEvents="none" color="gray.400">
                       <FiDollarSign />
                     </InputLeftElement>
@@ -2596,33 +2464,13 @@ const UploadTab = ({ onViewInvoices, onSuccess, vendorRefreshToken }) => {
                         boxShadow: "0 0 0 1px var(--chakra-colors-blue-400)",
                       }}
                     />
-                    <InputRightElement w="80px" pr={1}>
-                      <Select
-                        size="xs"
-                        value={form.currency}
-                        border="none"
-                        onChange={(e) =>
-                          handleField("currency", e.target.value)
-                        }
-                        fontWeight="600"
-                        fontSize="xs"
-                        color="gray.600"
-                        bg="transparent"
-                        cursor="pointer"
-                      >
-                        {CURRENCY.map((c) => (
-                          <option key={c} value={c}>
-                            {c}
-                          </option>
-                        ))}
-                      </Select>
-                    </InputRightElement>
+                    
                   </InputGroup>
                   <FormErrorMessage fontSize="xs">
                     {errors.grandTotal}
                   </FormErrorMessage>
                 </FormControl>
-                <FormControl isInvalid={!!errors.totalSeconds}>
+                {/* <FormControl isInvalid={!!errors.totalSeconds}>
                   <FormLabel fontSize="sm" color={label} fontWeight="500">
                     Total Seconds (Usage)
                     <Tooltip fontColor="gray.400" borderRadius="8px"
@@ -2641,7 +2489,7 @@ const UploadTab = ({ onViewInvoices, onSuccess, vendorRefreshToken }) => {
                       </Box>
                     </Tooltip>
                   </FormLabel>
-                  <InputGroup>
+                  <InputGroup size="sm">
                     <InputLeftElement pointerEvents="none" color="gray.400">
                       <FiClock />
                     </InputLeftElement>
@@ -2677,7 +2525,7 @@ const UploadTab = ({ onViewInvoices, onSuccess, vendorRefreshToken }) => {
                   <FormErrorMessage fontSize="xs">
                     {errors.totalSeconds}
                   </FormErrorMessage>
-                </FormControl>
+                </FormControl> */}
               </SimpleGrid>
             </CardBody>
           </Card>
@@ -2692,8 +2540,7 @@ const UploadTab = ({ onViewInvoices, onSuccess, vendorRefreshToken }) => {
           >
             <CardHeader pb={3}>
               <HStack>
-                <Box w={1} h={5} bg="orange.500" borderRadius="full" />
-                <Heading size="sm" color="gray.800">
+                <Heading size="sm" color="gray.700">
                   Vendor Usage Comparison
                 </Heading>
               </HStack>
@@ -2702,7 +2549,7 @@ const UploadTab = ({ onViewInvoices, onSuccess, vendorRefreshToken }) => {
               <Button
                 mb={3}
                 size="sm"
-                colorScheme="orange"
+                colorScheme="blue"
                 variant="outline"
                 onClick={handleCheckUsage}
                 isLoading={isCheckingUsage}
@@ -2750,110 +2597,7 @@ const UploadTab = ({ onViewInvoices, onSuccess, vendorRefreshToken }) => {
 
         {/* RIGHT */}
         <VStack spacing={5} align="stretch">
-          <Card
-            bg="blue.700"
-            border="none"
-            shadow="md"
-            color="white"
-            borderRadius="12px"
-          >
-            <CardBody p={5}>
-              <Text
-                fontSize="xs"
-                fontWeight="600"
-                color="whiteAlpha.800"
-                letterSpacing="1px"
-                mb={4}
-                textTransform="uppercase"
-              >
-                Invoice Summary
-              </Text>
-              <VStack spacing={3} align="stretch">
-                {[
-                  {
-                    label: "Vendor",
-                    value:
-                      selectedVendor?.accountName ||
-                      selectedVendor?.name ||
-                      "—",
-                  },
-                  { label: "Invoice #", value: form.invoiceNumber || "—" },
-                  {
-                    label: "Issue Date",
-                    value: form.issueDate
-                      ? new Date(form.issueDate).toLocaleDateString("en-GB", {
-                          day: "2-digit",
-                          month: "short",
-                          year: "numeric",
-                        })
-                      : "—",
-                  },
-                  {
-                    label: "Period",
-                    value:
-                      form.startDate && form.endDate
-                        ? `${new Date(form.startDate).toLocaleDateString("en-GB", { day: "2-digit", month: "short" })} – ${new Date(form.endDate).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" })}`
-                        : "—",
-                  },
-                ].map(({ label: l, value: v }) => (
-                  <Flex key={l} justify="space-between" align="flex-start">
-                    <Text fontSize="xs" color="whiteAlpha.600">
-                      {l}
-                    </Text>
-                    <Text
-                      fontSize="xs"
-                      fontWeight="600"
-                      textAlign="right"
-                      maxW="60%"
-                      color="white"
-                    >
-                      {v}
-                    </Text>
-                  </Flex>
-                ))}
-                <Divider borderColor="whiteAlpha.200" />
-                <Flex justify="space-between" align="baseline">
-                  <Text fontSize="xs" color="whiteAlpha.600">
-                    Grand Total
-                  </Text>
-                  <Text
-                    fontSize="xl"
-                    fontWeight="800"
-                    color="white"
-                    letterSpacing="-0.5px"
-                  >
-                    {form.grandTotal
-                      ? `${form.currency} ${Number(form.grandTotal).toLocaleString("en", { minimumFractionDigits: 4, maximumFractionDigits: 4 })}`
-                      : "—"}
-                  </Text>
-                </Flex>
-                <Flex justify="space-between" align="center">
-                  <Text fontSize="xs" color="whiteAlpha.600">
-                    Total Duration
-                  </Text>
-                  <Text fontSize="sm" fontWeight="600" color="teal.200">
-                    {form.totalSeconds ? fmtSeconds(+form.totalSeconds) : "—"}
-                  </Text>
-                </Flex>
-                <Flex justify="space-between" align="center">
-                  <Text fontSize="xs" color="whiteAlpha.600">
-                    Files Attached
-                  </Text>
-                  <Badge
-                    colorScheme={
-                      files.filter((f) => f.done).length === files.length &&
-                      files.length > 0
-                        ? "green"
-                        : "yellow"
-                    }
-                    fontSize="xs"
-                  >
-                    {files.filter((f) => f.done).length}/{files.length} ready
-                  </Badge>
-                </Flex>
-              </VStack>
-            </CardBody>
-          </Card>
+          
 
           {/* Checklist */}
           <Card
@@ -2884,7 +2628,7 @@ const UploadTab = ({ onViewInvoices, onSuccess, vendorRefreshToken }) => {
                     done: !!form.startDate && !!form.endDate,
                   },
                   { label: "Grand total", done: !!form.grandTotal },
-                  { label: "Total seconds", done: !!form.totalSeconds },
+                  // { label: "Total seconds", done: !!form.totalSeconds },
                   {
                     label: "File(s) attached",
                     done: files.length > 0 && files.every((f) => f.done),
@@ -2915,7 +2659,7 @@ const UploadTab = ({ onViewInvoices, onSuccess, vendorRefreshToken }) => {
                       </Text>
                     </HStack>
                     {done && (
-                      <Badge colorScheme="green" fontSize="xs" variant="subtle">
+                      <Badge colorScheme="green" borderRadius={"full"} fontSize="xs" variant="subtle">
                         ✓
                       </Badge>
                     )}
@@ -2930,7 +2674,7 @@ const UploadTab = ({ onViewInvoices, onSuccess, vendorRefreshToken }) => {
                     !!form.issueDate,
                     !!form.startDate && !!form.endDate,
                     !!form.grandTotal,
-                    !!form.totalSeconds,
+                    // !!form.totalSeconds,
                     files.length > 0 && files.every((f) => f.done),
                     !!usageComparison,
                   ];
@@ -2972,8 +2716,8 @@ const UploadTab = ({ onViewInvoices, onSuccess, vendorRefreshToken }) => {
               <>
                 <Button
                   w="full"
-                  colorScheme="yellow"
-                  size="md"
+                  colorScheme="green"
+                  size="sm"
                   fontWeight="600"
                   borderRadius="8px"
                   isDisabled
@@ -2983,8 +2727,8 @@ const UploadTab = ({ onViewInvoices, onSuccess, vendorRefreshToken }) => {
                 </Button>
                 <Button
                   w="full"
-                  colorScheme="red"
-                  size="md"
+                  colorScheme="blue"
+                  size="sm"
                   fontWeight="600"
                   borderRadius="8px"
                   isDisabled
@@ -3000,8 +2744,8 @@ const UploadTab = ({ onViewInvoices, onSuccess, vendorRefreshToken }) => {
               <>
                 <Button
                   w="full"
-                  colorScheme="yellow"
-                  size="md"
+                  colorScheme="green"
+                  size="sm"
                   fontWeight="600"
                   borderRadius="8px"
                   onClick={() => handleSubmit("without_dispute")}
@@ -3032,8 +2776,8 @@ const UploadTab = ({ onViewInvoices, onSuccess, vendorRefreshToken }) => {
                   <Box w="full">
                     <Button
                       w="full"
-                      colorScheme="red"
-                      size="md"
+                      colorScheme="blue"
+                      size="sm"
                       fontWeight="600"
                       borderRadius="8px"
                       onClick={() => handleSubmit("raise_dispute")}
@@ -3083,7 +2827,7 @@ export default function VendorInvoicePage() {
   }, []);
 
   const tabs = [
-    { label: "Invoices", icon: FiList, index: 0 },
+    { label: "Invoices", icon: FiFile, index: 0 },
     { label: "Upload Invoice", icon: FiUploadCloud, index: 1 },
   ];
 

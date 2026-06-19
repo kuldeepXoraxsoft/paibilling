@@ -35,6 +35,9 @@ router.post('/export-report', reportController.exportReport);
 // Export SOA
 router.post('/export-soa', reportController.exportSOA);
 
+// Exprot Exposure
+router.post('/export-exposure', reportController.exportExposure);
+
 // Send SOA Email
 router.post('/send-soa-email', reportController.sendSOAEmail);
 

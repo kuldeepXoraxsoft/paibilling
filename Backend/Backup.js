@@ -13,8 +13,10 @@
  *   node backfill-cdr.js --from 20260101          # from a specific date
  *   node backfill-cdr.js --from 20260101 --to 20260331  # date range
  *   node backfill-cdr.js --dry-run                # count rows, don't insert
- *   node backfill-cdr.js --reset-checkpoints      # delete checkpoints and restart
+ *   node backfill-cdr.js --reset-checkpoints      # delete checkpoints and restart from the first row of every table
  *   node backfill-cdr.js --ignore-checkpoints     # start from 0 but keep checkpoints
+ *   node backfill-cdr.js --concurrency 3            # process 3 tables in parallel
+ *   node backfill-cdr.js --from 20260101 --ignore-checkpoints  # re-import from 2026-01-01, ignoring checkpoints
  *
  * Options:
  *   --from  YYYYMMDD   Start date (inclusive). Defaults to earliest table found.

@@ -496,28 +496,20 @@ const Accounts = () => {
       header: "Last Billing",
       maxWidth: "100px",
       render: (value, row) => {
-        const role = String(row.accountRole ?? "").toLowerCase();
-        const cust = row.customerLastBillingDate ?? row.lastbillingdate ?? "-";
-        const vend = row.vendorLastBillingDate   ?? "-";
-        if (role === "customer") return <Text color="blue.600"  fontSize="sm">C: {cust}</Text>;
-        if (role === "vendor")   return <Text color="green.600" fontSize="sm">V: {vend}</Text>;
-        if (role === "both") return <Box><Text color="blue.600" fontSize="sm">C: {cust}</Text><Text color="green.600" fontSize="sm">V: {vend}</Text></Box>;
-        return <Text fontSize="sm">{value ?? cust ?? vend ?? "-"}</Text>;
-      },
+  const role = String(row.accountRole ?? "").toLowerCase();
+  const cust = row.customerLastBillingDate ?? row.lastbillingdate ?? "-";
+  return <Text fontSize="sm">{cust}</Text>;
+},
     },
     {
       key: "nextbillingdate",
       header: "Next Billing",
       maxWidth: "100px",
-      render: (value, row) => {
-        const role = String(row.accountRole ?? "").toLowerCase();
-        const cust = row.customerNextBillingDate ?? row.nextbillingdate ?? "-";
-        const vend = row.vendorNextBillingDate   ?? "-";
-        if (role === "customer") return <Text color="blue.600"  fontSize="sm">C: {cust}</Text>;
-        if (role === "vendor")   return <Text color="green.600" fontSize="sm">V: {vend}</Text>;
-        if (role === "both") return <Box><Text color="blue.600" fontSize="sm">C: {cust}</Text><Text color="green.600" fontSize="sm">V: {vend}</Text></Box>;
-        return <Text fontSize="sm">{value ?? cust ?? vend ?? "-"}</Text>;
-      },
+     render: (value, row) => {
+  const role = String(row.accountRole ?? "").toLowerCase();
+  const cust = row.customerNextBillingDate ?? row.nextbillingdate ?? "-";
+  return <Text fontSize="sm">{cust}</Text>;
+},
     },
   ], [userMap]);
 
@@ -530,7 +522,7 @@ const Accounts = () => {
           title="Accounts Management"
           description="Manage customers, vendors, resellers and agents"
           rightContent={
-            <Flex align={{ base: "stretch", md: "center" }} direction={{ base: "column", md: "row" }} gap={2} w={{ base: "full", md: "auto" }}>
+            <Flex align={{ base: "start", md: "center" }} direction ="row" gap={2} w={{ base: "auto", md: "auto" }}>
               {isAdmin && (
                 <Button borderRadius="6px" leftIcon={<FiUpload />} colorScheme="blue" variant="solid"
                   onClick={() => setIsBulkUploadModalOpen(true)} size="sm" isDisabled>
