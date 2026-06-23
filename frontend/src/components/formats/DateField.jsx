@@ -11,6 +11,7 @@ import {
 import { MemoizedSelect as Select } from "../memoizedinput/memoizedinput";
 import { SearchIcon } from "@chakra-ui/icons";
 
+
 // Reusable styled date input with floating label
 const DateField = ({ label, value, onChange }) => (
   <Box position="relative">
