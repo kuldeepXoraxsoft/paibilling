@@ -12,7 +12,7 @@ const invoiceEmailQueue = new Bull("invoice-email", {
     removeOnFail:     50,
   },
   limiter: {
-    max: 2,
+    max: 1,
     duration: 3000,
   },
 });

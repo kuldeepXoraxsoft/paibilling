@@ -10,7 +10,7 @@ const {
   resolveInvoiceAccount,
 } = require("../controllers/Billingcontroller");
 
-invoiceEmailQueue.process(2, async (job) => {
+invoiceEmailQueue.process(1, async (job) => {
   const { invoiceId, recipients: recipientsOverride, cc: ccOverride } = job.data;
 
   const [globalSettings, invoice] = await Promise.all([
@@ -61,4 +61,4 @@ invoiceEmailQueue.on("failed", (job, err) => {
   console.error(`[invoiceEmailWorker] Job ${job.id} failed (invoice ${job.data.invoiceId}):`, err.message);
 });
 
-console.log("[invoiceEmailWorker] Running — concurrency 2");
+console.log("[invoiceEmailWorker] Running — concurrency 1");
