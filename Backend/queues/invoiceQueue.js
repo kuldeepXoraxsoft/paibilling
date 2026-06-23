@@ -11,6 +11,10 @@ const invoiceEmailQueue = new Bull("invoice-email", {
     removeOnComplete: 100,
     removeOnFail:     50,
   },
+  limiter: {
+    max: 2,
+    duration: 3000,
+  },
 });
 
 module.exports = { invoiceEmailQueue };
