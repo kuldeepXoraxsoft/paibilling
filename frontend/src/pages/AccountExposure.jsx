@@ -398,9 +398,10 @@ const AccountExposure = () => {
         borderRadius="10px"
         boxShadow="none"
       >
-        <CardBody py={3} px={5}>
+        <CardBody py={3} px={2}>
           <Flex align="center" gap={3} flexWrap="wrap">
             <Text
+              display={{ base: "none", md: "block" }}
               fontSize="10px"
               fontWeight="600"
               color="gray.400"
@@ -421,6 +422,7 @@ const AccountExposure = () => {
               ))}
             </Select>
             <Text
+              display={{ base: "none", md: "block" }}
               fontSize="10px"
               fontWeight="600"
               color="gray.400"
@@ -443,7 +445,7 @@ const AccountExposure = () => {
                 setHasCalculated(false);
               }}
               placeholder="Select date range"
-              inputProps={{ minW: "220px", maxW: "300px", size: "sm" }}
+              inputProps={{ minW: "150px", maxW: "300px", size: "sm" }}
             />
 
             <Button
@@ -463,7 +465,7 @@ const AccountExposure = () => {
               fontSize="13px"
               boxShadow="none"
             >
-              Calculate Account Exposure
+              Calculate
             </Button>
 
             {hasCalculated && !loading && (
@@ -493,7 +495,7 @@ const AccountExposure = () => {
           onPageChange={handlePageChange}
           isPaginationDisabled={loading}
           striped
-          height="calc(100vh - 280px)"
+          height={{ base: "calc(100vh - 400px)", md: "calc(100vh - 280px)" }}
           rowactions ={false}
         />
     </Box>

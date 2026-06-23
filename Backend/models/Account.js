@@ -221,25 +221,25 @@ const Account = sequelize.define('Account', {
   },
   
   creditLimit: {
-    type: DataTypes.DECIMAL(15, 2),
+    type: DataTypes.DECIMAL(15, 4),
     defaultValue: 10000.00,
     comment: 'Maximum credit/prepaid balance allowed'
   },
 
   originalCreditLimit: {
-    type: DataTypes.DECIMAL(15, 2),
+    type: DataTypes.DECIMAL(15, 4),
     defaultValue: 10000.00,
     comment: 'Original credit limit to reset to when invoice is paid (for postpaid accounts)'
   },
 
   balance: {
-    type: DataTypes.DECIMAL(15, 2),
+    type: DataTypes.DECIMAL(15, 4),
     defaultValue: 0.00,
     comment: 'Current account balance'
   },
   
   outstandingAmount: {
-    type: DataTypes.DECIMAL(15, 2),
+    type: DataTypes.DECIMAL(15, 4),
     defaultValue: 0.00,
     comment: 'Unpaid invoices total'
   },

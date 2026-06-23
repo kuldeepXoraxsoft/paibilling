@@ -32,6 +32,9 @@ router.post('/invoices/:id/send-email', billingController.sendInvoiceEmail);
 // Bulk send invoice emails
 router.post("/invoices/bulk-send-emails", billingController.bulkSendInvoiceEmails);
 
+// Get status of email jobs
+router.post("/invoices/email-jobs/status", billingController.getEmailJobsStatus);
+
 // Run billing automation manually
 router.post('/automation/run', billingController.runBillingAutomation);
 

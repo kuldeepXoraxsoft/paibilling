@@ -76,6 +76,7 @@ import {
   sendInvoiceEmail,
   runBillingAutomation,
   bulkSendInvoiceEmails,
+  getEmailJobsStatus,
 } from "../utils/api";
 import { format, differenceInDays, subDays } from "date-fns";
 import { formatInTimeZone } from "date-fns-tz";
@@ -85,6 +86,9 @@ import {
 } from "../utils/billingDateUtils";
 
 // ─── Constants ────────────────────────────────────────────────────────────────
+
+const POLL_INTERVAL_MS = 2000;
+const POLL_TIMEOUT_MS  = 60000;
 
 const STATUS_CONFIG = {
   paid:    { color: "green",  icon: FiCheckCircle },
@@ -482,37 +486,52 @@ const Invoices = () => {
     [customers],
   );
 
+   const pollEmailJobs = useCallback(async (jobIds) => {
+  const startedAt = Date.now();
+
+  while (Date.now() - startedAt < POLL_TIMEOUT_MS) {
+    await new Promise((r) => setTimeout(r, POLL_INTERVAL_MS));
+
+    const res = await getEmailJobsStatus(jobIds);
+    const jobs = res?.jobs || [];
+
+    const stillRunning = jobs.some((j) => j.state === "waiting" || j.state === "active");
+    if (!stillRunning) return jobs;
+  }
+
+  return null;
+}, []);
+
   // ── Send email — confirm (reads ref to avoid stale closure) ───────────────
   const handleSendEmailConfirm = useCallback(async (recipients, cc) => {
-    // STALE-CLOSURE FIX: read the current invoice from ref, not from closed-over state.
-    const currentInvoice = sendEmailModalRef.current?.invoice;
-    if (!currentInvoice) return;
+  const currentInvoice = sendEmailModalRef.current?.invoice;
+  if (!currentInvoice) return;
 
-    setSendEmailModal((prev) => ({ ...prev, isSending: true }));
-    try {
-      const response = await sendInvoiceEmail(currentInvoice.id, { recipients, cc });
-      if (response.success) {
-        toast({
-          title:       "Email sent",
-          description: response.message,
-          status:      "success",
-          duration:    3000,
-          isClosable:  true,
-        });
-        setSendEmailModal(DEFAULT_SEND_EMAIL_MODAL);
-        loadData();
-      }
-    } catch (error) {
-      toast({
-        title:       "Error sending email",
-        description: error.message,
-        status:      "error",
-        duration:    3000,
-        isClosable:  true,
-      });
-      setSendEmailModal((prev) => ({ ...prev, isSending: false }));
+  setSendEmailModal((prev) => ({ ...prev, isSending: true }));
+  try {
+    const response = await sendInvoiceEmail(currentInvoice.id, { recipients, cc });
+    if (!response.success) throw new Error(response.error || "Failed to queue email");
+
+    setSendEmailModal(DEFAULT_SEND_EMAIL_MODAL);
+    toast({ title: "Email queued", description: "Sending now...", status: "info", duration: 2000, isClosable: true });
+
+    const settledJobs = await pollEmailJobs([response.jobId]);
+    const jobResult = settledJobs?.[0];
+
+    if (jobResult?.state === "completed") {
+      toast({ title: "Email sent", description: "Invoice email delivered successfully.", status: "success", duration: 3000, isClosable: true });
+    } else if (jobResult?.state === "failed") {
+      toast({ title: "Email failed", description: jobResult.failedReason || "Unknown error", status: "error", duration: 4000, isClosable: true });
+    } else {
+      toast({ title: "Still sending", description: "Taking longer than usual — refresh to check status.", status: "warning", duration: 4000, isClosable: true });
     }
-  }, [toast, loadData]); // no longer needs sendEmailModal in deps — uses ref instead
+
+    loadData();
+  } catch (error) {
+    toast({ title: "Error sending email", description: error.message, status: "error", duration: 3000, isClosable: true });
+    setSendEmailModal((prev) => ({ ...prev, isSending: false }));
+  }
+}, [toast, loadData, pollEmailJobs]); // no longer needs sendEmailModal in deps — uses ref instead
 
   // ── Delete single invoice ──────────────────────────────────────────────────
   const handleDeleteInvoice = useCallback(
@@ -632,16 +651,60 @@ const Invoices = () => {
 
   // ── Bulk send ──────────────────────────────────────────────────────────────
   const executeBulkSend = useCallback(async (ids, toastId) => {
-  // Single request — backend handles parallel PDF generation + sending internally
   const result = await bulkSendInvoiceEmails(ids);
+  const jobIds = result?.jobIds || [];
 
-  const succeeded = Number(result?.summary?.succeeded ?? 0);
-  const failed    = Number(result?.summary?.failed    ?? 0);
+  if (jobIds.length === 0) {
+    chakraToast.update(toastId, {
+      render: () => (
+        <Box bg="red.50" borderWidth="1px" borderColor="red.200" borderRadius="md" p={4}>
+          <Text fontSize="sm" fontWeight="600" color="red.800">✗ Failed to queue emails</Text>
+        </Box>
+      ),
+      duration: 4000,
+      isClosable: true,
+    });
+    return;
+  }
 
-  // Surface per-invoice failures in console for debugging
-  result?.results
-    ?.filter((r) => !r.success)
-    .forEach((r) => console.warn(`[bulkSend] Invoice ${r.id} failed: ${r.error}`));
+  chakraToast.update(toastId, {
+    render: () => (
+      <Box bg="blue.50" borderWidth="1px" borderColor="blue.200" borderRadius="md" p={4}>
+        <Text fontSize="sm" fontWeight="600" color="blue.800" mb={2}>
+          Sending {jobIds.length} invoice{jobIds.length !== 1 ? "s" : ""}...
+        </Text>
+        <Progress value={50} size="sm" colorScheme="blue" borderRadius="full" isIndeterminate />
+      </Box>
+    ),
+  });
+
+  const settledJobs = await pollEmailJobs(jobIds);
+
+  if (!settledJobs) {
+    chakraToast.update(toastId, {
+      render: () => (
+        <Box bg="orange.50" borderWidth="1px" borderColor="orange.200" borderRadius="md" p={4}>
+          <Text fontSize="sm" fontWeight="600" color="orange.800" mb={1}>
+            Still sending in background
+          </Text>
+          <Text fontSize="xs" color="orange.700">
+            This is taking longer than usual. Refresh shortly to see updated statuses.
+          </Text>
+        </Box>
+      ),
+      duration: 6000,
+      isClosable: true,
+    });
+    loadData();
+    return;
+  }
+
+  const succeeded = settledJobs.filter((j) => j.state === "completed").length;
+  const failed    = settledJobs.length - succeeded;
+
+  settledJobs
+    .filter((j) => j.state === "failed")
+    .forEach((j) => console.warn(`[bulkSend] Invoice ${j.invoiceId} failed: ${j.failedReason}`));
 
   chakraToast.update(toastId, {
     render: () => (
@@ -664,8 +727,9 @@ const Invoices = () => {
     duration:   5000,
     isClosable: true,
   });
+
   loadData();
-}, [chakraToast, loadData]);
+}, [chakraToast, loadData, pollEmailJobs]);
 
   const handleSendSelectedInvoices = useCallback(() => {
   if (selectedInvoiceIds.length === 0) {
@@ -998,46 +1062,52 @@ const Invoices = () => {
       />
 
       {/* ── Filters ─────────────────────────────────────────────────────────── */}
-      <Flex px={3} borderRadius="12px" alignItems="center" gap={8} mb={3} wrap="wrap">
-        <HStack spacing={4}>
-          <Text color="gray.600">Status:</Text>
-          <Select
-            maxW="220px"
-            borderRadius="8px"
-            value={statusFilter}
-            size="sm"
-            onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }}
-          >
-            <option value="all">All Statuses</option>
-            <option value="pending">Pending</option>
-            <option value="sent">Sent</option>
-            <option value="paid">Paid</option>
-            <option value="overdue">Overdue</option>
-          </Select>
-          {selectedInvoiceIds.length > 0 && (
-            <Badge borderRadius="full" px="8px" py="2px" fontWeight="500" fontSize="11px" colorScheme="orange" textTransform="none">
-              {selectedInvoiceIds.length} Invoices selected
-            </Badge>
-          )}
-        </HStack>
+    <Flex
+  px={3}
+  borderRadius="12px"
+  alignItems="center"
+  gap={2}
+  mb={3}
+>
+  <HStack spacing={2}>
+    <Text display={{ base: "none", md: "block" }} color="gray.600" whiteSpace="nowrap">Status:</Text>
+    <Select
+      maxW="160px"
+      borderRadius="8px"
+      value={statusFilter}
+      size="sm"
+      onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }}
+    >
+      <option value="all">All Statuses</option>
+      <option value="pending">Pending</option>
+      <option value="sent">Sent</option>
+      <option value="paid">Paid</option>
+      <option value="overdue">Overdue</option>
+    </Select>
+    {selectedInvoiceIds.length > 0 && (
+      <Badge borderRadius="full" px="8px" py="2px" fontWeight="500" fontSize="11px" colorScheme="orange" textTransform="none">
+        {selectedInvoiceIds.length} selected
+      </Badge>
+    )}
+  </HStack>
 
-        <InputGroup maxW="360px" w="100%" ml={{ base: 0, md: "auto" }} size="sm">
-          <InputLeftElement pointerEvents="none">
-            <SearchIcon color="gray.400" />
-          </InputLeftElement>
-          <Input
-            pl={8}
-            placeholder="Search by account name or invoice number..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-          />
-          {searchTerm && (
-            <InputRightElement cursor="pointer" onClick={() => setSearchTerm("")}>
-              <CloseIcon color="gray.400" boxSize={3} />
-            </InputRightElement>
-          )}
-        </InputGroup>
-      </Flex>
+  <InputGroup flex={1} ml="auto" minW={"200px"} maxW="400px" size="sm">
+    <InputLeftElement pointerEvents="none">
+      <SearchIcon color="gray.400" />
+    </InputLeftElement>
+    <Input
+      pl={8}
+      placeholder="Search invoices or customer..."
+      value={searchTerm}
+      onChange={(e) => setSearchTerm(e.target.value)}
+    />
+    {searchTerm && (
+      <InputRightElement cursor="pointer" onClick={() => setSearchTerm("")}>
+        <CloseIcon color="gray.400" boxSize={3} />
+      </InputRightElement>
+    )}
+  </InputGroup>
+</Flex>
 
       {/* ── Table ───────────────────────────────────────────────────────────── */}
       <DataTable
@@ -1053,7 +1123,7 @@ const Invoices = () => {
         isLoading={isLoading}
         emptyMessage="No invoices found."
         striped
-        height="calc(100vh - 240px)"
+        height={{ base: "calc(100vh - 340px)", md: "calc(100vh - 240px)" }}
       />
 
       {/* ── Modals ──────────────────────────────────────────────────────────── */}

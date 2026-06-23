@@ -1013,106 +1013,77 @@ const InvoicesTab = ({ onAddNew, onVendorDataChanged }) => {
         onChange={handleQuickAddFiles}
       />
 
-      {/* Table card */}
-      <Flex align="center" justify="space-between" flexWrap="wrap" gap={3}>
-        <HStack alignItems="center" spacing={2}>
-          <Box w={1} h={5} bg="blue.500" borderRadius="full" />
-          <Heading size="sm" color="gray.800">
-            Vendor Invoices
-          </Heading>
-          <Badge  borderRadius="full"
-          px="8px"
-          py="2px"
-          fontWeight="500"
-          fontSize="11px" colorScheme="blue" variant="subtle" >
-            {pagination.total || invoices.length} records
-          </Badge>
-        </HStack>
-        <HStack spacing={3}>
-          <Select
-            size="sm"
-            value={statusFilter}
-            onChange={(e) => {
-              setStatusFilter(e.target.value);
-              setPage(1);
-            }}
-            borderColor={border}
-            borderRadius="8px"
-            fontSize="11px"
-            minW="150px"
-            _focus={{
-              borderColor: "blue.400",
-              boxShadow: "0 0 0 1px var(--chakra-colors-blue-400)",
-            }}
-          >
-            <option value="all">All Status</option>
-            <option value="pending">Pending</option>
-            <option value="disputed">Disputed</option>
-            <option value="paid">Paid</option>
-          </Select>
-          {/* Search */}
-          <InputGroup size="sm" maxW="240px">
-            <InputLeftElement pointerEvents="none" color="gray.400">
-              <FiSearch />
-            </InputLeftElement>
-            <Input
-              pl={8}
-              placeholder="Search invoices..."
-              value={search}
-              onChange={(e) => {
-                setSearch(e.target.value);
-              }}
-              borderRadius="8px"
-              borderColor={border}
-              fontSize="13px"
-              _focus={{
-                borderColor: "blue.400",
-                boxShadow: "0 0 0 1px var(--chakra-colors-blue-400)",
-              }}
-            />
-          </InputGroup>
-          <Button
-            colorScheme="red"
-            leftIcon={<FiX/>}
-            size="sm"
-            flexShrink={0}
-            variant="outline"
-            onClick={handleClearFilters}
-            isDisabled={!search && statusFilter === "all"}
-          >
-            Clear Filters
-          </Button>
-          {/* Refresh */}
-          <Tooltip label="Refresh" fontColor="gray.400" borderRadius="8px"
-              bg={"blue.200"} placement="top">
-            <IconButton
-              icon={<FiRefreshCw />}
-              size="sm"
-              variant="outline"
-              borderRadius="8px"
-              borderColor={border}
-              color="gray.500"
-              aria-label="Refresh invoices"
-              isLoading={isLoading}
-              onClick={loadInvoices}
-              _hover={{ borderColor: "blue.400", color: "blue.500" }}
-            />
-          </Tooltip>
-          <Button
-            size="sm"
-            px={6}
-            leftIcon={<FiPlus />}
-            colorScheme="blue"
-            borderRadius="8px"
-            onClick={onAddNew}
-            fontSize="13px"
-            fontWeight="600"
-            boxShadow="0 2px 8px rgba(49,130,206,0.25)"
-          >
-            New Invoice
-          </Button>
-        </HStack>
-      </Flex>
+    <Flex  align="center" justify="space-between" gap={3} flexWrap="wrap">
+  {/* Left side: Select + Search + Clear */}
+  <HStack spacing={2} flex={1} flexWrap="wrap">
+    <Select
+      size="sm"
+      value={statusFilter}
+      onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }}
+      borderColor={border}
+      borderRadius="8px"
+      fontSize="11px"
+      w={{ base: "calc(50% - 4px)", md: "150px" }}
+      flexShrink={0}
+      _focus={{
+        borderColor: "blue.400",
+        boxShadow: "0 0 0 1px var(--chakra-colors-blue-400)",
+      }}
+    >
+      <option value="all">All Status</option>
+      <option value="pending">Pending</option>
+      <option value="disputed">Disputed</option>
+      <option value="paid">Paid</option>
+    </Select>
+
+    <InputGroup size="sm" w={{ base: "calc(50% - 4px)", md: "240px" }} flexShrink={0}>
+      <InputLeftElement pointerEvents="none" color="gray.400">
+        <FiSearch />
+      </InputLeftElement>
+      <Input
+        pl={8}
+        placeholder="Search invoices..."
+        value={search}
+        onChange={(e) => setSearch(e.target.value)}
+        borderRadius="8px"
+        borderColor={border}
+        fontSize="13px"
+        _focus={{
+          borderColor: "blue.400",
+          boxShadow: "0 0 0 1px var(--chakra-colors-blue-400)",
+        }}
+      />
+    </InputGroup>
+  </HStack>
+
+  {/* Right side: Clear + New Invoice */}
+  <HStack spacing={2} w={{ base: "full", md: "auto" }}>
+    <Button
+      colorScheme="red"
+      size="sm"
+      flex={{ base: 1, md: "none" }}
+      variant="outline"
+      onClick={handleClearFilters}
+      isDisabled={!search && statusFilter === "all"}
+    >
+      Clear Filters
+    </Button>
+    <Button
+      size="sm"
+      px={6}
+      flex={{ base: 1, md: "none" }}
+      leftIcon={<FiPlus />}
+      colorScheme="blue"
+      borderRadius="8px"
+      onClick={onAddNew}
+      fontSize="13px"
+      fontWeight="600"
+      boxShadow="0 2px 8px rgba(49,130,206,0.25)"
+    >
+      New Invoice
+    </Button>
+  </HStack>
+</Flex>
 
      
         <DataTable
@@ -1123,7 +1094,7 @@ const InvoicesTab = ({ onAddNew, onVendorDataChanged }) => {
           actions={false}
           compact
           striped
-          height="430px"
+          height={{base: "calc(100vh - 360px)", md: "calc(100vh - 300px)"}}
           serverPagination
           page={pagination.page || page}
           pageSize={pagination.limit || pageSize}
@@ -2847,7 +2818,7 @@ export default function VendorInvoicePage() {
         borderRadius="12px"
         p={1}
         display="inline-flex"
-        mb={4}
+        mb={{ base: 4, md: 4 }}
         mt={4}
         boxShadow="0 1px 4px rgba(0,0,0,0.05)"
       >

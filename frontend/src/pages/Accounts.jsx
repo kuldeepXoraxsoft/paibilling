@@ -542,7 +542,6 @@ const Accounts = () => {
         {/* Stats */}
         <Grid templateColumns={{ base: "repeat(2, 1fr)", lg: "repeat(5, 1fr)" }} gap={4}>
           {[
-            { label: "Total Accounts", value: pagination.total },
             { label: "Active Accounts",  value: customers.filter((c) => c.active === true).length },
             { label: "Customers",        value: customers.filter((c) => c.accountRole === "customer").length },
             { label: "Vendors",          value: customers.filter((c) => c.accountRole === "vendor").length },
@@ -559,52 +558,60 @@ const Accounts = () => {
         </Grid>
 
         {/* Filters */}
-        <Flex align={{ base: "stretch", md: "center" }} direction={{ base: "column", md: "row" }} gap={2} w="full" wrap="wrap">
-          <Select size="sm" width={{ base: "100%", md: "170px" }} value={roleFilter}
-            onChange={(e) => { setRoleFilter(e.target.value); setPage(1); }}>
-            <option value="all">All Account Type</option>
-            {accountRoleOptions.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
-          </Select>
+        <Flex
+  align={{ base: "stretch", md: "center" }}
+  direction="row"
+  gridColumn={2}
+  gap={2}
+  w="full"
+  wrap="wrap"
+>
+  <Select size="sm" w={{ base: "calc(50% - 4px)", md: "170px" }} value={roleFilter}
+    onChange={(e) => { setRoleFilter(e.target.value); setPage(1); }}>
+    <option value="all">All Account Type</option>
+    {accountRoleOptions.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
+  </Select>
 
-          <Select size="sm" width={{ base: "100%", md: "150px" }} value={statusFilter}
-            onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }}>
-            <option value="all">All Status</option>
-            {statusOptions.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
-          </Select>
+  <Select size="sm" w={{ base: "calc(50% - 4px)", md: "150px" }} value={statusFilter}
+    onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }}>
+    <option value="all">All Status</option>
+    {statusOptions.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
+  </Select>
 
-          <Select size="sm" width={{ base: "100%", md: "170px" }} value={billingTypeFilter}
-            onChange={(e) => { setBillingTypeFilter(e.target.value); setPage(1); }}>
-            <option value="all">All Billing Types</option>
-            {billingTypeOptions.map((b) => <option key={b.value} value={b.value}>{b.label}</option>)}
-          </Select>
+  <Select size="sm" w={{ base: "calc(50% - 4px)", md: "170px" }} value={billingTypeFilter}
+    onChange={(e) => { setBillingTypeFilter(e.target.value); setPage(1); }}>
+    <option value="all">All Billing Types</option>
+    {billingTypeOptions.map((b) => <option key={b.value} value={b.value}>{b.label}</option>)}
+  </Select>
 
-          <Select size="sm" width={{ base: "100%", md: "190px" }} value={ownerFilter}
-            onChange={(e) => { setOwnerFilter(e.target.value); setPage(1); }}
-            isDisabled={!isAdmin || ownersLoading}>
-            {ownerOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-          </Select>
+  <Select size="sm" w={{ base: "calc(50% - 4px)", md: "190px" }} value={ownerFilter}
+    onChange={(e) => { setOwnerFilter(e.target.value); setPage(1); }}
+    isDisabled={!isAdmin || ownersLoading}>
+    {ownerOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+  </Select>
 
-          <InputGroup size="sm" w={{ base: "100%", md: "320px" }}>
-            <InputLeftElement pointerEvents="none"><Icon as={FiSearch} color="blue.500" /></InputLeftElement>
-            <Input w="100%" placeholder="Search by account name..." value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              border="none" pl={8} pr={searchTerm ? 10 : 4}
-              _placeholder={{ color: "gray.600", fontSize: "sm" }}
-              _focus={{ outline: "none", boxShadow: "none" }} />
-            {searchTerm && (
-              <InputRightElement>
-                <IconButton aria-label="Clear search" icon={<FiX />} size="xs" variant="ghost"
-                  color="gray.500" _hover={{ color: "red.500", bg: "red.50" }}
-                  onClick={() => setSearchTerm("")} />
-              </InputRightElement>
-            )}
-          </InputGroup>
+  <InputGroup size="sm" flex={1} minW={{ base: "200px", md: "250px" }} maxW={{ base: "100%", md: "250px" }}>
+    <InputLeftElement pointerEvents="none"><Icon as={FiSearch} color="blue.500" /></InputLeftElement>
+    <Input w="100%" placeholder="Search by account name..." value={searchTerm}
+      onChange={(e) => setSearchTerm(e.target.value)}
+      border="none" pl={8} pr={searchTerm ? 10 : 4}
+      _placeholder={{ color: "gray.600", fontSize: "sm" }}
+      _focus={{ outline: "none", boxShadow: "none" }} />
+    {searchTerm && (
+      <InputRightElement>
+        <IconButton aria-label="Clear search" icon={<FiX />} size="xs" variant="ghost"
+          color="gray.500" _hover={{ color: "red.500", bg: "red.50" }}
+          onClick={() => setSearchTerm("")} />
+      </InputRightElement>
+    )}
+  </InputGroup>
 
-          <Button colorScheme="red" flexShrink={0} leftIcon={<FiX />} size="sm" variant="outline"
-            onClick={handleClearFilters} isDisabled={!isFiltersActive}>
-            Clear Filters
-          </Button>
-        </Flex>
+  <Button colorScheme="red"  size="sm" variant="outline"
+    // w={{ base: "full", md: "auto" }}
+    onClick={handleClearFilters} isDisabled={!isFiltersActive}>
+    Clear Filters
+  </Button>
+</Flex>
 
         {/* Table */}
         <DataTable

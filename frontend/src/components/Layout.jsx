@@ -779,6 +779,7 @@ const Layout = ({ children }) => {
         <Box
           ml={{ base: 0, md: "250px" }}
           pb={{ base: "68px", md: 0 }}
+          mb={{base:"60px", md:0}}
           pt={{ base: 3, md: 2 }}
           p={{ base: 3, md: 4 }}
           maxW="100%"

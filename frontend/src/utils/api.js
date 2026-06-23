@@ -802,6 +802,19 @@ export const updateInvoiceStatus = async (id, statusData) => {
   }
 };
 
+export const getEmailJobsStatus = async (jobIds) => {
+  try {
+    return await fetchWithTokenRefresh(`${API_BASE_URL}/billing/invoices/email-jobs/status`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jobIds }),
+    });
+  } catch (error) {
+    console.error('Error fetching email job statuses:', error);
+    throw error;
+  }
+};
+
 export const deleteInvoice = async (id) => {
   try {
     const response = await fetch(`${API_BASE_URL}/billing/invoices/${id}`, {

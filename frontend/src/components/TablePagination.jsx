@@ -35,83 +35,62 @@ const TablePagination = ({
     if (bounded !== currentPage) onPageChange?.(bounded);
   };
 
-  return (
-    <Flex
-      className="app-table-pagination"
-      px={6}
-      py={4}
-      justify="space-between"
-      align="center"
-      bg={footerBg}
-      borderTop="1px solid"
-      borderColor={borderColor}
-      flexWrap="wrap"
-      gap={4}
-    >
-      <HStack spacing={4}>
-        <Text fontSize="sm" color="gray.500">
-          Showing <b>{start}</b> to <b>{end}</b> of <b>{safeTotal}</b> items
-        </Text>
-        <Select
-          size="sm"
-          width="110px"
-          borderRadius="md"
-          value={safePageSize}
-          onChange={(e) => onPageSizeChange?.(parseInt(e.target.value, 10))}
-          bg={selectBg}
-          isDisabled={isDisabled}
-        >
-          {pageSizeOptions.map((size) => (
-            <option key={size} value={size}>
-              {size} rows
-            </option>
-          ))}
-        </Select>
-      </HStack>
+ return (
+  <Flex
+    className="app-table-pagination"
+    px={{ base: 3, md: 6 }}
+    py={3}
+    justify={{ base: "space-between", md: "space-between" }}
+    align="center"
+    bg={footerBg}
+    borderTop="1px solid"
+    borderColor={borderColor}
+    gap={2}
+  >
+    <HStack spacing={2}>
+      <Text fontSize="sm" color="gray.500" whiteSpace="nowrap">
+        <b>{start}</b> – <b>{end}</b> of <b>{safeTotal}</b> <b>items</b>
+      </Text>
+      <Select
+        size="sm"
+        width="100px"
+        borderRadius="md"
+        value={safePageSize}
+        onChange={(e) => onPageSizeChange?.(parseInt(e.target.value, 10))}
+        bg={selectBg}
+        isDisabled={isDisabled}
+      >
+        {pageSizeOptions.map((size) => (
+          <option key={size} value={size}>
+            {size} rows
+          </option>
+        ))}
+      </Select>
+    </HStack>
 
-      <HStack spacing={2}>
-        <IconButton
-          size="sm"
-          icon={<FiChevronsLeft />}
-          variant="outline"
-          onClick={() => goTo(1)}
-          isDisabled={isDisabled || currentPage === 1}
-          aria-label="First page"
-        />
-        <IconButton
-          size="sm"
-          icon={<FiChevronLeft />}
-          variant="outline"
-          onClick={() => goTo(currentPage - 1)}
-          isDisabled={isDisabled || currentPage === 1}
-          aria-label="Previous page"
-        />
-
-        <Flex align="center" px={2}>
-          <Text fontSize="sm">
-            Page {currentPage} of {totalPages}
-          </Text>
-        </Flex>
-
-        <IconButton
-          size="sm"
-          icon={<FiChevronRight />}
-          variant="outline"
-          onClick={() => goTo(currentPage + 1)}
-          isDisabled={isDisabled || currentPage >= totalPages}
-          aria-label="Next page"
-        />
-        <IconButton
-          size="sm"
-          icon={<FiChevronsRight />}
-          variant="outline"
-          onClick={() => goTo(totalPages)}
-          isDisabled={isDisabled || currentPage >= totalPages}
-          aria-label="Last page"
-        />
-      </HStack>
-    </Flex>
-  );
+    <HStack spacing={1}>
+      <IconButton
+        size="sm"
+        icon={<FiChevronLeft />}
+        variant="outline"
+        onClick={() => goTo(currentPage - 1)}
+        isDisabled={isDisabled || currentPage === 1}
+        aria-label="Previous page"
+      />
+      <Text fontSize="sm" whiteSpace="nowrap" px={1}>
+        {currentPage} / {totalPages}
+      </Text>
+      <IconButton
+        size="sm"
+        icon={<FiChevronRight />}
+        variant="outline"
+        onClick={() => goTo(currentPage + 1)}
+        isDisabled={isDisabled || currentPage >= totalPages}
+        aria-label="Next page"
+      />
+    </HStack>
+  </Flex>
+);
 };
 
 export default TablePagination;

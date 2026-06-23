@@ -144,7 +144,7 @@ const RecordPaymentModal = ({
         <ModalBody py={6} maxH="60vh" overflowY="auto">
           <VStack spacing={4} align="stretch">
             <FormControl isRequired>
-              <FormLabel>{isVendorMode ? "Vendor" : "Customer"}</FormLabel>
+              <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>{isVendorMode ? "Vendor" : "Customer"}</FormLabel>
               <Select
                 placeholder={isVendorMode ? "Select vendor" : "Select customer"}
                 value={paymentForm.customerId}
@@ -172,7 +172,7 @@ const RecordPaymentModal = ({
 
             {!isVendorMode && paymentForm.customerId && (
               <FormControl isRequired>
-                <FormLabel>Pay Using</FormLabel>
+                <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Pay Using</FormLabel>
                 <Select
                   value={paymentForm.paymentSource || "new_payment"}
                   onChange={(e) =>
@@ -200,7 +200,7 @@ const RecordPaymentModal = ({
 
             {!isVendorMode && paymentForm.customerId && (
               <FormControl isRequired>
-                <FormLabel>
+                <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>
                   Select Invoice 
                   {isLoadingInvoices && <Spinner size="xs" ml={2} />}
                 </FormLabel>
@@ -251,7 +251,9 @@ const RecordPaymentModal = ({
             <SimpleGrid columns={2} spacing={4}>
               {!isVendorMode && (
                 <FormControl isRequired>
-                  <FormLabel>Amount</FormLabel>
+                  <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>
+                    Amount
+                  </FormLabel>
                   <Input
                     type="number"
                     value={paymentForm.amount}
@@ -268,7 +270,9 @@ const RecordPaymentModal = ({
                 </FormControl>
               )}
               <FormControl isRequired>
-                <FormLabel>Payment Date</FormLabel>
+                <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>
+                  Payment Date
+                </FormLabel>
                 <Input
                   type="date"
                   value={paymentForm.paymentDate}
@@ -285,7 +289,9 @@ const RecordPaymentModal = ({
 
             {shouldShowCreditNote && (
               <FormControl>
-                <FormLabel>Credit Note Amount</FormLabel>
+                <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>
+                  Credit Note Amount
+                </FormLabel>
                 <Input
                   type="number"
                   min={0}
@@ -380,7 +386,9 @@ const RecordPaymentModal = ({
             {(isVendorMode || paymentForm.paymentSource !== "account_funds") && (
               <>
                 <FormControl isRequired>
-                  <FormLabel>Payment Method</FormLabel>
+                  <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>
+                    Payment Method
+                  </FormLabel>
                   <Select
                     value={paymentForm.paymentMethod}
                     onChange={(e) =>
@@ -402,7 +410,7 @@ const RecordPaymentModal = ({
 
                 <SimpleGrid columns={2} spacing={4}>
                   <FormControl>
-                    <FormLabel>Transaction ID</FormLabel>
+                    <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Transaction ID</FormLabel>
                     <Input
                       placeholder={isVendorMode ? "e.g. Bank Txn ID" : "e.g. Payment Gateway Txn ID"}
                       value={paymentForm.transactionId}
@@ -416,7 +424,7 @@ const RecordPaymentModal = ({
                     />
                   </FormControl>
                   <FormControl>
-                    <FormLabel>Ref Number</FormLabel>
+                    <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Ref Number</FormLabel>
                     <Input
                       placeholder="e.g. Cheque number or any reference"
                       value={paymentForm.referenceNumber}
@@ -434,7 +442,7 @@ const RecordPaymentModal = ({
             )}
 
             <FormControl>
-              <FormLabel>Notes</FormLabel>
+              <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Notes</FormLabel>
               <Input
                 placeholder="Any additional information about this payment"
                 value={paymentForm.notes}

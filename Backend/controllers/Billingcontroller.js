@@ -17,6 +17,7 @@ const BillingAutomationService = require("../services/BillingAutomationService")
 const EmailService = require("../services/EmailService");
 const { getBillingClassProfile, getGlobalSettings } = require("../services/system-settings");
 const { createNotification } = require("../services/notification-service");
+const { invoiceEmailQueue } = require("../queues/invoiceQueue");
 const {
   addDays,
   calculateNextBillingDate,
@@ -24,6 +25,7 @@ const {
   getInitialLastBillingDate,
   normalizeDateOnly,
 } = require("../utils/CalendarBillingCalculator");
+const { buildAccountConditions } = require("../utils/buildAccountConditions");
 
 let hasLoggedPuppeteerExecutablePath = false;
 
@@ -322,63 +324,6 @@ const normalizeAuthValues = (value) => {
   return single ? [single] : [];
 };
 
-/* ===================== HELPER: BUILD ACCOUNT CONDITIONS ===================== */
-const buildAccountConditions = (account, vendorReport = false) => {
-  const or = [];
-
-  
-  let authType, authValue;
-
-  if (vendorReport) {
-    // For vendors: ONLY use vendor auth fields, do NOT fall back to customer fields
-    authType = account.vendorauthenticationType;
-    authValue = account.vendorauthenticationValue;
-  } else {
-    // For customers: use customer auth fields only
-    authType = account.customerauthenticationType;
-    authValue = account.customerauthenticationValue;
-  }
-
-  const authValues = normalizeAuthValues(authValue);
-
-  if (authType === "ip" && authValues.length > 0) {
-    authValues.forEach((value) => {
-      if (vendorReport) {
-        // For vendor reports, we check calleeip (where we send calls to the vendor)
-        or.push({ calleeip: value });
-      } else {
-        // For customer reports, we check callerip (where calls come from)
-        or.push({ callerip: value });
-      }
-    });
-  }
-
-  if (authType === "custom" && authValues.length > 0) {
-    authValues.forEach((value) => {
-      const v = `${value}`;
-      if (vendorReport) {
-        or.push({ agentaccount: { [Op.like]: v } });
-        or.push({ agentname: { [Op.like]: v } });
-      } else {
-        or.push({ customeraccount: { [Op.like]: v } });
-        or.push({ customername: { [Op.like]: v } });
-      }
-    });
-  }
-
-  if (or.length === 0) {
-    if (vendorReport) {
-      const vCode = account.vendorCode || account.gatewayId;
-      if (vCode) or.push({ agentaccount: vCode });
-    } else {
-      const cCode = account.customerCode || account.gatewayId;
-      if (cCode) or.push({ customeraccount: cCode });
-    }
-  }
-
-  return or;
-};
-
 /* ===================== HELPER: GENERATE INVOICE NUMBER ===================== */
 const generateInvoiceNumber = async () => {
   const year = new Date().getFullYear();
@@ -436,22 +381,6 @@ const resolveInvoiceAccount = async (invoice, transaction = null) => {
     });
     if (byCustomerCode) return byCustomerCode;
   }
-
-  // Backward compatibility: older invoices may use gatewayId or accountId in this field.
-  if (invoice.customerGatewayId) {
-    const byGatewayOrCodeOrAccountId = await Account.findOne({
-      where: {
-        [Op.or]: [
-          { gatewayId: invoice.customerGatewayId },
-          { customerCode: invoice.customerGatewayId },
-          { accountId: invoice.customerGatewayId },
-        ],
-      },
-      ...tx,
-    });
-    if (byGatewayOrCodeOrAccountId) return byGatewayOrCodeOrAccountId;
-  }
-
   // Final fallback for legacy/dirty records.
   if (invoice.customerName) {
     return Account.findOne({
@@ -1120,153 +1049,107 @@ exports.downloadInvoice = async (req, res) => {
 exports.sendInvoiceEmail = async (req, res) => {
   try {
     const { id } = req.params;
-    if (!/^\d+$/.test(id)) return res.status(404).json({ success: false, error: "Invoice not found" });
+    if (!/^\d+$/.test(id))
+      return res.status(404).json({ success: false, error: "Invoice not found" });
 
-    const { recipients: recipientsOverride, cc: ccOverride } = req.body || {};
+    const invoice = await Invoice.findByPk(id);
+    if (!invoice)
+      return res.status(404).json({ success: false, error: "Invoice not found" });
 
-    // Parallel: settings + invoice fetch
-    const [globalSettings, invoice] = await Promise.all([
-      getGlobalSettings(),
-      Invoice.findByPk(id, { include: [{ model: InvoiceItem, as: "items" }] }),
-    ]);
+    const { recipients, cc } = req.body || {};
 
-    if (!invoice) return res.status(404).json({ success: false, error: "Invoice not found" });
+    const job = await invoiceEmailQueue.add({
+      invoiceId:  Number(id),
+      recipients: Array.isArray(recipients) ? recipients : [],
+      cc:         Array.isArray(cc) ? cc : [],
+    });
 
-    const billingEmailRaw = String(globalSettings.billingSmtpEmail || "").trim();
-
-    // Parallel: PDF generation + account lookup (both need invoice, neither needs each other)
-    const [pdfBuffer, account] = await Promise.all([
-      generateInvoicePDFBuffer(invoice),
-      Account.findOne({
-        where: {
-          [Op.or]: [
-            { gatewayId: invoice.customerGatewayId },
-            { customerCode: invoice.customerCode },
-            { accountName: invoice.customerName },
-          ],
-        },
-      }),
-    ]);
-
-    const recipients =
-      Array.isArray(recipientsOverride) && recipientsOverride.length > 0
-        ? recipientsOverride
-        : EmailService.getBillingRecipients(account || {}, invoice);
-
-    if (recipients.length === 0)
-      return res.status(400).json({ success: false, error: "No recipient email address provided" });
-
-    const cc = Array.isArray(ccOverride) && ccOverride.length > 0 ? [...ccOverride] : [];
-    cc.push(billingEmailRaw);
-
-    await EmailService.sendInvoiceWithAttachment(recipients, invoice, pdfBuffer, cc);
-
-    if (String(invoice.status || "").toLowerCase() !== "paid") {
-      await invoice.update({ status: "sent" });
-    }
-
-    res.json({
+    return res.status(202).json({
       success: true,
-      message: `Invoice email sent to ${recipients.join(", ")}${cc.length ? ` (CC: ${cc.join(", ")})` : ""}`,
+      message: "Invoice email queued for delivery",
+      jobId:   job.id,
     });
   } catch (error) {
-    console.error("Send Invoice Email Error:", error);
-    res.status(500).json({ success: false, error: error.message });
+    console.error("sendInvoiceEmail error:", error);
+    return res.status(500).json({ success: false, error: error.message });
   }
 };
 
 /* ===================== BULK SEND INVOICE EMAILS ===================== */
 exports.bulkSendInvoiceEmails = async (req, res) => {
-  const { invoiceIds } = req.body || {};
+  try {
+    const { invoiceIds } = req.body || {};
 
-  if (!Array.isArray(invoiceIds) || invoiceIds.length === 0)
-    return res.status(400).json({ success: false, error: "invoiceIds array is required" });
+    if (!Array.isArray(invoiceIds) || invoiceIds.length === 0)
+      return res.status(400).json({ success: false, error: "invoiceIds array is required" });
 
-  const validIds = invoiceIds.filter((id) => /^\d+$/.test(String(id)));
-  if (validIds.length === 0)
-    return res.status(400).json({ success: false, error: "No valid invoice IDs provided" });
+    const validIds = invoiceIds.filter((id) => /^\d+$/.test(String(id))).map(Number);
+    if (validIds.length === 0)
+      return res.status(400).json({ success: false, error: "No valid invoice IDs provided" });
 
-  // Parallel: settings + all invoices in one query
-  const [globalSettings, invoices] = await Promise.all([
-    getGlobalSettings(),
-    Invoice.findAll({
-      where: { id: validIds },
-      include: [{ model: InvoiceItem, as: "items" }],
-    }),
-  ]);
+    const jobs = await invoiceEmailQueue.addBulk(
+      validIds.map((id) => ({ data: { invoiceId: id } })),
+    );
 
-  const billingEmailRaw = String(globalSettings.billingSmtpEmail || "").trim();
+    return res.status(202).json({
+      success:  true,
+      message:  `${jobs.length} invoice email${jobs.length !== 1 ? "s" : ""} queued for delivery`,
+      jobIds:   jobs.map((j) => j.id),
+      queued:   jobs.length,
+    });
+  } catch (error) {
+    console.error("bulkSendInvoiceEmails error:", error);
+    return res.status(500).json({ success: false, error: error.message });
+  }
+};
 
-  // Build a map for quick lookup
-  const invoiceMap = new Map(invoices.map((inv) => [String(inv.id), inv]));
+// Optional: job status polling endpoint
+exports.getEmailJobStatus = async (req, res) => {
+  try {
+    const { jobId } = req.params;
+    const job = await invoiceEmailQueue.getJob(jobId);
+    if (!job) return res.status(404).json({ success: false, error: "Job not found" });
 
-  // Batch fetch all accounts needed — one query instead of N queries
-  const customerCodes = invoices.map((inv) => inv.customerCode).filter(Boolean);
-  const accountNames  = invoices.map((inv) => inv.customerName).filter(Boolean);
+    const state = await job.getState();
+    return res.json({
+      success:   true,
+      jobId:     job.id,
+      state,                         // waiting | active | completed | failed
+      result:    job.returnvalue,
+      failedReason: job.failedReason,
+    });
+  } catch (error) {
+    return res.status(500).json({ success: false, error: error.message });
+  }
+};
 
-  const accounts = await Account.findAll({
-    where: {
-      [Op.or]: [
-        ...(customerCodes.length ? [{ customerCode: { [Op.in]: customerCodes } }] : []),
-        ...(accountNames.length  ? [{ accountName:  { [Op.in]: accountNames  } }] : []),
-      ],
-    },
-  });
+/* ===================== BULK EMAIL JOB STATUS ===================== */
+exports.getEmailJobsStatus = async (req, res) => {
+  try {
+    const { jobIds } = req.body || {};
+    if (!Array.isArray(jobIds) || jobIds.length === 0) {
+      return res.status(400).json({ success: false, error: "jobIds array is required" });
+    }
 
-  // Index accounts by customerCode and accountName for O(1) lookup
-  const accountByCode = new Map(accounts.map((a) => [a.customerCode, a]));
-  const accountByName = new Map(accounts.map((a) => [a.accountName,  a]));
+    const jobs = await Promise.all(
+      jobIds.map(async (id) => {
+        const job = await invoiceEmailQueue.getJob(id);
+        if (!job) return { jobId: id, state: "not_found" };
+        const state = await job.getState();
+        return {
+          jobId: id,
+          state,
+          invoiceId: job.data?.invoiceId,
+          result: job.returnvalue,
+          failedReason: job.failedReason,
+        };
+      }),
+    );
 
-  // Now process all invoices in parallel — only PDF gen + send remain per invoice
-  const results = await Promise.all(
-    validIds.map(async (id) => {
-      try {
-        const invoice = invoiceMap.get(String(id));
-        if (!invoice) return { id, success: false, error: "Invoice not found" };
-
-        const account = accountByCode.get(invoice.customerCode)
-          || accountByName.get(invoice.customerName)
-          || null;
-
-        const recipients = EmailService.getBillingRecipients(account || {}, invoice);
-        if (recipients.length === 0)
-          return { id, success: false, error: "No billing email configured for this account" };
-
-        const cc = [billingEmailRaw];
-        const contactPersonEmail = String(account?.contactPersonEmail || "").trim();
-        if (
-          contactPersonEmail &&
-          /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactPersonEmail) &&
-          !recipients.map((e) => e.toLowerCase()).includes(contactPersonEmail.toLowerCase())
-        ) {
-          cc.push(contactPersonEmail);
-        }
-
-        // PDF gen + send are the only async ops left per invoice
-        const pdfBuffer = await generateInvoicePDFBuffer(invoice);
-        await EmailService.sendInvoiceWithAttachment(recipients, invoice, pdfBuffer, cc);
-
-        if (String(invoice.status || "").toLowerCase() !== "paid") {
-          await invoice.update({ status: "sent" });
-        }
-
-        return { id, success: true, invoiceNumber: invoice.invoiceNumber, sentTo: recipients, cc };
-      } catch (error) {
-        console.error(`[bulkSendInvoiceEmails] Failed for invoice ${id}:`, error.message);
-        return { id, success: false, error: error.message };
-      }
-    }),
-  );
-
-  const succeeded = results.filter((r) => r.success).length;
-  const failed    = results.length - succeeded;
-
-  return res.json({
-    success: true,
-    message: `Sent ${succeeded} invoice email${succeeded !== 1 ? "s" : ""}${failed > 0 ? `, ${failed} failed` : ""}`,
-    results,
-    summary: { requested: validIds.length, succeeded, failed },
-  });
+    return res.json({ success: true, jobs });
+  } catch (error) {
+    return res.status(500).json({ success: false, error: error.message });
+  }
 };
 /* ===================== HELPER: GENERATE PDF BUFFER ===================== */
 const generateInvoicePDFBuffer = async (invoice) => {
@@ -3011,5 +2894,9 @@ exports.topupAccount = async (req, res) => {
     });
   }
 };
+
+// Exposed for workers/invoiceEmailWorker.js — avoids duplicating the PDF template.
+exports.generateInvoicePDFBuffer = generateInvoicePDFBuffer;
+exports.resolveInvoiceAccount = resolveInvoiceAccount;
 
 module.exports = exports;

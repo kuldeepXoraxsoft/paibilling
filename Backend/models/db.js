@@ -25,7 +25,7 @@ const sequelize = new Sequelize(
     host,
     dialect,
     port,
-    logging: false
+    logging: false, 
   }
 );
 

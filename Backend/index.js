@@ -20,6 +20,7 @@ require('./models/Vendorinvoice');
 require('./models/SystemSetting');
 require('./models/Notification');
 require('./models/CustomerRate');
+require("./workers/invoiceEmailWorker");
 
 const accountRoutes = require('./routes/accounts');
 const cdrRoutes = require('./routes/cdr');

@@ -20,6 +20,7 @@ import {
   Th,
   Td,
   TableContainer,
+  SimpleGrid,
   HStack,
   Tooltip,
   Spacer,
@@ -58,8 +59,8 @@ const formatDate = (date) => {
 
 const formatAmount = (amount) =>
   parseFloat(amount || 0).toLocaleString("en-US", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
+    minimumFractionDigits: 4,
+    maximumFractionDigits: 4,
   });
 
 const parseDateString = (value) => {
@@ -293,91 +294,50 @@ const ComparisonSummary = ({
   onExport,
   onEmail,
 }) => {
-  if (!customerInvoices.length && !uploadedVendorInvoices.length)
-    return null;
+  if (!customerInvoices.length && !uploadedVendorInvoices.length) return null;
 
-  const customerTotal = customerInvoices.reduce(
-    (s, i) => s + parseFloat(i.totalAmount || 0),
-    0,
-  );
-  const vendorTotal = uploadedVendorInvoices.reduce(
-    (s, i) => s + parseFloat(i.totalAmount || 0),
-    0,
-  );
-
+  const customerTotal = customerInvoices.reduce((s, i) => s + parseFloat(i.totalAmount || 0), 0);
+  const vendorTotal = uploadedVendorInvoices.reduce((s, i) => s + parseFloat(i.totalAmount || 0), 0);
   const margin = customerTotal - vendorTotal;
   const marginPct = customerTotal > 0 ? (margin / customerTotal) * 100 : 0;
 
   return (
-    <Card
-      mb={3}
-      bg="white"
-      borderWidth="1px"
-      borderColor="gray.200"
-      borderRadius="8px"
-    >
+    <Card mb={3} bg="white" borderWidth="1px" borderColor="gray.200" borderRadius="8px">
       <CardBody py={2} px={5}>
-        <Flex
-          gap={4}
-          justify="space-between"
-          align={{ base: "start", md: "center" }}
-          flexDirection={{ base: "column", md: "row" }}
-        >
+        <SimpleGrid columns={{ base: 2, md: 4 }} gap={4} alignItems="center">
           <Box>
-            <Text
-              fontSize="12px"
-              color="gray.700"
-              textTransform="uppercase"
-              letterSpacing="wide"
-              mb={1}
-            >
+            <Text fontSize="12px" color="gray.700" textTransform="uppercase" letterSpacing="wide" mb={1}>
               Customer Revenue
             </Text>
             <Text fontSize="lg" fontWeight="bold" color="blue.600">
               ${formatAmount(customerTotal)}
             </Text>
           </Box>
+
           <Box>
-            <Text
-              fontSize="12px"
-              color="gray.700"
-              textTransform="uppercase"
-              letterSpacing="wide"
-              mb={1}
-            >
+            <Text fontSize="12px" color="gray.700" textTransform="uppercase" letterSpacing="wide" mb={1}>
               Vendor Cost
             </Text>
             <Text fontSize="lg" fontWeight="bold" color="purple.600">
               ${formatAmount(vendorTotal)}
             </Text>
           </Box>
+
           <Box>
-            <Text
-              fontSize="12px"
-              color="gray.700"
-              textTransform="uppercase"
-              letterSpacing="wide"
-              mb={1}
-            >
+            <Text fontSize="12px" color="gray.700" textTransform="uppercase" letterSpacing="wide" mb={1}>
               Margin
             </Text>
             <Flex align="baseline" gap={2}>
-              <Text
-                fontSize="lg"
-                fontWeight="bold"
-                color={margin >= 0 ? "green.600" : "red.600"}
-              >
+              <Text fontSize="lg" fontWeight="bold" color={margin >= 0 ? "green.600" : "red.600"}>
                 ${formatAmount(Math.abs(margin))}
               </Text>
-              <Badge
-                colorScheme={margin >= 0 ? "green" : "red"}
-                fontSize="10px"
-              >
+              <Badge colorScheme={margin >= 0 ? "green" : "red"} fontSize="10px">
                 {margin >= 0 ? "▲" : "▼"} {Math.abs(marginPct).toFixed()}%
               </Badge>
             </Flex>
           </Box>
-          <Flex align="center" gap={3} flexWrap="wrap">
+
+          <SimpleGrid columns={2} gap={2}>
             <Button
               size="sm"
               leftIcon={<FiMail />}
@@ -386,10 +346,9 @@ const ComparisonSummary = ({
               color="white"
               _hover={{ bg: "green.700" }}
               _active={{ bg: "green.800" }}
-              minW="130px"
               onClick={onEmail}
             >
-              Send on Email
+              Email
             </Button>
             <Button
               variant="outline"
@@ -400,8 +359,8 @@ const ComparisonSummary = ({
             >
               Export
             </Button>
-          </Flex>
-        </Flex>
+          </SimpleGrid>
+        </SimpleGrid>
       </CardBody>
     </Card>
   );
@@ -756,7 +715,7 @@ const SOAPage = () => {
             borderLeftColor="blue.400"
             overflow="visible"
           >
-            <CardBody py={4} px={5}>
+            <CardBody py={2} px={3}>
               <Flex align="center" gap={3} flexWrap="wrap">
                 <Text
                   fontWeight="700"
@@ -815,7 +774,7 @@ const SOAPage = () => {
                     setEndDate(formatDateToYMD(range?.endDate));
                   }}
                   placeholder="Select date range"
-                  inputProps={{ minW: "260px", maxW: "320px", size: "sm" }}
+                  inputProps={{ minW: "240px", maxW: "320px", size: "sm" }}
                 />
 
                 <Button

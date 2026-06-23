@@ -80,7 +80,6 @@ class BillingAutomationService {
           account.billingCycle
         );
       }
-
      
       if (Object.keys(updates).length > 0) {
         await account.update(updates);
@@ -108,7 +107,6 @@ class BillingAutomationService {
         customerNextBillingDate: { [Op.lte]: today }
       }
     });
-
     const results = {
       processed: 0,
       succeeded: 0,
@@ -146,7 +144,7 @@ class BillingAutomationService {
           results.skipped += skippedCyclesCount;
           continue;
         }
-        const customerId = account.gatewayId || account.customerCode;
+        const customerId = account.customerCode;
 
         while (window.nextBillingDate && !moment(window.nextBillingDate).isAfter(today, 'day')) {
           cyclesProcessed++;

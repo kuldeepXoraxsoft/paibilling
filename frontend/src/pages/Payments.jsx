@@ -10,7 +10,10 @@ import {
   InputLeftElement,
 } from "@chakra-ui/react";
 import useNotify from "../utils/notify";
-import { MemoizedInput as Input, MemoizedSelect as Select } from "../components/memoizedinput/memoizedinput";
+import {
+  MemoizedInput as Input,
+  MemoizedSelect as Select,
+} from "../components/memoizedinput/memoizedinput";
 import PageNavBar from "../components/PageNavBar";
 import {
   FiDollarSign,
@@ -64,7 +67,9 @@ const Payments = () => {
   const toast = useNotify();
 
   const getPaymentFlowMeta = (payment) => {
-    const direction = String(payment?.paymentDirection || "inbound").toLowerCase();
+    const direction = String(
+      payment?.paymentDirection || "inbound",
+    ).toLowerCase();
     return {
       direction,
       label: direction === "outbound" ? "Outbound" : "Inbound",
@@ -95,7 +100,13 @@ const Payments = () => {
 
   useEffect(() => {
     loadPayments();
-  }, [debouncedSearch, paymentDirectionFilter, paymentMethodFilter, page, pageSize]);
+  }, [
+    debouncedSearch,
+    paymentDirectionFilter,
+    paymentMethodFilter,
+    page,
+    pageSize,
+  ]);
 
   const loadCustomers = async () => {
     try {
@@ -228,20 +239,6 @@ const Payments = () => {
   };
 
   const columns = [
-    // {
-    //   header: "Payment Details",
-    //   key: "paymentNumber",
-    //   render: (value, row) => (
-    //     <VStack align="start" spacing={0}>
-    //       <Text fontWeight="bold" color="blue.600">
-    //         {value}
-    //       </Text>
-    //       <Text fontSize="xs" color="gray.500">
-    //          {String(row.partyType || "customer").toUpperCase()}
-    //       </Text>
-    //     </VStack>
-    //   ),
-    // },
     {
       header: "Payment Direction",
       key: "paymentDirection",
@@ -249,20 +246,20 @@ const Payments = () => {
         const flow = getPaymentFlowMeta(row);
         return (
           <Badge
-  borderRadius="full"
-  px="8px"
-  py="2px"
-  mt={2}
-  display="inline-flex"
-  alignItems="center"
-  gap={1}
-  fontWeight="500"
-  fontSize="11px"
-  colorScheme={flow.colorScheme}
->
-  <Box as={flow.icon} boxSize="12px" />
-  {flow.label}
-</Badge>
+            borderRadius="full"
+            px="8px"
+            py="2px"
+            mt={2}
+            display="inline-flex"
+            alignItems="center"
+            gap={1}
+            fontWeight="500"
+            fontSize="11px"
+            colorScheme={flow.colorScheme}
+          >
+            <Box as={flow.icon} boxSize="12px" />
+            {flow.label}
+          </Badge>
         );
       },
     },
@@ -272,8 +269,9 @@ const Payments = () => {
       key: "customerName",
       render: (value, row) => (
         <VStack align="start" spacing={0}>
-          <Text noOfLines={2} maxWidth="250px" fontWeight="medium">{value}</Text>
-          
+          <Text noOfLines={2} maxWidth="250px" fontWeight="medium">
+            {value}
+          </Text>
         </VStack>
       ),
     },
@@ -282,7 +280,7 @@ const Payments = () => {
       key: "recordedDate",
       type: "date",
     },
-    
+
     {
       header: "Amount",
       key: "amount",
@@ -303,7 +301,10 @@ const Payments = () => {
       type: "currency",
       isNumeric: true,
       render: (value) => (
-        <Text fontWeight="medium" color={Number(value || 0) > 0 ? "orange.500" : "gray.500"}>
+        <Text
+          fontWeight="medium"
+          color={Number(value || 0) > 0 ? "orange.500" : "gray.500"}
+        >
           ${Number(value || 0).toFixed(4)}
         </Text>
       ),
@@ -313,15 +314,15 @@ const Payments = () => {
       key: "paymentMethod",
       render: (value) => (
         <Badge
-           borderRadius="full"
-  px="8px"
-  py="2px"
-  mt={2}
-  display="inline-flex"
-  alignItems="center"
-  gap={1}
-  fontWeight="500"
-  fontSize="11px" 
+          borderRadius="full"
+          px="8px"
+          py="2px"
+          mt={2}
+          display="inline-flex"
+          alignItems="center"
+          gap={1}
+          fontWeight="500"
+          fontSize="11px"
           textTransform="capitalize"
         >
           {value?.replace("_", " ")}
@@ -356,14 +357,14 @@ const Payments = () => {
             allocations.map((alloc, idx) => (
               <Badge
                 borderRadius="full"
-  px="8px"
-  py="2px"
-  mt={2}
-  display="inline-flex"
-  alignItems="center"
-  gap={1}
-  fontWeight="500"
-  fontSize="11px"
+                px="8px"
+                py="2px"
+                mt={2}
+                display="inline-flex"
+                alignItems="center"
+                gap={1}
+                fontWeight="500"
+                fontSize="11px"
               >
                 {alloc.invoice?.invoiceNumber || alloc.invoiceNumber}
               </Badge>
@@ -376,7 +377,6 @@ const Payments = () => {
         </VStack>
       ),
     },
-   
   ];
 
   const handleViewDetails = (payment) => {
@@ -388,7 +388,6 @@ const Payments = () => {
     <Box>
       <VStack spacing={4} align="stretch">
         <PageNavBar
-        mb={2}
           title="Payment Records"
           description="Manage and track inbound and outbound payments"
           rightContent={
@@ -415,11 +414,13 @@ const Payments = () => {
           }
         />
 
-        
-
         {/* Filter Section */}
-        <Flex gap={4} alignItems={"center"} flexWrap="wrap">
-          <InputGroup  maxW={{ md: "300px" }}  size={"sm"}>
+        <Flex
+          gap={3}
+          align={{ base: "stretch", md: "center" }}
+          direction={{ base: "column", md: "row" }}
+        >
+          <InputGroup size="sm" w={{ base: "100%", md: "300px" }}>
             <InputLeftElement pointerEvents="none">
               <FiSearch color="gray.400" />
             </InputLeftElement>
@@ -430,60 +431,61 @@ const Payments = () => {
               onChange={(e) => setSearchTerm(e.target.value)}
             />
           </InputGroup>
-          <Select
-            size="sm"
-            
-            maxW={{ md: "250px" }}
-            placeholder="Both Direction"
-            value={paymentDirectionFilter}
-            onChange={(e) => {
-              setPaymentDirectionFilter(e.target.value);
-              setPage(1);
-            }}
-          >
-            <option value="inbound">Inbound</option>
-            <option value="outbound">Outbound</option>
-          </Select>
-          <Select
-            size="sm"
-            maxW={{ md: "300px" }}
-            placeholder=" All Payment method"
-            value={paymentMethodFilter}
-            onChange={(e) => {
-              setPaymentMethodFilter(e.target.value);
-              setPage(1);
-            }}
-          >
-            <option value="bank_transfer">Bank Transfer</option>
-            <option value="usdt">USDT</option>
-            <option value="credit_card">Credit Card</option>
-            <option value="debit_card">Debit Card</option>
-            <option value="paypal">PayPal</option>
-            <option value="stripe">Stripe</option>
-            <option value="cash">Cash</option>
-            <option value="cheque">Cheque</option>
-            <option value="other">Other</option>
-          </Select>
-          <Button
-            leftIcon={<FiX/>}
-            colorScheme="red"
-            size="sm"
-            variant="outline"
-            onClick={handleClearFilters}
-            isDisabled={!searchTerm && !paymentDirectionFilter && !paymentMethodFilter}
-          >
-            Clear Filters
-          </Button>
+
+          <Flex gap={3} align="center" flexWrap="wrap" flex={1}>
+            <Select
+              size="sm"
+              flex={{ base: 1, md: "none" }}
+              w={{ base: "auto", md: "250px" }}
+              placeholder="Both Direction"
+              value={paymentDirectionFilter}
+              onChange={(e) => {
+                setPaymentDirectionFilter(e.target.value);
+                setPage(1);
+              }}
+            >
+              <option value="inbound">Inbound</option>
+              <option value="outbound">Outbound</option>
+            </Select>
+
+            <Select
+              size="sm"
+              flex={{ base: 1, md: "none" }}
+              w={{ base: "auto", md: "300px" }}
+              placeholder="All Payment Method"
+              value={paymentMethodFilter}
+              onChange={(e) => {
+                setPaymentMethodFilter(e.target.value);
+                setPage(1);
+              }}
+            >
+              {/* options */}
+            </Select>
+
+            <Button
+              colorScheme="red"
+              size="sm"
+              variant="outline"
+              onClick={handleClearFilters}
+              isDisabled={
+                !searchTerm && !paymentDirectionFilter && !paymentMethodFilter
+              }
+            >
+              Clear Filters
+            </Button>
+          </Flex>
         </Flex>
 
         {/* Data Table */}
         <DataTable
           isLoading={isLoading}
-          emptyMessage={isLoading ? "Loading payments..." : "No payments found."}
+          emptyMessage={
+            isLoading ? "Loading payments..." : "No payments found."
+          }
           columns={columns}
           data={payments}
           onView={handleViewDetails}
-          height="calc(100vh - 250px)"
+          height={{ base: "calc(100vh - 360px)", md: "calc(100vh - 250px)" }}
           serverPagination
           page={pagination.page || page}
           pageSize={pagination.limit || pageSize}

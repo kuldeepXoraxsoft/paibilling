@@ -171,22 +171,6 @@ export default function Disputes() {
         render: (value) => <Text textAlign="right" color="green.700">${formatAmount(value)}</Text>,
       },
      
-      // {
-      //   key: "status",
-      //   header: "Status",
-      //   minWidth: "120px",
-      //   justifyContent: "center",
-      //   render: (value) => <Badge borderRadius="full"
-      //   px="8px"
-      //   py="2px"
-      //   mt={2}
-      //   fontWeight="500"
-      //   fontSize="11px"
-      //   colorScheme={statusColor(value)}
-      //   >
-      //     {value || "-"}
-      //   </Badge>,
-      // },
       {
         key: "dispute",
         header: "Dispute",
@@ -230,23 +214,39 @@ export default function Disputes() {
 
      
 
-      <Flex gap={3} align="center" flexWrap="wrap" mb={4}>
-        <InputGroup maxW="320px" size="sm">
-          <InputLeftElement pointerEvents="none">
-            <FiSearch color="gray" />
-          </InputLeftElement>
-          <Input
-            pl={10}
-            placeholder="Search invoice/vendor"
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-          />
-        </InputGroup>
-        <Button size="sm" colorScheme="red" leftIcon={<FiX/>} variant="outline" onClick={handleClearFilters} isDisabled={!searchTerm}>
-          Clear Filters
-        </Button>
+     <Flex
+  direction={{ base: "row", md: "row" }}
+  gap={3}
+  align={{ base: "stretch", md: "center" }}
+  mb={4}
+>
+  <InputGroup
+    size="sm"
+    flex={1}
+    maxW={{ base: "100%", md: "320px" }}
+  >
+    <InputLeftElement pointerEvents="none">
+      <FiSearch color="gray" />
+    </InputLeftElement>
+    <Input
+      pl={10}
+      placeholder="Search invoice/vendor"
+      value={searchTerm}
+      onChange={(e) => setSearchTerm(e.target.value)}
+    />
+  </InputGroup>
 
-      </Flex>
+  <Button
+    size="sm"
+    colorScheme="red"
+    leftIcon={<FiX />}
+    variant="outline"
+    onClick={handleClearFilters}
+    isDisabled={!searchTerm}
+  >
+    Clear Filters
+  </Button>
+</Flex>
 
       <DataTable
       isLoading={isLoading}
@@ -265,7 +265,7 @@ export default function Disputes() {
   }}
   isPaginationDisabled={isLoading}
   striped
-  height="calc(100vh - 250px)"
+  height={{base: "calc(100vh - 280px)", md: "calc(100vh - 250px)"}}
   noDataComponent={
     !isLoading && (
       <VStack
