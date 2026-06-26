@@ -3,6 +3,7 @@ const router = express.Router();
 const bcrypt = require('bcryptjs');
 const User = require('../models/User');
 const EmailService = require('../services/EmailService');
+const logger = require('../utils/logger');
 
 router.use((req, res, next) => {
   if (req.user?.role !== 'admin') {
@@ -19,7 +20,7 @@ router.get('/', async (req, res) => {
     });
     res.json(users);
   } catch (error) {
-    console.error('Error fetching users:', error);
+    logger.error('Error fetching users:', error);
     res.status(500).json({ error: 'Server error' });
   }
 });
@@ -61,9 +62,9 @@ router.post('/', async (req, res) => {
 
     try {
       await EmailService.sendWelcomeEmail(user, password);
-      console.log('Welcome email sent to:', normalizedEmail);
+      logger.log('Welcome email sent to:', normalizedEmail);
     } catch (emailError) {
-      console.error('Failed to send welcome email:', emailError);
+      logger.error('Failed to send welcome email:', emailError);
     }
 
     res.status(201).json({
@@ -77,7 +78,7 @@ router.post('/', async (req, res) => {
       },
     });
   } catch (error) {
-    console.error('Error creating user:', error);
+    logger.error('Error creating user:', error);
     res.status(500).json({ error: 'Server error' });
   }
 });
@@ -134,7 +135,7 @@ router.patch('/:id', async (req, res) => {
       },
     });
   } catch (error) {
-    console.error('Error updating user:', error);
+    logger.error('Error updating user:', error);
     res.status(500).json({ error: 'Server error' });
   }
 });
@@ -148,7 +149,7 @@ router.delete('/:id', async (req, res) => {
     await user.destroy();
     res.json({ message: 'User deleted successfully' });
   } catch (error) {
-    console.error('Error deleting user:', error);
+    logger.error('Error deleting user:', error);
     res.status(500).json({ error: 'Server error' });
   }
 });

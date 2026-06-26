@@ -922,9 +922,9 @@ export const bulkSendInvoiceEmails = async (invoiceIds) => {
   }
 };
 
-export const recordPayment = async (paymentData) => {
+export const invoicePayment = async (paymentData) => {
   try {
-    const data = await fetchWithTokenRefresh(`${API_BASE_URL}/billing/payments`, {
+    const data = await fetchWithTokenRefresh(`${API_BASE_URL}/billing/invoice-payments`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -939,7 +939,7 @@ export const recordPayment = async (paymentData) => {
   }
 };
 
-// Dispute-specific API helpers removed; disputes are represented by vendor-invoices (status/disputeDetails)
+
 
 export const fetchPayments = async (params = {}) => {
   try {
@@ -1248,15 +1248,15 @@ export const uploadFilesToVendorInvoice = async (id, formData) => {
   }
 };
 
-export const topupAccount = async (topupData) => {
+export const recordPayment = async (paymentData) => {
   try {
-    const response = await fetch(`${API_BASE_URL}/billing/account/topup`, {
+    const response = await fetch(`${API_BASE_URL}/billing/account/record-payment`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         ...getAuthHeaders()
       },
-      body: JSON.stringify(topupData),
+      body: JSON.stringify(paymentData),
     });
     return await handleResponse(response);
   } catch (error) {

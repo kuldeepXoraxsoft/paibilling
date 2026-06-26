@@ -17,6 +17,7 @@ const H = require('../utils/reportHelper');
 const { parsePhoneNumberFromString } = require('libphonenumber-js');
 const { buildBillingUpdates } = require('../utils/CalendarBillingCalculator');
 const { buildAccountConditions } = require('../utils/buildAccountConditions');
+const logger = require('../utils/logger');
 
 /* ===================== HELPER: FORMAT TIME ===================== */
 const formatTime = (date, hour = 0, isEnd = false) => {
@@ -495,7 +496,7 @@ await account.update(billingUpdates, { transaction });
    * Check if invoice can be paid
    */
   canPayInvoice(invoice) {
-    const payableStatuses = ['pending', 'sent', 'partial', 'overdue'];
+    const payableStatuses = ['pending', 'sent', 'overdue'];
     return payableStatuses.includes(invoice.status) && Number(invoice.balanceAmount) > 0;
   }
 
@@ -515,7 +516,7 @@ await account.update(billingUpdates, { transaction });
     }
 
     // TODO: Implement email sending
-    console.log(`Sending invoice ${invoice.invoiceNumber} to ${invoice.customerEmail}`);
+    logger.debug(`Sending invoice ${invoice.invoiceNumber} to ${invoice.customerEmail}`);
     
     // Update sent date and status
     await invoice.update({
@@ -643,7 +644,7 @@ await account.update(billingUpdates, { transaction });
     const overdueInvoices = await Invoice.findAll({
       where: {
         status: {
-          [Op.in]: ['pending', 'sent', 'partial'],
+          [Op.in]: ['pending', 'sent'],
         },
         dueDate: {
           [Op.lt]: Date.now(),

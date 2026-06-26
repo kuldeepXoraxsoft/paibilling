@@ -47,6 +47,7 @@ const sequelize = require('./config/database');   // Backend/config/database.js
 const mysql   = require('mysql2/promise');
 const net     = require('net');
 const { spawn } = require('child_process');
+const logger  = require('./utils/logger');  // Backend/utils/logger.js
 
 // We re-use the shared insert logic from the live service.
 // The destructured export was added at the bottom of mysql-cdr-fetcher.js.
@@ -74,7 +75,7 @@ function parseArgs() {
       case '--ignore-checkpoints': opts.ignoreCheckpoints  = true;      break;
       case '--concurrency':        opts.concurrency        = Number(args[++i]) || 1; break;
       default:
-        console.warn(`[backfill] Unknown arg: ${args[i]}`);
+        logger.warn(`[backfill] Unknown arg: ${args[i]}`);
     }
   }
   return opts;
@@ -177,7 +178,7 @@ async function resetCheckpoints(sourceId) {
   const deleted = await SystemSetting.destroy({
     where: { key: { [Op.like]: `${prefix}%` } },
   });
-  console.log(`[backfill] Cleared ${deleted} checkpoint(s) for sourceId="${sourceId}"`);
+  logger.log(`[backfill] Cleared ${deleted} checkpoint(s) for sourceId="${sourceId}"`);
 }
 
 /** Simple pool-based concurrency: run tasks CONCURRENCY at a time. */
@@ -211,7 +212,7 @@ async function canConnectLocalPort(port) {
 async function startSshTunnel(config) {
   const portInUse = await canConnectLocalPort(config.tunnelLocalPort);
   if (portInUse) {
-    console.log(`[backfill] Reusing existing SSH tunnel on localhost:${config.tunnelLocalPort}`);
+    logger.log(`[backfill] Reusing existing SSH tunnel on localhost:${config.tunnelLocalPort}`);
     return null; // no process to track — already running externally
   }
 
@@ -231,7 +232,7 @@ async function startSshTunnel(config) {
   const proc = spawn('ssh', args, { stdio: ['ignore', 'ignore', 'pipe'] });
   proc.stderr.on('data', chunk => {
     const msg = String(chunk).trim();
-    if (msg) console.error(`[backfill] SSH tunnel: ${msg}`);
+    if (msg) logger.error(`[backfill] SSH tunnel: ${msg}`);
   });
 
   await new Promise((resolve, reject) => {
@@ -252,7 +253,7 @@ async function startSshTunnel(config) {
     tryConnect();
   });
 
-  console.log(`[backfill] SSH tunnel ready on localhost:${config.tunnelLocalPort}`);
+  logger.log(`[backfill] SSH tunnel ready on localhost:${config.tunnelLocalPort}`);
   return proc;
 }
 
@@ -261,13 +262,13 @@ async function startSshTunnel(config) {
 async function main() {
   const opts = parseArgs();
 
-  console.log('\n╔══════════════════════════════════════════════════╗');
-  console.log(  '║          CDR Historical Backfill                 ║');
-  console.log(  '╚══════════════════════════════════════════════════╝');
-  if (opts.dryRun)            console.log('[backfill] ⚠️  DRY-RUN mode — no data will be written');
-  if (opts.ignoreCheckpoints) console.log('[backfill] ⚠️  IGNORE-CHECKPOINTS mode — reading from flowno=0 for every table (deduplication active)');
-  if (opts.resetCheckpoints)  console.log('[backfill] ⚠️  RESET-CHECKPOINTS mode — saved progress will be deleted');
-  console.log('');
+  logger.log('\n╔══════════════════════════════════════════════════╗');
+  logger.log(  '║          CDR Historical Backfill                 ║');
+  logger.log(  '╚══════════════════════════════════════════════════╝');
+  if (opts.dryRun)            logger.log('[backfill] ⚠️  DRY-RUN mode — no data will be written');
+  if (opts.ignoreCheckpoints) logger.log('[backfill] ⚠️  IGNORE-CHECKPOINTS mode — reading from flowno=0 for every table (deduplication active)');
+  if (opts.resetCheckpoints)  logger.log('[backfill] ⚠️  RESET-CHECKPOINTS mode — saved progress will be deleted');
+  logger.log('');
 
   // ── Build config (same env vars as live service) ───────────────────────────
   const hasSshEnv = Boolean(
@@ -300,9 +301,9 @@ async function main() {
   // ── Connect Sequelize (loads all models) ──────────────────────────────────
   try {
     await sequelize.authenticate();
-    console.log('[backfill] Local DB connected');
+    logger.log('[backfill] Local DB connected');
   } catch (err) {
-    console.error('[backfill] Cannot connect to local DB:', err.message);
+    logger.error('[backfill] Cannot connect to local DB:', err.message);
     process.exit(1);
   }
 
@@ -335,29 +336,29 @@ async function main() {
     const conn = await pool.getConnection();
     await conn.ping();
     conn.release();
-    console.log(`[backfill] Connected to source DB (${config.database})`);
+    logger.log(`[backfill] Connected to source DB (${config.database})`);
   } catch (err) {
-    console.error('[backfill] Cannot connect to source DB:', err.message);
+    logger.error('[backfill] Cannot connect to source DB:', err.message);
     process.exit(1);
   }
 
   // ── Discover tables ───────────────────────────────────────────────────────
-  console.log('[backfill] Discovering tables...');
+  logger.log('[backfill] Discovering tables...');
   let tables = await discoverTables(pool, config.database);
-  console.log(`[backfill] Found ${tables.length} e_cdr_* table(s) on source`);
+  logger.log(`[backfill] Found ${tables.length} e_cdr_* table(s) on source`);
 
   const fromDate = opts.from ?? null;
   const toDate   = opts.to   ?? todayUtcSuffix();
   tables = filterByDateRange(tables, fromDate, toDate);
 
   if (!tables.length) {
-    console.log(`[backfill] No tables match the date range (${fromDate ?? 'earliest'} → ${toDate}). Exiting.`);
+    logger.log(`[backfill] No tables match the date range (${fromDate ?? 'earliest'} → ${toDate}). Exiting.`);
     process.exit(0);
   }
 
-  console.log(`[backfill] Processing ${tables.length} table(s) (${tables[0]} → ${tables[tables.length - 1]})`);
-  console.log(`[backfill] Concurrency: ${opts.concurrency}`);
-  console.log('');
+  logger.log(`[backfill] Processing ${tables.length} table(s) (${tables[0]} → ${tables[tables.length - 1]})`);
+  logger.log(`[backfill] Concurrency: ${opts.concurrency}`);
+  logger.log('');
 
   // ── Process tables ────────────────────────────────────────────────────────
   const overallStart = Date.now();
@@ -393,7 +394,7 @@ async function main() {
         [lastFlowno.toString()]
       );
       const cnt = Number(countRows[0].cnt);
-      console.log(`[backfill] ${tableName}: ${cnt} rows would be fetched (${checkpointNote})`);
+      logger.log(`[backfill] ${tableName}: ${cnt} rows would be fetched (${checkpointNote})`);
       grandFetched += cnt;
       tablesDone++;
       return;
@@ -408,13 +409,13 @@ async function main() {
     });
 
     if (!result) {
-      console.log(`[backfill] ${tableName}: table not found — skipping`);
+      logger.log(`[backfill] ${tableName}: table not found — skipping`);
       tablesSkipped++;
       return;
     }
 
     const elapsed = ((Date.now() - tableStart) / 1000).toFixed(1);
-    console.log(
+    logger.log(
       `[backfill] ${tableName}: fetched=${result.fetched} inserted=${result.inserted} ` +
       `maxFlowno=${result.maxFlowno} ${checkpointNote} (${elapsed}s)`
     );
@@ -426,19 +427,19 @@ async function main() {
 
   // ── Summary ───────────────────────────────────────────────────────────────
   const totalSecs = ((Date.now() - overallStart) / 1000).toFixed(1);
-  console.log('');
-  console.log('╔══════════════════════════════════════════════════╗');
-  console.log(  '║                 Backfill Complete                ║');
-  console.log(  '╚══════════════════════════════════════════════════╝');
-  console.log(`  Tables processed : ${tablesDone}`);
-  console.log(`  Tables skipped   : ${tablesSkipped}`);
-  console.log(`  Total fetched    : ${grandFetched}`);
+  logger.log('');
+  logger.log('╔══════════════════════════════════════════════════╗');
+  logger.log(  '║                 Backfill Complete                ║');
+  logger.log(  '╚══════════════════════════════════════════════════╝');
+  logger.log(`  Tables processed : ${tablesDone}`);
+  logger.log(`  Tables skipped   : ${tablesSkipped}`);
+  logger.log(`  Total fetched    : ${grandFetched}`);
   if (!opts.dryRun) {
-    console.log(`  Total inserted   : ${grandInserted}`);
-    console.log(`  Duplicates skipped: ${grandFetched - grandInserted}`);
+    logger.log(`  Total inserted   : ${grandInserted}`);
+    logger.log(`  Duplicates skipped: ${grandFetched - grandInserted}`);
   }
-  console.log(`  Duration         : ${totalSecs}s`);
-  console.log('');
+  logger.log(`  Duration         : ${totalSecs}s`);
+  logger.log('');
 
   // ── Cleanup ────────────────────────────────────────────────────────────────
   await pool.end();
@@ -449,6 +450,6 @@ async function main() {
 }
 
 main().catch(err => {
-  console.error('[backfill] Fatal error:', err);
+  logger.error('[backfill] Fatal error:', err);
   process.exit(1);
 });

@@ -5,6 +5,7 @@ const sequelize = require('../models/db');
 const CDR = require('../models/CDR');
 const Account = require('../models/Account');
 const { createNotification } = require('../services/notification-service');
+const logger = require('../utils/logger');
 
 // ─── Auth helpers ─────────────────────────────────────────────────────────────
 
@@ -99,23 +100,9 @@ const toCsvValue = (value) => {
   return str;
 };
 
-// ─── Missing-gateway SQL conditions ──────────────────────────────────────────
-//
-// A CDR row is "unmatched on the customer side" when no active account with
-// role customer/both claims the callerip / customeraccount via its auth config.
-//
-// A CDR row is "unmatched on the vendor side" when no active account with
-// role vendor/both claims the calleeip / agentaccount via its auth config.
-//
-// We surface a row only when BOTH sides are unmatched — i.e. neither the
-// originating IP nor the terminating IP belongs to a known account.
-// This mirrors the same dual-side logic used in reportController.js
-// (buildAccountConditions / fetchCDRsForAccounts).
 
 /**
- * Generates a NOT EXISTS sub-query that returns TRUE when the CDR row is NOT
- * claimed by any active account on the given side.
- *
+ * Build a SQL condition to check if a CDR row is unmatched for the given side (customer/vendor).
  * @param {string} alias      - SQL alias for the CDR table, e.g. '"CDR"'
  * @param {'customer'|'vendor'} side
  */
@@ -211,7 +198,7 @@ router.get('/count', async (_req, res) => {
     const count = await CDR.count();
     res.json({ count });
   } catch (err) {
-    console.error('CDR stats query failed:', err.message);
+    logger.error('CDR stats query failed:', err.message);
     return res.json({
       totalCalls: 0,
       totalDuration: 0,
@@ -424,14 +411,6 @@ router.get('/export', async (req, res) => {
 });
 
 // ─── Missing gateways ─────────────────────────────────────────────────────────
-//
-// vendorReport=false (default / customer view):
-//   Returns CDR groups whose callerip/customeraccount is not claimed by any
-//   active account with role customer/both. Groups by callerip.
-//
-// vendorReport=true (vendor view):
-//   Returns CDR groups whose calleeip/agentaccount is not claimed by any
-//   active account with role vendor/both. Groups by calleeip.
 
 router.get('/missing-gateways', async (req, res) => {
   try {
@@ -441,10 +420,7 @@ router.get('/missing-gateways', async (req, res) => {
     const page         = Math.max(1, Number(req.query.page)  || 1);
     const limit        = Math.max(1, Math.min(200, Number(req.query.limit) || 25));
     const offset       = (page - 1) * limit;
-    // vendorReport=true  → surface CDRs whose calleeip/agentaccount is unrecognised
-    //                       (checks vendor/both accounts, groups by calleeip)
-    // vendorReport=false → surface CDRs whose callerip/customeraccount is unrecognised
-    //                       (checks customer/both accounts, groups by callerip)
+    
     const vendorReport = req.query.vendorReport === 'true' || req.query.vendorReport === '1';
 
     if (!startDate || !endDate) {
@@ -461,9 +437,7 @@ router.get('/missing-gateways', async (req, res) => {
       return res.status(400).json({ error: 'startDate cannot be greater than endDate' });
     }
 
-    // Apply only the condition for the side that vendorReport requests.
-    // Customer view: caller must not match any customer/both account.
-    // Vendor view:   callee must not match any vendor/both account.
+    
     const unmatchedCondition = buildUnmatchedConditionSql('"CDR"', vendorReport ? 'vendor' : 'customer');
 
     const where = {
@@ -496,9 +470,7 @@ router.get('/missing-gateways', async (req, res) => {
 
     const startTimeExpression = `CASE WHEN "CDR"."starttime"::text ~ '^[0-9]+$' THEN "CDR"."starttime"::bigint ELSE NULL END`;
 
-    // Group by the unknown side's IP only.
-    // Customer view → group by callerip  (the unknown originator).
-    // Vendor view   → group by calleeip  (the unknown terminator).
+    
     const unknownIpExpr = vendorReport
       ? `COALESCE(NULLIF(TRIM("CDR"."calleeip"::text), ''), 'unknown')`
       : `COALESCE(NULLIF(TRIM("CDR"."callerip"::text), ''), NULLIF(TRIM("CDR"."callergatewayid"::text), ''), 'unknown')`;
@@ -575,7 +547,7 @@ router.get('/missing-gateways', async (req, res) => {
       },
     });
   } catch (err) {
-    console.error('Missing gateways error:', err);
+    logger.error('Missing gateways error:', err);
     res.status(500).json({ error: err.message });
   }
 });
@@ -596,12 +568,12 @@ router.get('/', async (req, res) => {
 // Upload multiple CDRs (Bulk create)
 router.post('/bulk', async (req, res) => {
   try {
-    console.log('Received bulk CDR upload request');
-    console.log('Number of records:', req.body.length);
-    console.log('First record sample:', req.body[0]);
+    logger.log('Received bulk CDR upload request');
+    logger.log('Number of records:', req.body.length);
+    logger.log('First record sample:', req.body[0]);
 
     const cdrs = await CDR.bulkCreate(req.body, { validate: true, ignoreDuplicates: true });
-    console.log(`Successfully created ${cdrs.length} CDRs`);
+    logger.log(`Successfully created ${cdrs.length} CDRs`);
 
     await createNotification({
       title:    'CDR file processed',
@@ -613,7 +585,7 @@ router.post('/bulk', async (req, res) => {
 
     res.status(201).json({ message: `${cdrs.length} CDRs uploaded successfully`, count: cdrs.length });
   } catch (err) {
-    console.error('Error creating CDRs:', err.message);
+    logger.error('Error creating CDRs:', err.message);
     res.status(400).json({ error: err.message });
   }
 });

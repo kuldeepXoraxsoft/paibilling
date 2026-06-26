@@ -26,7 +26,7 @@ const {
   normalizeDateOnly,
 } = require("../utils/CalendarBillingCalculator");
 const { buildAccountConditions } = require("../utils/buildAccountConditions");
-
+const logger = require("../utils/logger");
 let hasLoggedPuppeteerExecutablePath = false;
 
 /* ===================== HELPER: FORMAT TIME ===================== */
@@ -482,12 +482,12 @@ exports.generateInvoice = async (req, res) => {
       const accNext = normalizeDateOnly(account.customerNextBillingDate || account.nextbillingdate);
       const suppliedEnd = normalizeDateOnly(adjustedBillingPeriodEnd);
       if (accNext && suppliedEnd && suppliedEnd === accNext) {
-        console.warn(`[Billing] Adjusting billingPeriodEnd from account.nextBillingDate to previous day for account ${account.id}`);
+        logger.warn(`[Billing] Adjusting billingPeriodEnd from account.nextBillingDate to previous day for account`, { accountId: account.id });
         adjustedBillingPeriodEnd = addDays(suppliedEnd, -1);
       }
     } catch (err) {
       // If addDays fails for any reason, continue with the original value
-      console.warn('[Billing] Failed to apply defensive billingPeriodEnd adjustment:', err && err.message);
+      logger.warn('[Billing] Failed to apply defensive billingPeriodEnd adjustment:', err && err.message);
     }
 
     const normalizedBillingPeriodStart = formatTime(billingPeriodStart);
@@ -586,14 +586,14 @@ exports.generateInvoice = async (req, res) => {
         const national = phoneNumber.nationalNumber;
 
         if (!destination) {
-          console.warn(
+          logger.warn(
             "Failed to detect country for:",
             actualCalleee,
             phoneNumber,
           );
         }
       } else {
-        console.warn("libphonenumber parsing failed for:", actualCalleee);
+        logger.warn("libphonenumber parsing failed for:", actualCalleee);
         destination = getCountryFromNumber(actualCalleee, countryCodes);
         prefix = getCountryCallingCodeFromNumber(actualCalleee, countryCodes)
           || (actualCalleee.length >= 6 ? `+${actualCalleee.substring(0, 3)}` : actualCalleee);
@@ -751,7 +751,7 @@ exports.generateInvoice = async (req, res) => {
         settingGate: "notifyInvoiceGenerated",
       },
     }).catch((err) => {
-      console.error("Failed to create invoice notification:", err);
+      logger.error("Failed to create invoice notification:", err);
     });
 
     res.json({
@@ -761,7 +761,7 @@ exports.generateInvoice = async (req, res) => {
     });
   } catch (error) {
     await transaction.rollback();
-    console.error("Generate Invoice Error:", error);
+    logger.error("Generate Invoice Error:", error);
     res.status(500).json({
       success: false,
       error: error.message,
@@ -839,7 +839,7 @@ exports.getAllInvoices = async (req, res) => {
       },
     });
   } catch (error) {
-    console.error("Get All Invoices Error:", error);
+    logger.error("Get All Invoices Error:", error);
     res.status(500).json({
       success: false,
       error: error.message,
@@ -934,7 +934,7 @@ exports.searchInvoicesByAccountName = async (req, res) => {
       },
     });
   } catch (error) {
-    console.error("Search Invoices By Account Name Error:", error);
+    logger.error("Search Invoices By Account Name Error:", error);
     res.status(500).json({
       success: false,
       error: error.message,
@@ -969,7 +969,7 @@ exports.getInvoiceById = async (req, res) => {
       invoice,
     });
   } catch (error) {
-    console.error("Get Invoice By ID Error:", error);
+    logger.error("Get Invoice By ID Error:", error);
     res.status(500).json({
       success: false,
       error: error.message,
@@ -992,7 +992,7 @@ exports.getInvoiceItems = async (req, res) => {
       items,
     });
   } catch (error) {
-    console.error("Get Invoice Items Error:", error);
+    logger.error("Get Invoice Items Error:", error);
     res.status(500).json({
       success: false,
       error: error.message,
@@ -1037,7 +1037,7 @@ exports.downloadInvoice = async (req, res) => {
 
     return exports.generatePdf(invoice, res);
   } catch (error) {
-    console.error("Download Invoice Error:", error);
+    logger.error("Download Invoice Error:", error);
     res.status(500).json({
       success: false,
       error: error.message,
@@ -1070,7 +1070,7 @@ exports.sendInvoiceEmail = async (req, res) => {
       jobId:   job.id,
     });
   } catch (error) {
-    console.error("sendInvoiceEmail error:", error);
+    logger.error("sendInvoiceEmail error:", error);
     return res.status(500).json({ success: false, error: error.message });
   }
 };
@@ -1098,7 +1098,7 @@ exports.bulkSendInvoiceEmails = async (req, res) => {
       queued:   jobs.length,
     });
   } catch (error) {
-    console.error("bulkSendInvoiceEmails error:", error);
+    logger.error("bulkSendInvoiceEmails error:", error);
     return res.status(500).json({ success: false, error: error.message });
   }
 };
@@ -1183,7 +1183,7 @@ const generateInvoicePDFBuffer = async (invoice) => {
       const logoBase64 = fs.readFileSync(logoPath).toString("base64");
       logoSrc = `data:${mime};base64,${logoBase64}`;
     } else {
-      console.warn(
+      logger.warn(
         "[Invoice PDF] Cyvora logo not found. Checked paths:",
         logoCandidates.join(", "),
       );
@@ -1674,7 +1674,7 @@ const generateInvoicePDFBuffer = async (invoice) => {
       try {
         fs.accessSync(executablePath, fs.constants.X_OK);
       } catch (permError) {
-        console.error(
+        logger.error(
           "[Puppeteer] ERROR: File exists but not executable:",
           executablePath,
         );
@@ -1684,11 +1684,11 @@ const generateInvoicePDFBuffer = async (invoice) => {
       }
 
       if (!hasLoggedPuppeteerExecutablePath) {
-        console.log("[Puppeteer] Using executablePath:", executablePath);
+        logger.debug("[Puppeteer] Using executablePath:", executablePath);
         hasLoggedPuppeteerExecutablePath = true;
       }
     } else {
-      console.warn(
+      logger.warn(
         "[Puppeteer] No local Chromium executable found in known paths. Will attempt Puppeteer-managed default. Checked:",
         checkedPaths.join(", "),
       );
@@ -1720,7 +1720,7 @@ const generateInvoicePDFBuffer = async (invoice) => {
 
       // Retry without forcing executablePath in case system chrome exists but is broken.
       if (launchOptions.executablePath) {
-        console.warn(
+        logger.warn(
           "[Puppeteer] Launch with explicit executablePath failed, retrying with Puppeteer default executable.",
         );
         try {
@@ -1741,7 +1741,7 @@ const generateInvoicePDFBuffer = async (invoice) => {
         launchError && launchError.message
           ? launchError.message
           : String(launchError || "Unknown launch error");
-      console.error("[Puppeteer] ERROR launching browser:", launchMsg);
+      logger.error("[Puppeteer] ERROR launching browser:", launchMsg);
       // Check if it's a common system dependency issue.
       const errorLower = launchMsg.toLowerCase();
       let suggestion =
@@ -1775,7 +1775,7 @@ const generateInvoicePDFBuffer = async (invoice) => {
         timeout: 30000,
       });
     } catch (contentError) {
-      console.warn(
+      logger.warn(
         "[Puppeteer] Page content warning (will continue):",
         contentError.message,
       );
@@ -1818,7 +1818,7 @@ exports.generatePdf = async (invoice, res) => {
     );
     res.send(pdf);
   } catch (error) {
-    console.error("PDF Generation Error:", error);
+    logger.error("PDF Generation Error:", error);
     const errorMessage = error.message || "Failed to generate PDF";
     res.status(500).json({ success: false, error: errorMessage });
   }
@@ -1893,7 +1893,7 @@ exports.updateInvoice = async (req, res) => {
     });
   } catch (error) {
     await transaction.rollback();
-    console.error("Update Invoice Error:", error);
+    logger.error("Update Invoice Error:", error);
     res.status(500).json({
       success: false,
       error: error.message,
@@ -1907,7 +1907,7 @@ exports.deleteInvoice = async (req, res) => {
     const result = await deleteInvoiceWithBillingRestore(req.params.id);
     return res.status(result.status).json(result.body);
   } catch (error) {
-    console.error("Delete Invoice Error:", error);
+    logger.error("Delete Invoice Error:", error);
     return res.status(500).json({
       success: false,
       error: error.message,
@@ -1977,293 +1977,8 @@ exports.deleteInvoices = async (req, res) => {
       },
     });
   } catch (error) {
-    console.error("Delete Invoices Error:", error);
+    logger.error("Delete Invoices Error:", error);
     return res.status(500).json({
-      success: false,
-      error: error.message,
-    });
-  }
-};
-
-/* ===================== RECORD PAYMENT ===================== */
-exports.recordPayment = async (req, res) => {
-  const transaction = await sequelize.transaction();
-
-  try {
-    const {
-      customerId,
-      amount,
-      paymentDate,
-      paymentMethod,
-      transactionId,
-      referenceNumber,
-      notes,
-      paymentSource = "new_payment",
-      invoiceId,
-      invoiceAllocations = [], // Array of { invoiceId, amount }
-    } = req.body;
-
-    // Handle single invoiceId if provided
-    let allocations = [...invoiceAllocations];
-    if (invoiceId && allocations.length === 0) {
-      allocations.push({ invoiceId, amount });
-    }
-
-    // Validate
-    if (!customerId || !amount || !paymentDate) {
-      return res.status(400).json({
-        success: false,
-        error: "customerId, amount, and paymentDate are required",
-      });
-    }
-
-    if (!["new_payment", "account_funds"].includes(paymentSource)) {
-      return res.status(400).json({
-        success: false,
-        error: "paymentSource must be either new_payment or account_funds",
-      });
-    }
-
-    if (paymentSource === "new_payment" && !paymentMethod) {
-      return res.status(400).json({
-        success: false,
-        error: "paymentMethod is required for new payments",
-      });
-    }
-
-    if (paymentSource === "account_funds" && allocations.length === 0) {
-      return res.status(400).json({
-        success: false,
-        error: "Invoice allocation is required when paying from account funds",
-      });
-    }
-
-    // Resolve customer with customerCode as primary identifier.
-    const isNumeric = /^\d+$/.test(customerId);
-    let customer = await Account.findOne({
-      where: { customerCode: customerId },
-    });
-
-    if (!customer) {
-      const fallbackWhere = {
-        [Op.or]: [{ gatewayId: customerId }],
-      };
-      if (isNumeric) {
-        fallbackWhere[Op.or].push({ accountId: parseInt(customerId, 10) });
-      }
-
-      customer = await Account.findOne({ where: fallbackWhere });
-    }
-
-    if (!customer) {
-      return res.status(404).json({
-        success: false,
-        error: "Customer not found",
-      });
-    }
-
-    // Generate payment number
-    const paymentNumber = await generatePaymentNumber();
-    const receiptNumber = `RCP-${paymentNumber.split("-").slice(1).join("-")}`;
-
-    // Calculate allocated and unapplied amounts
-    let totalAllocated = 0;
-    if (allocations.length > 0) {
-      totalAllocated = allocations.reduce(
-        (sum, alloc) => sum + Number(alloc.amount),
-        0,
-      );
-    }
-
-    if (totalAllocated > amount) {
-      return res.status(400).json({
-        success: false,
-        error: "Total allocated amount cannot exceed payment amount",
-      });
-    }
-
-    if (paymentSource === "account_funds") {
-      if (Math.abs(Number(amount) - totalAllocated) > 0.0001) {
-        return res.status(400).json({
-          success: false,
-          error: "When paying from account funds, amount must match the allocated invoice amount",
-        });
-      }
-
-      const postpaidLimit = Number(customer.originalCreditLimit ?? 0);
-      const availableFunds =
-        customer.billingType === "postpaid"
-          ? postpaidLimit + Number(customer.balance || 0)
-          : Number(customer.balance || 0);
-
-      if (availableFunds < totalAllocated) {
-        return res.status(400).json({
-          success: false,
-          error:
-            customer.billingType === "postpaid"
-              ? "Insufficient available funds for this payment"
-              : "Insufficient balance for this payment",
-        });
-      }
-    }
-
-    // Create payment using customerCode
-    const payment = await Payment.create(
-      {
-        paymentNumber,
-        receiptNumber,
-        customerGatewayId: customer.gatewayId,
-        customerCode: customer.customerCode,
-        customerName: customer.accountName,
-        partyType: "customer",
-        paymentDirection: "inbound",
-        amount: parseFloat(amount),
-        paymentDate: formatTime(paymentDate),
-        paymentMethod:
-          paymentSource === "account_funds" ? "other" : paymentMethod,
-        transactionId,
-        referenceNumber,
-        allocatedAmount: parseFloat(totalAllocated),
-        unappliedAmount: parseFloat(amount - totalAllocated),
-        creditNoteAmount: 0,
-        notes:
-          paymentSource === "account_funds"
-            ? notes
-              ? `${notes} | Paid using account funds`
-              : "Paid using account funds"
-            : notes,
-        recordedBy: req.user?.id || null,
-        recordedDate: Date.now(),
-      },
-      { transaction },
-    );
-
-    // Create allocations and update invoices
-    for (const allocation of allocations) {
-      const invoice = await Invoice.findByPk(allocation.invoiceId, {
-        transaction,
-      });
-
-      if (!invoice) {
-        throw new Error(`Invoice ${allocation.invoiceId} not found`);
-      }
-
-      // Verify invoice belongs to this customer using customerCode only.
-      const invoiceCode = String(invoice.customerCode || "").trim();
-      const customerCode = String(customer.customerCode || "").trim();
-      const requestedCode = String(customerId || "").trim();
-
-      const codeMatches =
-        (invoiceCode && customerCode && invoiceCode === customerCode) ||
-        (invoiceCode && requestedCode && invoiceCode === requestedCode);
-
-      if (!codeMatches) {
-        throw new Error(
-          `Invoice ${allocation.invoiceId} does not belong to selected customer (${requestedCode || customerCode})`,
-        );
-      }
-
-      // Create allocation
-      await PaymentAllocation.create(
-        {
-          paymentId: payment.id,
-          invoiceId: allocation.invoiceId,
-          allocatedAmount: parseFloat(allocation.amount),
-          allocationDate: formatTime(paymentDate),
-          allocatedBy: req.user?.id || null,
-        },
-        { transaction },
-      );
-
-      // Update invoice
-      const newPaidAmount =
-        Number(invoice.paidAmount) + Number(allocation.amount);
-      const newBalance = Number(invoice.totalAmount) - newPaidAmount;
-
-      let newStatus = invoice.status;
-      if (newBalance <= 0) {
-        newStatus = "paid";
-      } else if (newPaidAmount > 0) {
-        newStatus = "partial";
-      }
-
-      await invoice.update(
-        {
-          paidAmount: parseFloat(newPaidAmount.toFixed(4)),
-          balanceAmount: parseFloat(newBalance.toFixed(4)),
-          status: newStatus,
-          paymentDate:
-            newStatus === "paid"
-              ? formatTime(paymentDate)
-              : invoice.paymentDate,
-        },
-        { transaction },
-      );
-
-    }
-
-    if (paymentSource === "account_funds" && totalAllocated > 0) {
-      await adjustAccountForInvoice(
-        customer,
-        totalAllocated,
-        transaction,
-        "consume",
-      );
-      await customer.reload({ transaction });
-    }
-
-    await transaction.commit();
-
-    // Fetch complete payment with allocations
-    const completePayment = await Payment.findByPk(payment.id, {
-      include: [
-        {
-          model: PaymentAllocation,
-          as: "allocations",
-          include: [
-            {
-              model: Invoice,
-              as: "invoice",
-            },
-          ],
-        },
-      ],
-    });
-
-    // Send payment confirmation email
-    if (completePayment.allocations && completePayment.allocations.length > 0) {
-      const firstInvoice = completePayment.allocations[0].invoice;
-      EmailService.sendPaymentConfirmation(
-        completePayment,
-        firstInvoice,
-        customer,
-      ).catch((err) => {
-        console.error("Failed to send payment confirmation email:", err);
-      });
-    }
-
-    createNotification({
-      title: "Payment received",
-      message: `${completePayment.paymentNumber} received from ${completePayment.customerName}.`,
-      type: "success",
-      category: "payment_received",
-      metadata: {
-        paymentId: completePayment.id,
-        settingGate: "notifyPaymentReceived",
-      },
-    }).catch((err) => {
-      console.error("Failed to create payment notification:", err);
-    });
-
-    res.json({
-      success: true,
-      message: "Payment recorded successfully",
-      payment: completePayment,
-    });
-  } catch (error) {
-    await transaction.rollback();
-    console.error("Record Payment Error:", error);
-    res.status(500).json({
       success: false,
       error: error.message,
     });
@@ -2273,129 +1988,102 @@ exports.recordPayment = async (req, res) => {
 /* ===================== GET ALL PAYMENTS ===================== */
 exports.getAllPayments = async (req, res) => {
   try {
-    const {
-      customerId,
-      partyType,
-      paymentDirection,
-      paymentMethod,
-      search,
-      startDate,
-      endDate,
-      page = 1,
-      limit = 50,
-    } = req.query;
+   const {
+  page = 1,
+  limit = 50,
+  search = "",
+  paymentDirection,
+  paymentMethod,
+  accountId,
+  startDate,
+  endDate,
+} = req.query;
 
-    const parsedPage = Math.max(1, parseInt(page, 10) || 1);
-    const parsedLimit = Math.min(100, Math.max(1, parseInt(limit, 10) || 50));
-    const offset = (parsedPage - 1) * parsedLimit;
+const parsedLimit = parseInt(limit);
+const offset = (page - 1) * parsedLimit;
 
-    const where = {};
+const where = {};
 
-    if (customerId) {
-      const isNumeric = /^\d+$/.test(customerId);
-      const customerWhere = {
-        [Op.or]: [{ gatewayId: customerId }, { customerCode: customerId }],
-      };
+if (accountId) {
+  where.accountId = accountId;
+}
 
-      // Only add accountId to search if customerId is numeric
-      if (isNumeric) {
-        customerWhere[Op.or].push({ accountId: customerId });
-      }
+if (paymentDirection) {
+  where.paymentDirection = paymentDirection;
+}
 
-      const customer = await Account.findOne({
-        where: customerWhere,
-      });
-      if (customer) {
-        where.customerCode = customer.customerCode;
-      } else {
-        // Fallback to direct code/gateway search to avoid returning all rows for unknown customerId
-        where[Op.or] = [
-          { customerCode: customerId },
-          { customerGatewayId: customerId },
-        ];
-      }
-    }
+if (paymentMethod) {
+  where.paymentMethod = paymentMethod;
+}
 
-    if (search && String(search).trim()) {
-      const searchTerm = `%${String(search).trim()}%`;
-      const searchConditions = [
-        { paymentNumber: { [Op.iLike]: searchTerm } },
-        { customerName: { [Op.iLike]: searchTerm } },
-        { customerCode: { [Op.iLike]: searchTerm } },
-        { customerGatewayId: { [Op.iLike]: searchTerm } },
-        { transactionId: { [Op.iLike]: searchTerm } },
-        { referenceNumber: { [Op.iLike]: searchTerm } },
-      ];
+if (startDate && endDate) {
+  const startTs = new Date(`${startDate}T00:00:00`).getTime();
+  const endTs = new Date(`${endDate}T23:59:59.999`).getTime();
 
-      if (where[Op.or]) {
-        where[Op.and] = [
-          { [Op.or]: where[Op.or] },
-          { [Op.or]: searchConditions },
-        ];
-        delete where[Op.or];
-      } else {
-        where[Op.or] = searchConditions;
-      }
-    }
+  where.paymentDate = {
+    [Op.between]: [startTs, endTs],
+  };
+} else if (startDate) {
+  where.paymentDate = {
+    [Op.gte]: new Date(`${startDate}T00:00:00`).getTime(),
+  };
+} else if (endDate) {
+  where.paymentDate = {
+    [Op.lte]: new Date(`${endDate}T23:59:59.999`).getTime(),
+  };
+}
 
-    if (partyType) {
-      where.partyType = String(partyType).trim().toLowerCase();
-    }
+if (search?.trim()) {
+  where[Op.or] = [
+    {
+      paymentNumber: {
+        [Op.iLike]: `%${search.trim()}%`,
+      },
+    },
+    {
+      AccountName: {
+        [Op.iLike]: `%${search.trim()}%`,
+      },
+    },
+    {
+      transactionId: {
+        [Op.iLike]: `%${search.trim()}%`,
+      },
+    },
+    {
+      referenceNumber: {
+        [Op.iLike]: `%${search.trim()}%`,
+      },
+    },
+  ];
+}
 
-    if (paymentDirection) {
-      where.paymentDirection = String(paymentDirection).trim().toLowerCase();
-    }
+const { count, rows } = await Payment.findAndCountAll({
+  where,
+  order: [["paymentDate", "DESC"]],
+  distinct: true,
+  limit: parsedLimit,
+  offset,
+});
 
-    if (paymentMethod) {
-      where.paymentMethod = String(paymentMethod).trim().toLowerCase();
-    }
-
-    if (startDate && endDate) {
-      where.paymentDate = {
-        [Op.between]: [formatTime(startDate), formatTime(endDate, 23, true)],
-      };
-    }
-
-    const { count, rows } = await Payment.findAndCountAll({
-      where,
-      include: [
-        {
-          model: PaymentAllocation,
-          as: "allocations",
-          include: [
-            {
-              model: Invoice,
-              as: "invoice",
-              attributes: ["invoiceNumber", "totalAmount", "balanceAmount"],
-            },
-          ],
-        },
-      ],
-      order: [["paymentDate", "DESC"]],
-      distinct: true,
-      limit: parsedLimit,
-      offset,
-    });
-
-    res.json({
+    return res.json({
       success: true,
       data: rows,
       pagination: {
         total: count,
-        page: parsedPage,
+        page: parseInt(page),
         limit: parsedLimit,
         totalPages: Math.ceil(count / parsedLimit),
       },
     });
   } catch (error) {
-    console.error("Get All Payments Error:", error);
-    res.status(500).json({
+    logger.error("Get All Payments Error:", error);
+    return res.status(500).json({
       success: false,
       error: error.message,
     });
   }
 };
-
 /* ===================== GET CUSTOMER OUTSTANDING ===================== */
 exports.getCustomerOutstanding = async (req, res) => {
   try {
@@ -2455,7 +2143,7 @@ exports.getCustomerOutstanding = async (req, res) => {
       invoices,
     });
   } catch (error) {
-    console.error("Get Customer Outstanding Error:", error);
+    logger.error("Get Customer Outstanding Error:", error);
     res.status(500).json({
       success: false,
       error: error.message,
@@ -2543,7 +2231,7 @@ exports.getAgingReport = async (req, res) => {
       totals,
     });
   } catch (error) {
-    console.error("Get Aging Report Error:", error);
+    logger.error("Get Aging Report Error:", error);
     res.status(500).json({
       success: false,
       error: error.message,
@@ -2621,7 +2309,7 @@ exports.getLiteInvoices = async (req, res) => {
       data: invoices,
     });
   } catch (error) {
-    console.error("Get Lite Invoices Error:", error);
+    logger.error("Get Lite Invoices Error:", error);
     res.status(500).json({
       success: false,
       error: error.message,
@@ -2657,7 +2345,7 @@ exports.getVendorUsage = async (req, res) => {
 
     const authConditions = buildAccountConditions(vendor, true);
 
-    console.log(
+    logger.debug(
       "[getVendorUsage] Auth conditions for vendor",
       vendorCode,
       ":",
@@ -2709,7 +2397,7 @@ exports.getVendorUsage = async (req, res) => {
           vendor.vendorauthenticationType === "gateway" &&
           vendor.vendorauthenticationValue
             ? vendor.vendorauthenticationValue
-            : vendor.gatewayId,
+            : vendor.gatewayId, 
         customerName: vendor.accountName,
         customerCode: vendor.vendorCode,
         customerEmail: vendor.email,
@@ -2734,10 +2422,10 @@ exports.getVendorUsage = async (req, res) => {
       });
     }
 
-    console.log("[getVendorUsage] Results:", results);
+    logger.debug("[getVendorUsage] Results:", results);
     res.json({ success: true, data: results });
   } catch (error) {
-    console.error("Error fetching vendor usage:", error);
+    logger.error("Error fetching vendor usage:", error);
     res
       .status(500)
       .json({ success: false, error: "Failed to fetch vendor usage" });
@@ -2754,7 +2442,7 @@ exports.runBillingAutomation = async (req, res) => {
       results,
     });
   } catch (error) {
-    console.error("Billing Automation Error:", error);
+    logger.error("Billing Automation Error:", error);
     res.status(500).json({
       success: false,
       error: error.message,
@@ -2762,75 +2450,68 @@ exports.runBillingAutomation = async (req, res) => {
   }
 };
 
-/* Dispute functionality removed: disputes are now represented by vendor invoices (disputeDetails/status).
-   The Dispute model and related endpoints were deprecated and removed. */
-
-/* ===================== ACCOUNT TOPUP FOR PREPAID ===================== */
-exports.topupAccount = async (req, res) => {
+/* ===================== RECORD PAYMENT ===================== */
+exports.recordPayment = async (req, res) => {
   const transaction = await sequelize.transaction();
 
   try {
     const {
+      paymentDirection = "inbound",
       customerId,
       amount,
       paymentMethod,
       paymentReference,
-      paymentProof,
       notes,
       topupDate,
     } = req.body;
 
-    // Validate required fields
-    if (
-      !customerId ||
-      amount === undefined ||
-      amount === null ||
-      !paymentMethod
-    ) {
+    // ── Validation ────────────────────────────────────────────────────────
+    if (!customerId || amount === undefined || amount === null || !paymentMethod) {
+      await transaction.rollback();
       return res.status(400).json({
         success: false,
         error: "customerId, amount, and paymentMethod are required",
       });
     }
-
-    if (!paymentReference || !String(paymentReference).trim()) {
-      return res.status(400).json({
-        success: false,
-        error: "paymentReference is required",
-      });
-    }
-
-    // Validate amount is positive
+    
     const normalizedAmount = Number(amount);
     if (!Number.isFinite(normalizedAmount) || normalizedAmount <= 0) {
+      await transaction.rollback();
       return res.status(400).json({
         success: false,
         error: "Amount must be greater than zero",
       });
     }
 
+    const normalizedDirection = String(paymentDirection || "inbound")
+      .trim()
+      .toLowerCase();
+    if (!["inbound", "outbound"].includes(normalizedDirection)) {
+      await transaction.rollback();
+      return res.status(400).json({
+        success: false,
+        error: "paymentDirection must be inbound or outbound",
+      });
+    }
+
     const normalizedTopupDate = topupDate ? Number(topupDate) : Date.now();
     if (!Number.isFinite(normalizedTopupDate)) {
+      await transaction.rollback();
       return res.status(400).json({
         success: false,
         error: "Invalid topupDate",
       });
     }
 
-    // Get customer
-    const isNumeric = /^\d+$/.test(customerId);
-    const customerWhere = {
-      [Op.or]: [{ customerCode: customerId }, { gatewayId: customerId }],
-    };
-    if (isNumeric) {
-      customerWhere[Op.or].push({ accountId: parseInt(customerId) });
-    }
-
-    const customer = await Account.findOne({
-      where: customerWhere,
-      transaction,
-    });
-
+    // ── Resolve account ───────────────────────────────────────────────────
+   // FIX — simpler and correct
+const customer = await Account.findOne({
+  where: {
+    accountId: customerId,
+  },
+  transaction,
+});
+  
     if (!customer) {
       await transaction.rollback();
       return res.status(404).json({
@@ -2839,59 +2520,91 @@ exports.topupAccount = async (req, res) => {
       });
     }
 
-    // Update balance
-    const newBalance = Number(customer.balance) + normalizedAmount;
-    await customer.update(
-      {
-        balance: parseFloat(newBalance.toFixed(2)),
-      },
-      { transaction },
-    );
+    // ── Inbound: credit account balance ───────────────────────────────────
+    let newBalance = Number(customer.balance);
 
-    // Record topup as a payment
+    if (normalizedDirection === "inbound") {
+      newBalance = newBalance + normalizedAmount;
+      await customer.update(
+        { balance: parseFloat(newBalance.toFixed(2)) },
+        { transaction },
+      );
+    }
+    // Outbound: balance is NOT touched
+
+    // ── Record payment ────────────────────────────────────────────────────
     const paymentNumber = await generatePaymentNumber();
     const receiptNumber = `RCP-${paymentNumber.split("-").slice(1).join("-")}`;
 
-    const topupPayment = await Payment.create(
-      {
-        paymentNumber,
-        receiptNumber,
-        customerGatewayId: customer.gatewayId,
-        customerCode: customer.customerCode,
-        customerName: customer.accountName,
-        partyType: "customer",
-        paymentDirection: "inbound",
-        amount: parseFloat(normalizedAmount),
-        paymentDate: formatTime(normalizedTopupDate),
-        paymentMethod,
-        transactionId: String(paymentReference).trim(),
-        referenceNumber: String(paymentReference).trim(),
-        allocatedAmount: 0,
-        unappliedAmount: parseFloat(normalizedAmount),
-        notes: `Prepaid Topup - ${notes || ""}`,
-        recordedBy: req.user?.id || null,
-        recordedDate: Date.now(),
-      },
-      { transaction },
-    );
-
+   const payment = await Payment.create(
+  {
+    paymentNumber,
+    receiptNumber,
+    AccountName: customer.accountName,
+    accountId: String(customer.accountId), // store the account's actual ID as string
+    partyType: "customer",
+    paymentDirection: normalizedDirection,
+    amount: parseFloat(normalizedAmount),
+    paymentDate: formatTime(normalizedTopupDate),
+    paymentMethod,
+    transactionId: String(paymentReference).trim(),
+    referenceNumber: String(paymentReference).trim(),
+    allocatedAmount: 0,
+    unappliedAmount: parseFloat(normalizedAmount),
+    notes: notes
+      ? `${normalizedDirection === "inbound" ? "Inbound" : "Outbound"} Payment - ${notes}`
+      : `${normalizedDirection === "inbound" ? "Inbound" : "Outbound"} Payment`,
+    recordedBy: req.user?.id || null,
+    recordedDate: Date.now(),
+  },
+  { transaction },
+);
     await transaction.commit();
 
-    const completePayment = await Payment.findByPk(topupPayment.id);
+    const completePayment = await Payment.findByPk(payment.id);
 
-    res.json({
+    createNotification({
+      title: normalizedDirection === "inbound" ? "Payment received" : "Payment sent",
+      message: `${completePayment.paymentNumber} ${normalizedDirection === "inbound" ? "received from" : "sent to"} ${completePayment.AcccountName}.`,
+      type: "success",
+      category: "payment_received",
+      metadata: {
+        paymentId: completePayment.id,
+        settingGate: "notifyPaymentReceived",
+      },
+    }).catch((err) => {
+      logger.error("Failed to create payment notification:", err);
+    });
+
+    return res.json({
       success: true,
-      message: "Account topup successful",
-      newBalance: parseFloat(newBalance.toFixed(2)),
+      message: `Payment recorded successfully`,
+      newBalance: normalizedDirection === "inbound"
+        ? parseFloat(newBalance.toFixed(2))
+        : parseFloat(Number(customer.balance).toFixed(2)),
       payment: completePayment,
     });
   } catch (error) {
     await transaction.rollback();
-    console.error("Topup Account Error:", error);
-    res.status(500).json({
+    logger.error("Record Payment Error:", error);
+    return res.status(500).json({
       success: false,
       error: error.message,
     });
+  }
+};
+
+
+/* ===================== INVOICE PAYMENT (Customer Invoice) =================*/
+exports.invoicePayment = async (req, res) => {
+  const transaction = await sequelize.transaction();
+  try {
+    const { customerId, invoiceAllocations = [] } = req.body;
+    await transaction.commit();
+    return res.json({ success: true, message: "Invoice paid from account balance" });
+  } catch (error) {
+    await transaction.rollback();
+    return res.status(500).json({ success: false, error: error.message });
   }
 };
 

@@ -5,6 +5,7 @@ const { Op } = require('sequelize');
 const CDR = require('../models/CDR');
 const { getGlobalSettings } = require('./system-settings');
 const { createNotification } = require('./notification-service');
+const logger = require('../utils/logger');
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -104,17 +105,17 @@ class CDRRetentionService {
     // swallowed silently and always surface in the process error log.
     this._cronTask = cron.schedule('10 1 * * *', () => {
       this.runCleanup({ trigger: 'cron' }).catch((err) => {
-        console.error('[CDRRetention] Unhandled error in cron cleanup:', err);
+        logger.error('[CDRRetention] Unhandled error in cron cleanup:', err);
       });
     });
 
     setTimeout(() => {
       this.runCleanup({ trigger: 'startup' }).catch((err) => {
-        console.error('[CDRRetention] Unhandled error in startup cleanup:', err);
+        logger.error('[CDRRetention] Unhandled error in startup cleanup:', err);
       });
     }, STARTUP_CLEANUP_DELAY_MS);
 
-    console.log('[CDRRetention] Scheduler initialised — daily at 01:10 server time.');
+    logger.debug('[CDRRetention] Scheduler initialised — daily at 01:10 server time.');
   }
 
   /**
@@ -128,7 +129,7 @@ class CDRRetentionService {
     }
     this.started = false;
     globalThis.__cdrRetentionSchedulerStarted = false;
-    console.log('[CDRRetention] Scheduler stopped.');
+    logger.debug('[CDRRetention] Scheduler stopped.');
   }
 
   /**
@@ -148,7 +149,7 @@ class CDRRetentionService {
 
     // ── Guard: concurrent run ──────────────────────────────────────────────
     if (this.running) {
-      console.warn(
+      logger.warn(
         `[CDRRetention] Skipped ${trigger} cleanup — previous run still in progress.`,
       );
       return { skipped: true, reason: 'already-running', trigger };
@@ -157,7 +158,7 @@ class CDRRetentionService {
     // ── Guard: minimum gap between runs ───────────────────────────────────
     if (!force && this.lastRunAt && (now - this.lastRunAt) < MIN_CLEANUP_GAP_MS) {
       const waitSec = Math.ceil((MIN_CLEANUP_GAP_MS - (now - this.lastRunAt)) / 1000);
-      console.warn(
+      logger.warn(
         `[CDRRetention] Skipped ${trigger} cleanup — minimum gap not reached ` +
         `(${waitSec}s remaining).`,
       );
@@ -169,7 +170,7 @@ class CDRRetentionService {
     const startedAt = Date.now();
 
     try {
-      console.log(`[CDRRetention] Starting cleanup (trigger: ${trigger})`);
+      logger.debug(`[CDRRetention] Starting cleanup (trigger: ${trigger})`);
 
       // ── Load & validate settings ─────────────────────────────────────────
       const settings = await getGlobalSettings();
@@ -189,7 +190,7 @@ class CDRRetentionService {
       // potentially delete records that are not yet eligible.
       const cutoff = buildUtcCutoff(retentionDays);
 
-      console.log(
+      logger.debug(
         `[CDRRetention] Retention policy: ${retentionDays} days | ` +
         `Cutoff (UTC): ${cutoff.toISOString()}`,
       );
@@ -205,7 +206,7 @@ class CDRRetentionService {
 
       // BUG FIX: log completion regardless of deletedCount so operators can
       // confirm the job ran, even on quiet nights with nothing to delete.
-      console.log(
+      logger.debug(
         `[CDRRetention] Cleanup complete — deleted ${deletedCount} record(s) ` +
         `in ${durationMs}ms (trigger: ${trigger}).`,
       );
@@ -227,7 +228,7 @@ class CDRRetentionService {
           },
         }).catch((notifyErr) => {
           // Non-fatal: log but do not throw — the cleanup itself succeeded.
-          console.error('[CDRRetention] Failed to create notification:', notifyErr);
+          logger.error('[CDRRetention] Failed to create notification:', notifyErr);
         });
       }
 
@@ -243,7 +244,7 @@ class CDRRetentionService {
     } catch (err) {
       // Re-throw so the cron .catch() / caller sees the failure,
       // but always emit a structured log entry first.
-      console.error(
+      logger.error(
         `[CDRRetention] Cleanup failed (trigger: ${trigger}):`,
         err.message,
       );

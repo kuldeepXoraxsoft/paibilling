@@ -2,6 +2,7 @@ const cron = require('node-cron');
 const { Op } = require('sequelize');
 const Notification = require('../models/Notification');
 const NotificationRead = require('../models/NotificationRead');
+const logger = require('../utils/logger');
 
 class NotificationRetentionService {
   constructor() {
@@ -21,7 +22,7 @@ class NotificationRetentionService {
     // Run once shortly after startup.
     setTimeout(() => {
       this.runCleanup().catch((error) => {
-        console.error('Initial notification retention cleanup failed:', error.message);
+        logger.error('Initial notification retention cleanup failed:', error.message);
       });
     }, 20000);
 
@@ -62,7 +63,7 @@ class NotificationRetentionService {
     });
 
     if (deletedCount > 0) {
-      console.log(`Notification retention cleanup: deleted ${deletedCount} records older than ${this.retentionDays} days`);
+      logger.debug(`Notification retention cleanup: deleted ${deletedCount} records older than ${this.retentionDays} days`);
     }
 
     return {

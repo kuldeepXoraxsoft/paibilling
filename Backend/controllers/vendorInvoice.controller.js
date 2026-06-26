@@ -17,6 +17,7 @@ const {
   getInitialLastBillingDate,
   normalizeDateOnly,
 } = require('../utils/CalendarBillingCalculator');
+const logger = require('../utils/logger');
 
 const parseStoredFilePaths = (rawValue) => {
   if (!rawValue) return [];
@@ -64,7 +65,7 @@ const removeFileSafe = async (storedPathOrAbsolutePath) => {
     await fs.promises.unlink(resolvedPath);
   } catch (error) {
     if (error.code !== 'ENOENT') {
-      console.warn('Failed to remove vendor invoice file:', resolvedPath, error.message);
+      logger.warn('Failed to remove vendor invoice file:', resolvedPath, error.message);
     }
   }
 };
@@ -204,7 +205,7 @@ const recalculateVendorBillingDatesAfterDelete = async (account, deletedInvoice,
       { transaction },
     );
   } catch (err) {
-    console.error('recalcVendorBillingDatesAfterDelete:error', err);
+    logger.error('recalcVendorBillingDatesAfterDelete:error', err);
     throw err;
   }
 };
@@ -337,7 +338,7 @@ const fetchVendorUsage = async (account, startDate, endDate) => {
       failedCalls: totalCalls - completedCalls,
     };
   } catch (error) {
-    console.error('Error fetching vendor usage:', error);
+    logger.error('Error fetching vendor usage:', error);
     return { totalCost: 0, totalCalls: 0, completedCalls: 0, failedCalls: 0 };
   }
 };
@@ -419,7 +420,7 @@ exports.previewVendorUsage = async (req, res) => {
       usageComparison,
     });
   } catch (error) {
-    console.error('Error previewing vendor usage:', error);
+    logger.error('Error previewing vendor usage:', error);
     return res.status(500).json({
       success: false,
       message: 'Failed to preview vendor usage',
@@ -587,7 +588,7 @@ exports.createVendorInvoice = async (req, res) => {
         );
         disputeEmailSent = true;
       } catch (mailError) {
-        console.error('Failed to send dispute email for vendor invoice:', mailError);
+        logger.error('Failed to send dispute email for vendor invoice:', mailError);
       }
     }
 
@@ -603,7 +604,7 @@ exports.createVendorInvoice = async (req, res) => {
   } catch (error) {
     if (transaction) await transaction.rollback();
     await cleanupUploadedFiles(uploadedFiles);
-    console.error('Error creating vendor invoice:', error);
+    logger.error('Error creating vendor invoice:', error);
 
     if (error instanceof UniqueConstraintError) {
       return res.status(409).json({
@@ -704,7 +705,7 @@ exports.getVendorInvoices = async (req, res) => {
       },
     });
   } catch (error) {
-    console.error('Error fetching vendor invoices:', error);
+    logger.error('Error fetching vendor invoices:', error);
     res.status(500).json({ message: 'Failed to fetch vendor invoices', error: error.message });
   }
 };
@@ -748,7 +749,7 @@ exports.getVendorInvoiceFiles = async (req, res) => {
       },
     });
   } catch (error) {
-    console.error('Error fetching vendor invoice files:', error);
+    logger.error('Error fetching vendor invoice files:', error);
     return res.status(500).json({ message: 'Failed to fetch vendor invoice files', error: error.message });
   }
 };
@@ -791,7 +792,7 @@ exports.downloadVendorInvoiceFile = async (req, res) => {
 
     return res.download(absolutePath, safeName);
   } catch (error) {
-    console.error('Error downloading vendor invoice file:', error);
+    logger.error('Error downloading vendor invoice file:', error);
     return res.status(500).json({ message: 'Failed to download vendor invoice file', error: error.message });
   }
 };
@@ -825,7 +826,7 @@ exports.deleteVendorInvoiceFile = async (req, res) => {
       data: { invoiceId: invoice.id, filePaths: storedPaths },
     });
   } catch (error) {
-    console.error('Error deleting vendor invoice file:', error);
+    logger.error('Error deleting vendor invoice file:', error);
     return res.status(500).json({ message: 'Failed to delete vendor invoice file', error: error.message });
   }
 };
@@ -872,7 +873,7 @@ exports.addVendorInvoiceFiles = async (req, res) => {
     });
   } catch (error) {
     await cleanupUploadedFiles(uploadedFiles);
-    console.error('Error uploading files to vendor invoice:', error);
+    logger.error('Error uploading files to vendor invoice:', error);
     return res.status(500).json({ message: 'Failed to upload files to vendor invoice', error: error.message });
   }
 };
@@ -963,24 +964,23 @@ exports.updateVendorInvoice = async (req, res) => {
     });
   } catch (error) {
     await transaction.rollback();
-    console.error('Error updating vendor invoice:', error);
+    logger.error('Error updating vendor invoice:', error);
     return res.status(500).json({ message: 'Failed to update vendor invoice', error: error.message });
   }
 };
 
+/* ===================== UPDATE VENDOR INVOICE STATUS (Mark as Paid) ========= */
 exports.updateVendorInvoiceStatus = async (req, res) => {
   const transaction = await sequelize.transaction();
   try {
     const { id } = req.params;
     const {
       status,
-      paymentMethod,
-      paymentDate,
-      transactionId,
-      referenceNumber,
-      notes,
       creditNoteAmount,
+      paymentDate,    // stored on the invoice for reference only
+      notes,
     } = req.body || {};
+
     const normalizedStatus = status == null ? '' : String(status).trim().toLowerCase();
 
     const invoice = await VendorInvoice.findByPk(id, { transaction });
@@ -989,40 +989,36 @@ exports.updateVendorInvoiceStatus = async (req, res) => {
       return res.status(404).json({ message: 'Vendor invoice not found' });
     }
 
-    if (normalizedStatus && !['pending', 'disputed', 'paid'].includes(normalizedStatus)) {
+    if (!['pending', 'disputed', 'paid'].includes(normalizedStatus)) {
       await transaction.rollback();
       return res.status(400).json({ message: 'Invalid vendor invoice status' });
     }
 
     if (String(invoice.status).toLowerCase() === 'paid') {
       await transaction.rollback();
-      return res.status(409).json({ message: 'Payment already recorded for this vendor invoice' });
+      return res.status(409).json({ message: 'Vendor invoice is already marked as paid' });
     }
 
-    if (normalizedStatus && normalizedStatus !== 'paid') {
+    // Non-paid status transitions (e.g. disputed → pending guard)
+    if (normalizedStatus !== 'paid') {
       const currentStatus = String(invoice.status || '').toLowerCase();
       if (currentStatus === 'disputed' && normalizedStatus === 'pending') {
-        console.warn('Blocked vendor invoice status downgrade (disputed -> pending)', {
-          invoiceId: invoice.id,
-          actorId: req.user?.id || null,
-        });
         await transaction.rollback();
         return res.status(409).json({
           message: 'Disputed vendor invoices cannot be moved back to pending automatically',
         });
       }
-
       invoice.status = normalizedStatus;
       await invoice.save({ transaction });
       await transaction.commit();
-      return res.status(200).json({ message: 'Vendor invoice status updated successfully', invoice });
+      return res.status(200).json({
+        success: true,
+        message: 'Vendor invoice status updated successfully',
+        invoice,
+      });
     }
 
-    if (!paymentMethod) {
-      await transaction.rollback();
-      return res.status(400).json({ message: 'paymentMethod is required to record vendor payment' });
-    }
-
+    // ── Mark as Paid ──────────────────────────────────────────────────────────
     const normalizedCreditNoteAmount = Number(creditNoteAmount || 0);
     if (Number.isNaN(normalizedCreditNoteAmount) || normalizedCreditNoteAmount < 0) {
       await transaction.rollback();
@@ -1035,74 +1031,31 @@ exports.updateVendorInvoiceStatus = async (req, res) => {
       return res.status(400).json({ message: 'creditNoteAmount cannot exceed the invoice grand total' });
     }
 
-    const existingPayment = await Payment.findOne({
-      where: {
-        vendorInvoiceId: invoice.id,
-        partyType: 'vendor',
-        paymentDirection: 'outbound',
-      },
-      transaction,
-    });
-
-    if (existingPayment) {
-      await transaction.rollback();
-      return res.status(409).json({ message: 'Payment already exists for this vendor invoice' });
-    }
-
-    const account = await Account.findByPk(invoice.vendorId, { transaction });
     const payableAmount = parseFloat((invoiceGrandTotal - normalizedCreditNoteAmount).toFixed(4));
-    const normalizedPaymentDate = parsePaymentDate(paymentDate);
 
     invoice.status = 'paid';
     invoice.creditNoteAmount = parseFloat(normalizedCreditNoteAmount.toFixed(2));
+    if (notes) invoice.notes = notes;
+    // Store paymentDate on the invoice itself for reference (no Payment record)
+    if (paymentDate) invoice.paymentDate = paymentDate;
+
     await invoice.save({ transaction });
-
-    const paymentNumber = await generatePaymentNumber();
-    const computedNotes = notes
-      ? `${notes}${normalizedCreditNoteAmount > 0 ? ` | Credit note applied: ${normalizedCreditNoteAmount.toFixed(2)}` : ''}`
-      : `Vendor payment for invoice ${invoice.invoiceNumber}${normalizedCreditNoteAmount > 0 ? ` (Credit note: ${normalizedCreditNoteAmount.toFixed(2)})` : ''}`;
-
-    await Payment.create(
-      {
-        paymentNumber,
-        receiptNumber: `VND-${paymentNumber.split('-').slice(1).join('-')}`,
-        customerGatewayId: account?.gatewayId || invoice.vendorCode || String(invoice.vendorId || invoice.id),
-        customerCode: invoice.vendorCode,
-        customerName: account?.accountName || invoice.vendorCode,
-        partyType: 'vendor',
-        paymentDirection: 'outbound',
-        amount: payableAmount,
-        currency: invoice.currency || account?.currency || 'USD',
-        paymentDate: normalizedPaymentDate,
-        paymentMethod,
-        transactionId: transactionId || `VENDOR-PAY-${invoice.invoiceNumber}`,
-        referenceNumber: referenceNumber || invoice.invoiceNumber,
-        allocatedAmount: payableAmount,
-        unappliedAmount: 0,
-        creditNoteAmount: parseFloat(normalizedCreditNoteAmount.toFixed(2)),
-        notes: computedNotes,
-        vendorInvoiceId: invoice.id,
-        recordedBy: req.user?.id || null,
-        recordedDate: Date.now(),
-      },
-      { transaction },
-    );
-
     await transaction.commit();
 
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
-      message: 'Vendor payment recorded successfully',
+      message: 'Vendor invoice marked as paid',
       invoice,
-      payment: {
-        amount: payableAmount,
+      summary: {
+        invoiceAmount: invoiceGrandTotal,
         creditNoteAmount: parseFloat(normalizedCreditNoteAmount.toFixed(2)),
+        payableAmount,
       },
     });
   } catch (error) {
     await transaction.rollback();
-    console.error('Error updating vendor invoice status:', error);
-    res.status(500).json({ message: 'Failed to record vendor payment', error: error.message });
+    logger.error('Error updating vendor invoice status:', error);
+    return res.status(500).json({ message: 'Failed to update vendor invoice status', error: error.message });
   }
 };
 
@@ -1146,7 +1099,7 @@ exports.deleteVendorInvoice = async (req, res) => {
 });
   } catch (error) {
     await transaction.rollback();
-    console.error('Error deleting vendor invoice:', error);
+    logger.error('Error deleting vendor invoice:', error);
     res.status(500).json({ message: 'Failed to delete vendor invoice', error: error.message });
   }
 };

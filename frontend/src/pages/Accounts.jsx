@@ -39,13 +39,11 @@ import {
   FiArrowUp,
   FiUpload,
   FiEye,
-  FiDollarSign,
 } from "react-icons/fi";
 import DataTable from "../components/DataTable";
 import useNotify from "../utils/notify";
 import ConfirmDialog from "../components/modals/ConfirmDialog";
 import CreateAccountModal from "../components/modals/Accounts/CreateAccountModal";
-import TopupModal from "../components/modals/Accounts/TopupModal";
 import BulkAccountUploadModal from "../components/modals/Accounts/BulkAccountUploadModal";
 import {
   fetchCustomers,
@@ -163,7 +161,6 @@ const Accounts = () => {
   const { user } = useAuth();
   const isAdmin = user?.role === "admin";
 
-  // ── owner filter: non-admins are always scoped to themselves ──────────────
   const selfOwnerValue = String(user?.id ?? "");
   const initialOwnerFilter = isAdmin ? "all" : selfOwnerValue;
 
@@ -173,7 +170,7 @@ const Accounts = () => {
   const [pagination,    setPagination]    = useState({ total: 0, page: 1, limit: 25, totalPages: 1 });
 
   // ── search ────────────────────────────────────────────────────────────────
-  const [searchTerm,     setSearchTerm]     = useState("");
+  const [searchTerm,      setSearchTerm]      = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
 
   // ── pagination ────────────────────────────────────────────────────────────
@@ -184,19 +181,16 @@ const Accounts = () => {
   const [roleFilter,        setRoleFilter]        = useState("all");
   const [statusFilter,      setStatusFilter]      = useState("all");
   const [billingTypeFilter, setBillingTypeFilter] = useState("all");
-  // BUG FIX: initialize ownerFilter to the correct value immediately
-  const [ownerFilter, setOwnerFilter] = useState(initialOwnerFilter);
+  const [ownerFilter,       setOwnerFilter]       = useState(initialOwnerFilter);
 
   // ── modals / selection ────────────────────────────────────────────────────
-  const [isModalOpen,          setIsModalOpen]          = useState(false);
-  const [isDeleteOpen,         setIsDeleteOpen]         = useState(false);
-  const [isTopupModalOpen,     setIsTopupModalOpen]     = useState(false);
+  const [isModalOpen,           setIsModalOpen]           = useState(false);
+  const [isDeleteOpen,          setIsDeleteOpen]          = useState(false);
   const [isBulkUploadModalOpen, setIsBulkUploadModalOpen] = useState(false);
-  const [selectedCustomer,     setSelectedCustomer]     = useState(null);
-  const [selectedAccountForTopup, setSelectedAccountForTopup] = useState(null);
-  const [accountModalMode,     setAccountModalMode]     = useState("create");
-  const [formData,             setFormData]             = useState(BLANK_FORM);
-  const [cdrStats,             setCdrStats]             = useState(DEFAULT_CDR_STATS);
+  const [selectedCustomer,      setSelectedCustomer]      = useState(null);
+  const [accountModalMode,      setAccountModalMode]      = useState("create");
+  const [formData,              setFormData]              = useState(BLANK_FORM);
+  const [cdrStats,              setCdrStats]              = useState(DEFAULT_CDR_STATS);
 
   // ── loading flags ─────────────────────────────────────────────────────────
   const [loading,       setLoading]       = useState(false);
@@ -236,13 +230,11 @@ const Accounts = () => {
     if (!user) return;
 
     if (!isAdmin) {
-      // Non-admins only ever see themselves — filter stays locked to selfOwnerValue
       setAccountOwners([{
         id:         user.id,
         first_name: user.firstName ?? user.first_name ?? "",
         last_name:  user.lastName  ?? user.last_name  ?? "",
       }]);
-      // ownerFilter is already initialised to selfOwnerValue; no update needed
       return;
     }
 
@@ -320,7 +312,6 @@ const Accounts = () => {
     setRoleFilter("all");
     setStatusFilter("all");
     setBillingTypeFilter("all");
-    // BUG FIX: non-admins reset to their own ID, not "all"
     setOwnerFilter(initialOwnerFilter);
     setPage(1);
   }, [initialOwnerFilter]);
@@ -346,11 +337,10 @@ const Accounts = () => {
     setIsModalOpen(true);
   }, []);
 
-  const handleAddNew  = useCallback(() => openModal("create"), [openModal]);
-  const handleEdit    = useCallback((row) => openModal("edit", row),   [openModal]);
-  const handleView    = useCallback((row) => openModal("view", row),   [openModal]);
-  const handleDelete  = useCallback((row) => { setSelectedCustomer(row); setIsDeleteOpen(true); }, []);
-  const handleTopup   = useCallback((row) => { setSelectedAccountForTopup(row); setIsTopupModalOpen(true); }, []);
+  const handleAddNew = useCallback(() => openModal("create"), [openModal]);
+  const handleEdit   = useCallback((row) => openModal("edit", row), [openModal]);
+  const handleView   = useCallback((row) => openModal("view", row), [openModal]);
+  const handleDelete = useCallback((row) => { setSelectedCustomer(row); setIsDeleteOpen(true); }, []);
 
   const handleAccountRoleChange = useCallback((role) => {
     setFormData((prev) => ({
@@ -411,12 +401,6 @@ const Accounts = () => {
       setLoading(false);
     }
   }, [selectedCustomer, loadCustomers, toast]);
-
-  const handleTopupSuccess = useCallback((newBalance) => {
-    const safe = Number.isFinite(Number(newBalance)) ? Number(newBalance) : 0;
-    toast({ title: "Topup successful", description: `Account balance updated to $${safe.toFixed(2)}`, status: "success", duration: 3000, isClosable: true });
-    loadCustomers();
-  }, [loadCustomers, toast]);
 
   // ── row helpers ───────────────────────────────────────────────────────────
   const getRowBg = useCallback((row) => {
@@ -487,7 +471,7 @@ const Accounts = () => {
       isNumeric: true,
       render: (value) => (
         <Text fontWeight="medium" textAlign="right" color={parseFloat(value) < 0 ? "red.600" : "green.600"}>
-          ${parseFloat(value ?? 0).toFixed(2)}
+          ${parseFloat(value ?? 0).toFixed(4)}
         </Text>
       ),
     },
@@ -496,20 +480,18 @@ const Accounts = () => {
       header: "Last Billing",
       maxWidth: "100px",
       render: (value, row) => {
-  const role = String(row.accountRole ?? "").toLowerCase();
-  const cust = row.customerLastBillingDate ?? row.lastbillingdate ?? "-";
-  return <Text fontSize="sm">{cust}</Text>;
-},
+        const cust = row.customerLastBillingDate ?? row.lastbillingdate ?? "-";
+        return <Text fontSize="sm">{cust}</Text>;
+      },
     },
     {
       key: "nextbillingdate",
       header: "Next Billing",
       maxWidth: "100px",
-     render: (value, row) => {
-  const role = String(row.accountRole ?? "").toLowerCase();
-  const cust = row.customerNextBillingDate ?? row.nextbillingdate ?? "-";
-  return <Text fontSize="sm">{cust}</Text>;
-},
+      render: (value, row) => {
+        const cust = row.customerNextBillingDate ?? row.nextbillingdate ?? "-";
+        return <Text fontSize="sm">{cust}</Text>;
+      },
     },
   ], [userMap]);
 
@@ -522,7 +504,7 @@ const Accounts = () => {
           title="Accounts Management"
           description="Manage customers, vendors, resellers and agents"
           rightContent={
-            <Flex align={{ base: "start", md: "center" }} direction ="row" gap={2} w={{ base: "auto", md: "auto" }}>
+            <Flex align={{ base: "start", md: "center" }} direction="row" gap={2} w={{ base: "auto", md: "auto" }}>
               {isAdmin && (
                 <Button borderRadius="6px" leftIcon={<FiUpload />} colorScheme="blue" variant="solid"
                   onClick={() => setIsBulkUploadModalOpen(true)} size="sm" isDisabled>
@@ -540,12 +522,12 @@ const Accounts = () => {
         />
 
         {/* Stats */}
-        <Grid templateColumns={{ base: "repeat(2, 1fr)", lg: "repeat(5, 1fr)" }} gap={4}>
+        <Grid templateColumns={{ base: "repeat(2, 1fr)", lg: "repeat(4, 1fr)" }} gap={4}>
           {[
-            { label: "Active Accounts",  value: customers.filter((c) => c.active === true).length },
-            { label: "Customers",        value: customers.filter((c) => c.accountRole === "customer").length },
-            { label: "Vendors",          value: customers.filter((c) => c.accountRole === "vendor").length },
-            { label: "Bilateral",        value: customers.filter((c) => c.accountRole === "both").length },
+            { label: "Active Accounts", value: customers.filter((c) => c.active === true).length },
+            { label: "Customers",       value: customers.filter((c) => c.accountRole === "customer").length },
+            { label: "Vendors",         value: customers.filter((c) => c.accountRole === "vendor").length },
+            { label: "Bilateral",       value: customers.filter((c) => c.accountRole === "both").length },
           ].map(({ label, value }) => (
             <Box key={label} p={4} px={5} bg="gray.50" borderRadius="lg" border="1px solid" borderColor="gray.200" shadow="sm">
               <Text fontSize="xs" fontWeight="500" color="gray.600" letterSpacing="wider" textTransform="uppercase" mb={1}>{label}</Text>
@@ -559,59 +541,57 @@ const Accounts = () => {
 
         {/* Filters */}
         <Flex
-  align={{ base: "stretch", md: "center" }}
-  direction="row"
-  gridColumn={2}
-  gap={2}
-  w="full"
-  wrap="wrap"
->
-  <Select size="sm" w={{ base: "calc(50% - 4px)", md: "170px" }} value={roleFilter}
-    onChange={(e) => { setRoleFilter(e.target.value); setPage(1); }}>
-    <option value="all">All Account Type</option>
-    {accountRoleOptions.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
-  </Select>
+          align={{ base: "stretch", md: "center" }}
+          direction="row"
+          gap={2}
+          w="full"
+          wrap="wrap"
+        >
+          <Select size="sm" w={{ base: "calc(50% - 4px)", md: "170px" }} value={roleFilter}
+            onChange={(e) => { setRoleFilter(e.target.value); setPage(1); }}>
+            <option value="all">All Account Type</option>
+            {accountRoleOptions.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
+          </Select>
 
-  <Select size="sm" w={{ base: "calc(50% - 4px)", md: "150px" }} value={statusFilter}
-    onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }}>
-    <option value="all">All Status</option>
-    {statusOptions.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
-  </Select>
+          <Select size="sm" w={{ base: "calc(50% - 4px)", md: "150px" }} value={statusFilter}
+            onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }}>
+            <option value="all">All Status</option>
+            {statusOptions.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
+          </Select>
 
-  <Select size="sm" w={{ base: "calc(50% - 4px)", md: "170px" }} value={billingTypeFilter}
-    onChange={(e) => { setBillingTypeFilter(e.target.value); setPage(1); }}>
-    <option value="all">All Billing Types</option>
-    {billingTypeOptions.map((b) => <option key={b.value} value={b.value}>{b.label}</option>)}
-  </Select>
+          <Select size="sm" w={{ base: "calc(50% - 4px)", md: "170px" }} value={billingTypeFilter}
+            onChange={(e) => { setBillingTypeFilter(e.target.value); setPage(1); }}>
+            <option value="all">All Billing Types</option>
+            {billingTypeOptions.map((b) => <option key={b.value} value={b.value}>{b.label}</option>)}
+          </Select>
 
-  <Select size="sm" w={{ base: "calc(50% - 4px)", md: "190px" }} value={ownerFilter}
-    onChange={(e) => { setOwnerFilter(e.target.value); setPage(1); }}
-    isDisabled={!isAdmin || ownersLoading}>
-    {ownerOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-  </Select>
+          <Select size="sm" w={{ base: "calc(50% - 4px)", md: "190px" }} value={ownerFilter}
+            onChange={(e) => { setOwnerFilter(e.target.value); setPage(1); }}
+            isDisabled={!isAdmin || ownersLoading}>
+            {ownerOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+          </Select>
 
-  <InputGroup size="sm" flex={1} minW={{ base: "200px", md: "250px" }} maxW={{ base: "100%", md: "250px" }}>
-    <InputLeftElement pointerEvents="none"><Icon as={FiSearch} color="blue.500" /></InputLeftElement>
-    <Input w="100%" placeholder="Search by account name..." value={searchTerm}
-      onChange={(e) => setSearchTerm(e.target.value)}
-      border="none" pl={8} pr={searchTerm ? 10 : 4}
-      _placeholder={{ color: "gray.600", fontSize: "sm" }}
-      _focus={{ outline: "none", boxShadow: "none" }} />
-    {searchTerm && (
-      <InputRightElement>
-        <IconButton aria-label="Clear search" icon={<FiX />} size="xs" variant="ghost"
-          color="gray.500" _hover={{ color: "red.500", bg: "red.50" }}
-          onClick={() => setSearchTerm("")} />
-      </InputRightElement>
-    )}
-  </InputGroup>
+          <InputGroup size="sm" flex={1} minW={{ base: "200px", md: "250px" }} maxW={{ base: "100%", md: "250px" }}>
+            <InputLeftElement pointerEvents="none"><Icon as={FiSearch} color="blue.500" /></InputLeftElement>
+            <Input w="100%" placeholder="Search by account name..." value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              border="none" pl={8} pr={searchTerm ? 10 : 4}
+              _placeholder={{ color: "gray.600", fontSize: "sm" }}
+              _focus={{ outline: "none", boxShadow: "none" }} />
+            {searchTerm && (
+              <InputRightElement>
+                <IconButton aria-label="Clear search" icon={<FiX />} size="xs" variant="ghost"
+                  color="gray.500" _hover={{ color: "red.500", bg: "red.50" }}
+                  onClick={() => setSearchTerm("")} />
+              </InputRightElement>
+            )}
+          </InputGroup>
 
-  <Button colorScheme="red"  size="sm" variant="outline"
-    // w={{ base: "full", md: "auto" }}
-    onClick={handleClearFilters} isDisabled={!isFiltersActive}>
-    Clear Filters
-  </Button>
-</Flex>
+          <Button colorScheme="red" size="sm" variant="outline"
+            onClick={handleClearFilters} isDisabled={!isFiltersActive}>
+            Clear Filters
+          </Button>
+        </Flex>
 
         {/* Table */}
         <DataTable
@@ -629,12 +609,10 @@ const Accounts = () => {
           onPageSizeChange={(size) => { setPageSize(size); setPage(1); }}
           isPaginationDisabled={loading}
           rowActions={(row) => (
-            <>
-              <Button size="xs" colorScheme="green" variant="ghost" leftIcon={<FiDollarSign />} onClick={() => handleTopup(row)}>
-                TopUp
-              </Button>
+            <HStack spacing={2}>
               <IconButton size="xs" colorScheme="gray" variant="ghost" icon={<FiEye />} onClick={() => handleView(row)} />
-            </>
+              <IconButton size="xs" colorScheme="blue" variant="ghost" icon={<FiEdit2 />} onClick={() => handleEdit(row)} />
+            </HStack>
           )}
           striped
           height="calc(100vh - 350px)"
@@ -652,12 +630,6 @@ const Accounts = () => {
           cdrStats={cdrStats}
           users={accountOwners}
           currentUser={user}
-        />
-        <TopupModal
-          isOpen={isTopupModalOpen}
-          onClose={() => setIsTopupModalOpen(false)}
-          account={selectedAccountForTopup}
-          onTopupSuccess={handleTopupSuccess}
         />
         <BulkAccountUploadModal
           isOpen={isBulkUploadModalOpen}

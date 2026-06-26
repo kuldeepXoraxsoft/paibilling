@@ -5,6 +5,7 @@ const net       = require('net');
 const { spawn } = require('child_process');
 const CDR       = require('../models/CDR');
 const { createNotification } = require('./notification-service');
+const logger = require('../utils/logger');
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -197,7 +198,7 @@ async function getActiveTables(pool, globalCursor) {
     [maxRows] = await pool.query(unionSql);
   } catch (err) {
     // Fallback: if UNION fails (e.g. too many tables), include all tables.
-    console.warn(`[getActiveTables] UNION query failed, including all tables: ${err.message}`);
+    logger.warn(`[getActiveTables] UNION query failed, including all tables: ${err.message}`);
     return allTables;
   }
 
@@ -227,7 +228,7 @@ async function queuePending(sourceId, tableName, flownos) {
       { ignoreDuplicates: true }
     );
   } catch (err) {
-    console.error(
+    logger.error(
       `[MySQLCDRFetcher:${sourceId}] queuePending error on ${tableName}:`,
       err.message
     );
@@ -307,7 +308,7 @@ async function fetchAndInsertTable(pool, sourceId, tableName, globalCursor) {
     );
     if (maxRow?.mx != null) tableMaxFlowno = BigInt(maxRow.mx);
   } catch (err) {
-    console.warn(
+    logger.warn(
       `[MySQLCDRFetcher:${sourceId}] Could not fetch MAX(flowno) for ${tableName}: ${err.message}`
     );
   }
@@ -315,14 +316,14 @@ async function fetchAndInsertTable(pool, sourceId, tableName, globalCursor) {
   // If this table's highest flowno is already <= the global cursor, it is
   // fully consumed. Skip all phases — nothing new to read.
   if (tableMaxFlowno <= globalCursor) {
-    console.log(
+    logger.debug(
       `[MySQLCDRFetcher:${sourceId}] ${tableName} fully consumed ` +
       `(MAX flowno ${tableMaxFlowno} <= cursor ${globalCursor}), skipping`
     );
     return { fetched: 0, inserted: 0, highestCompletedFlowno: globalCursor };
   }
 
-  console.log(
+  logger.debug(
     `[MySQLCDRFetcher:${sourceId}] Processing ${tableName} | ` +
     `cursor=${globalCursor} | tableMax=${tableMaxFlowno}`
   );
@@ -346,7 +347,7 @@ async function fetchAndInsertTable(pool, sourceId, tableName, globalCursor) {
           [pendingCursor.toString(), FETCH_BATCH_SIZE]
         );
       } catch (err) {
-        console.error(
+        logger.error(
           `[MySQLCDRFetcher:${sourceId}] PRE-SCAN error on ${tableName}:`,
           err.message
         );
@@ -357,7 +358,7 @@ async function fetchAndInsertTable(pool, sourceId, tableName, globalCursor) {
 
       await queuePending(sourceId, tableName, ongoingRows.map(r => r.flowno));
 
-      console.log(
+      logger.debug(
         `[MySQLCDRFetcher:${sourceId}] Queued ${ongoingRows.length} ` +
         `ongoing flowno(s) into pending_cdrs from ${tableName}`
       );
@@ -389,7 +390,7 @@ async function fetchAndInsertTable(pool, sourceId, tableName, globalCursor) {
         [cursor.toString(), FETCH_BATCH_SIZE]
       );
     } catch (err) {
-      console.error(
+      logger.error(
         `[MySQLCDRFetcher:${sourceId}] PHASE A query error on ${tableName} ` +
         `at cursor ${cursor}: ${err.message} — will retry next poll`
       );
@@ -411,7 +412,7 @@ async function fetchAndInsertTable(pool, sourceId, tableName, globalCursor) {
     }
 
     if (rejected.length) {
-      console.warn(
+      logger.warn(
         `[MySQLCDRFetcher:${sourceId}] PHASE A: ${rejected.length} row(s) in ${tableName} ` +
         `passed SQL filter but rejected by mapRowToCDR — queuing to pending_cdrs. ` +
         `flowno range: ${rejected[0]}..${rejected[rejected.length - 1]}`
@@ -425,7 +426,7 @@ async function fetchAndInsertTable(pool, sourceId, tableName, globalCursor) {
         totalInserted += inserted;
       }
     } catch (err) {
-      console.error(
+      logger.error(
         `[MySQLCDRFetcher:${sourceId}] PHASE A insert error on ${tableName} ` +
         `at cursor ${cursor}: ${err.message} — will retry next poll`
       );
@@ -451,7 +452,7 @@ async function fetchAndInsertTable(pool, sourceId, tableName, globalCursor) {
   }
 
   if (totalFetched > 0) {
-    console.log(
+    logger.debug(
       `[MySQLCDRFetcher:${sourceId}] ${tableName}: ` +
       `fetched ${totalFetched}, inserted ${totalInserted}, ` +
       `cursor advanced to ${highestCompletedFlowno} (tableMax=${tableMaxFlowno})`
@@ -484,7 +485,7 @@ async function fetchAndInsertTable(pool, sourceId, tableName, globalCursor) {
         );
         nowResolved = nowResolved.concat(chunkRows);
       } catch (err) {
-        console.error(
+        logger.error(
           `[MySQLCDRFetcher:${sourceId}] PHASE B chunk query error for ${tableName}:`,
           err.message
         );
@@ -500,7 +501,7 @@ async function fetchAndInsertTable(pool, sourceId, tableName, globalCursor) {
         const recovered = await bulkInsertCDRs(mapped);
         totalInserted += recovered;
         if (recovered > 0) {
-          console.log(
+          logger.debug(
             `[MySQLCDRFetcher:${sourceId}] Recovered ${recovered} ` +
             `previously-pending CDR(s) from ${tableName}`
           );
@@ -517,14 +518,14 @@ async function fetchAndInsertTable(pool, sourceId, tableName, globalCursor) {
             where: { source_id: sourceId, table_name: tableName, flowno: chunk },
           });
         } catch (err) {
-          console.error(
+          logger.error(
             `[MySQLCDRFetcher:${sourceId}] PHASE B destroy error for ${tableName}:`,
             err.message
           );
         }
       }
 
-      console.log(
+      logger.debug(
         `[MySQLCDRFetcher:${sourceId}] Cleared ${resolvedFlownos.length} ` +
         `resolved flowno(s) from pending_cdrs for ${tableName}`
       );
@@ -532,7 +533,7 @@ async function fetchAndInsertTable(pool, sourceId, tableName, globalCursor) {
 
     const stillPending = pendingFlownos.length - nowResolved.length;
     if (stillPending > 0) {
-      console.log(
+      logger.debug(
         `[MySQLCDRFetcher:${sourceId}] ${stillPending} flowno(s) still ` +
         `in-progress in ${tableName}`
       );
@@ -599,7 +600,7 @@ class MySQLCDRFetcher {
     process.on('SIGTERM', this._onProcessExit);
 
     this.start().catch((err) => {
-      console.error(`[MySQLCDRFetcher:${this.sourceId}] Failed to start:`, err.message);
+      logger.error(`[MySQLCDRFetcher:${this.sourceId}] Failed to start:`, err.message);
     });
   }
 
@@ -610,7 +611,7 @@ class MySQLCDRFetcher {
     if (!this.config.useSshTunnel) required.unshift('host');
     const missing = required.filter((key) => !this.config[key]);
     if (missing.length) {
-      console.warn(`[MySQLCDRFetcher:${this.sourceId}] Disabled — missing config: ${missing.join(', ')}`);
+      logger.warn(`[MySQLCDRFetcher:${this.sourceId}] Disabled — missing config: ${missing.join(', ')}`);
       return;
     }
 
@@ -620,7 +621,7 @@ class MySQLCDRFetcher {
       ? `127.0.0.1:${this.config.tunnelLocalPort}`
       : `${this.config.host}:${this.config.port}`;
 
-    console.log(
+    logger.debug(
       `[MySQLCDRFetcher:${this.sourceId}] ` +
       `mode=${this.config.useSshTunnel ? 'ssh-tunnel' : 'direct'} ` +
       `db=${this.config.database} mysql=${dbAddr}`
@@ -638,9 +639,9 @@ class MySQLCDRFetcher {
       const conn = await this.pool.getConnection();
       await conn.ping();
       conn.release();
-      console.log(`[MySQLCDRFetcher:${this.sourceId}] Connected to source DB`);
+      logger.debug(`[MySQLCDRFetcher:${this.sourceId}] Connected to source DB`);
     } catch (err) {
-      console.error(`[MySQLCDRFetcher:${this.sourceId}] Cannot connect to source DB:`, err.message);
+      logger.error(`[MySQLCDRFetcher:${this.sourceId}] Cannot connect to source DB:`, err.message);
     }
 
     setTimeout(() => {
@@ -648,7 +649,7 @@ class MySQLCDRFetcher {
       this._interval = setInterval(() => this._poll(), POLL_INTERVAL_MS);
     }, STARTUP_DELAY_MS);
 
-    console.log(
+    logger.debug(
       `[MySQLCDRFetcher:${this.sourceId}] Fetcher started — ` +
       `polling every ${POLL_INTERVAL_MS / 1000}s`
     );
@@ -658,7 +659,7 @@ class MySQLCDRFetcher {
     if (this._interval) { clearInterval(this._interval); this._interval = null; }
     if (this.pool) {
       this.pool.end().catch(err =>
-        console.error(`[MySQLCDRFetcher:${this.sourceId}] Error closing pool:`, err)
+        logger.error(`[MySQLCDRFetcher:${this.sourceId}] Error closing pool:`, err)
       );
       this.pool = null;
     }
@@ -671,7 +672,7 @@ class MySQLCDRFetcher {
     process.off('SIGTERM', this._onProcessExit);
     this.started      = false;
     this._tunnelReady = false;
-    console.log(`[MySQLCDRFetcher:${this.sourceId}] Fetcher stopped`);
+    logger.debug(`[MySQLCDRFetcher:${this.sourceId}] Fetcher stopped`);
   }
 
   _createPool() {
@@ -730,7 +731,7 @@ class MySQLCDRFetcher {
 
     const portInUse = await this._canConnectLocalPort(this.config.tunnelLocalPort);
     if (portInUse) {
-      console.log(
+      logger.debug(
         `[MySQLCDRFetcher:${this.sourceId}] ` +
         `Reusing existing tunnel on localhost:${this.config.tunnelLocalPort}`
       );
@@ -765,7 +766,7 @@ class MySQLCDRFetcher {
 
       this._sshTunnelProcess.stderr.on('data', (chunk) => {
         const msg = String(chunk || '').trim();
-        if (msg) console.error(`[MySQLCDRFetcher:${this.sourceId}] SSH tunnel: ${msg}`);
+        if (msg) logger.error(`[MySQLCDRFetcher:${this.sourceId}] SSH tunnel: ${msg}`);
       });
 
       this._sshTunnelProcess.once('exit', (code) => {
@@ -773,7 +774,7 @@ class MySQLCDRFetcher {
         this._tunnelReady      = false;
 
         if (this.started) {
-          console.warn(
+          logger.warn(
             `[MySQLCDRFetcher:${this.sourceId}] SSH tunnel exited ` +
             `(code=${code}), restarting in ${SSH_TUNNEL_RESTART_DELAY / 1000}s...`
           );
@@ -783,11 +784,11 @@ class MySQLCDRFetcher {
               await this._waitForTunnelPort();
               this._createPool();
               this._tunnelReady = true;
-              console.log(
+              logger.debug(
                 `[MySQLCDRFetcher:${this.sourceId}] SSH tunnel restored and pool recreated`
               );
             } catch (err) {
-              console.error(
+              logger.error(
                 `[MySQLCDRFetcher:${this.sourceId}] Failed to restore SSH tunnel:`,
                 err.message
               );
@@ -800,7 +801,7 @@ class MySQLCDRFetcher {
     spawnTunnel();
     await this._waitForTunnelPort();
     this._tunnelReady = true;
-    console.log(
+    logger.debug(
       `[MySQLCDRFetcher:${this.sourceId}] ` +
       `SSH tunnel ready on localhost:${this.config.tunnelLocalPort}`
     );
@@ -810,12 +811,12 @@ class MySQLCDRFetcher {
     const now = Date.now();
 
     if (this.running) {
-      console.warn(`[MySQLCDRFetcher:${this.sourceId}] Skipped — previous poll still running`);
+      logger.warn(`[MySQLCDRFetcher:${this.sourceId}] Skipped — previous poll still running`);
       return;
     }
     if (this.lastRunAt && (now - this.lastRunAt) < MIN_POLL_GAP_MS) return;
     if (!this._tunnelReady) {
-      console.warn(`[MySQLCDRFetcher:${this.sourceId}] Skipped — SSH tunnel not ready`);
+      logger.warn(`[MySQLCDRFetcher:${this.sourceId}] Skipped — SSH tunnel not ready`);
       return;
     }
 
@@ -825,7 +826,7 @@ class MySQLCDRFetcher {
     try {
       await this._fetchAndInsert();
     } catch (err) {
-      console.error(`[MySQLCDRFetcher:${this.sourceId}] Poll error:`, err.message);
+      logger.error(`[MySQLCDRFetcher:${this.sourceId}] Poll error:`, err.message);
     } finally {
       this.running = false;
     }
@@ -851,20 +852,20 @@ class MySQLCDRFetcher {
     try {
       tables = await getActiveTables(this.pool, globalCursor);
     } catch (err) {
-      console.error(
+      logger.error(
         `[MySQLCDRFetcher:${this.sourceId}] Failed to discover active tables: ${err.message}`
       );
       return;
     }
 
     if (!tables.length) {
-      console.log(
+      logger.debug(
         `[MySQLCDRFetcher:${this.sourceId}] No new rows above cursor ${globalCursor}`
       );
       return;
     }
 
-    console.log(
+    logger.debug(
       `[MySQLCDRFetcher:${this.sourceId}] Active tables: [${tables.join(', ')}] | cursor=${globalCursor}`
     );
 
@@ -893,7 +894,7 @@ class MySQLCDRFetcher {
     // Persist checkpoint once after all tables — reflects everything committed.
     if (highestSeen > globalCursor) {
       await saveGlobalCheckpoint(this.sourceId, highestSeen);
-      console.log(
+      logger.debug(
         `[MySQLCDRFetcher:${this.sourceId}] Global checkpoint advanced ` +
         `${globalCursor} → ${highestSeen}`
       );
@@ -902,26 +903,26 @@ class MySQLCDRFetcher {
     const durationMs = Date.now() - startedAt;
 
     if (totalInserted > 0) {
-      console.log(
+      logger.debug(
         `[MySQLCDRFetcher:${this.sourceId}] ` +
         `Fetched ${totalFetched} row(s), inserted ${totalInserted} NEW in ${durationMs}ms`
       );
-      await createNotification({
-        title:    'CDR sync complete',
-        message:  `${totalInserted} new CDR(s) imported from ${this.sourceId}`,
-        type:     'info',
-        category: 'cdr-sync',
-        metadata: { totalFetched, totalInserted, sourceId: this.sourceId, durationMs },
-      }).catch(err =>
-        console.error(`[MySQLCDRFetcher:${this.sourceId}] Notification error:`, err)
-      );
+      // await createNotification({
+      //   title:    'CDR sync complete',
+      //   message:  `${totalInserted} new CDR(s) imported from ${this.sourceId}`,
+      //   type:     'info',
+      //   category: 'cdr-sync',
+      //   metadata: { totalFetched, totalInserted, sourceId: this.sourceId, durationMs },
+      // }).catch(err =>
+      //   logger.error(`[MySQLCDRFetcher:${this.sourceId}] Notification error:`, err)
+      // );
     } else if (totalFetched > 0) {
-      console.log(
+      logger.debug(
         `[MySQLCDRFetcher:${this.sourceId}] ` +
         `Fetched ${totalFetched} row(s), 0 new (all already stored) in ${durationMs}ms`
       );
     } else {
-      console.log(
+      logger.debug(
         `[MySQLCDRFetcher:${this.sourceId}] No new completed rows above cursor ${globalCursor}`
       );
     }

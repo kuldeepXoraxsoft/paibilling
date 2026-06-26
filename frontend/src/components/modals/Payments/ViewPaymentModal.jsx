@@ -63,8 +63,8 @@ const ViewPaymentModal = ({ isOpen, onClose, payment }) => {
                     <Icon as={FiUser} />
                     <Text fontSize="xs" fontWeight="bold" textTransform="uppercase">Account Name</Text>
                   </HStack>
-                  <Text fontWeight="bold">{payment.customerName}</Text>
-                  <Text fontSize="sm" color="gray.600">{payment.customerGatewayId}</Text>
+                  <Text fontWeight="bold">{payment.AccountName}</Text>
+                  <Text fontSize="sm" color="gray.600">{payment.accountId}</Text>
                 </Box>
 
                 <Box>

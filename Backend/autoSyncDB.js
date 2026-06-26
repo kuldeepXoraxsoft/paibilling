@@ -1,7 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 require('dotenv').config({ path: path.join(__dirname, '.env') });
-
+import logger from './utils/logger.js';
 const sequelize = require('./models/db');
 
 function loadAllModels() {
@@ -15,7 +15,7 @@ function loadAllModels() {
     require(path.join(modelsDir, file));
   }
 
-  console.log(`Loaded ${modelFiles.length} model files`);
+  logger.info(`Loaded ${modelFiles.length} model files`);
 }
 
 function tableToString(tableName) {
@@ -71,7 +71,7 @@ async function applyMissingColumnsAndIndexes() {
     try {
       tableDescription = await queryInterface.describeTable(tableName);
     } catch (error) {
-      console.log(`[${tableLabel}] table missing, creating via sync`);
+      logger.info(`[${tableLabel}] table missing, creating via sync`);
       await model.sync({ alter: false });
       tableDescription = await queryInterface.describeTable(tableName);
     }
@@ -83,7 +83,7 @@ async function applyMissingColumnsAndIndexes() {
         const columnDefinition = sanitizeAttributeForAddColumn(attribute);
         await queryInterface.addColumn(tableName, columnName, columnDefinition);
         addedColumns += 1;
-        console.log(`[${tableLabel}] added missing column: ${columnName}`);
+        logger.info(`[${tableLabel}] added missing column: ${columnName}`);
       }
     }
 
@@ -107,11 +107,11 @@ async function applyMissingColumnsAndIndexes() {
       try {
         await queryInterface.addIndex(tableName, indexDef);
         addedIndexes += 1;
-        console.log(`[${tableLabel}] added missing index: ${indexDef.name}`);
+        logger.info(`[${tableLabel}] added missing index: ${indexDef.name}`);
       } catch (error) {
         const msg = String(error && error.message ? error.message : error);
         if (msg.includes('already exists') || msg.includes('duplicate')) {
-          console.log(`[${tableLabel}] index exists, skipped: ${indexDef.name}`);
+          logger.info(`[${tableLabel}] index exists, skipped: ${indexDef.name}`);
         } else {
           throw error;
         }
@@ -119,37 +119,37 @@ async function applyMissingColumnsAndIndexes() {
     }
   }
 
-  console.log(`Additive sync summary: ${addedColumns} column(s), ${addedIndexes} index(es) added.`);
+  logger.info(`Additive sync summary: ${addedColumns} column(s), ${addedIndexes} index(es) added.`);
 }
 
 
 async function autoSyncDatabase() {
   try {
-    console.log('Starting AUTO database sync...');
-    console.log(`Target DB: ${process.env.DB_HOST}:${process.env.DB_PORT}/${process.env.DB_NAME}`);
+    logger.info('Starting AUTO database sync...');
+    logger.info(`Target DB: ${process.env.DB_HOST}:${process.env.DB_PORT}/${process.env.DB_NAME}`);
 
     loadAllModels();
 
     await sequelize.authenticate();
-    console.log('Database connection OK');
+    logger.info('Database connection OK');
 
     // Step 1: Ensure all tables exist.
     await sequelize.sync({ force: false, alter: false });
-    console.log('Base table sync completed');
+    logger.info('Base table sync completed');
 
     const pendingCdrModel = sequelize.models.PendingCDR;
     if (pendingCdrModel) {
       await pendingCdrModel.sync({ alter: true });
-      console.log('✓ pending_cdrs table synced');
+      logger.info('✓ pending_cdrs table synced');
     }
 
     // Step 2: Add any missing columns/indexes from model definitions.
     await applyMissingColumnsAndIndexes();
 
-    console.log('SUCCESS Auto sync finished with latest additive schema updates.');
+    logger.info('SUCCESS Auto sync finished with latest additive schema updates.');
     process.exit(0);
   } catch (error) {
-    console.error('ERROR Auto sync failed:', error);
+    logger.error('ERROR Auto sync failed:', error);
     process.exit(1);
   }
 }

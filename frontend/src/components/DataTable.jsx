@@ -312,35 +312,15 @@ const DataTable = ({
                         <Flex justify="center" align="center">
                           {typeof rowActions === 'function' && rowActions(item)}
 
-                          {(onView || onEdit || onDelete) && (
-                            <Menu placement="bottom-end" isLazy>
-                              <MenuButton
-                                as={IconButton}
-                                icon={<FiMoreVertical />}
-                                variant="ghost"
-                                size="sm"
-                                borderRadius="full"
-                                aria-label="Actions"
-                                _hover={{ bg: actionMenuBg }}
-                              />
-                              <MenuList minW="170px" boxShadow="lg" py={2}>
-                                {onView && (
-                                  <MenuItem icon={<FiEye size={14} />} onClick={() => onView(item)} color="gray.600">
-                                    View Details
-                                  </MenuItem>
-                                )}
-                                {onEdit && (
-                                  <MenuItem icon={<FiEdit2 size={14} />} onClick={() => onEdit(item)} color="gray.600">
-                                    Edit Account
-                                  </MenuItem>
-                                )}
-                                {onDelete && (
-                                  <MenuItem icon={<FiTrash2 size={14} />} onClick={() => onDelete(item)} color="red.500">
-                                    Delete Account
-                                  </MenuItem>
-                                )}
-                              </MenuList>
-                            </Menu>
+                          {(onDelete) && (
+                            <IconButton
+                              size="xs"
+                              colorScheme="red"
+                              variant="ghost"
+                              icon={<FiTrash2 />}
+                              onClick={() => onDelete(item)}
+                              aria-label="Delete"
+                            />  
                           )}
                         </Flex>
                       </Td>

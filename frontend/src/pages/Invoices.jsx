@@ -61,7 +61,7 @@ import {
 } from "react-icons/fi";
 import ViewInvoiceModal from "../components/modals/CustomerInvoices/ViewInvoiceModal";
 import GenerateInvoiceModal from "../components/modals/CustomerInvoices/GenerateInvoiceModal";
-import RecordPaymentModal from "../components/modals/Payments/RecordPaymentModal";
+import RecordPaymentModal from "../components/modals/CustomerInvoices/invoicePaymentmodal";
 import SendInvoiceEmailModal from "../components/modals/CustomerInvoices/SendInvoiceEmailModal";
 import ConfirmDialog from "../components/modals/ConfirmDialog";
 import {
@@ -71,7 +71,7 @@ import {
   fetchReportAccounts,
   deleteInvoice as apiDeleteInvoice,
   deleteInvoices as apiDeleteInvoices,
-  recordPayment,
+  invoicePayment,
   downloadInvoice,
   sendInvoiceEmail,
   runBillingAutomation,
@@ -108,7 +108,7 @@ const DEFAULT_GENERATE_FORM = {
 
 const DEFAULT_PAYMENT_FORM = {
   customerId:      "",
-  paymentSource:   "new_payment",
+  paymentSource:   "account_funds", // "account_funds" | "new_payment"
   amount:          "",
   paymentDate:     format(new Date(), "yyyy-MM-dd"),
   paymentMethod:   "bank_transfer",
@@ -450,10 +450,11 @@ const Invoices = () => {
 
   // ── Record payment click ───────────────────────────────────────────────────
   const onRecordPaymentClick = useCallback((invoice) => {
+    
     setPaymentForm((prev) => ({
       ...prev,
-      customerId:    invoice.customerCode ?? invoice.customerGatewayId ?? "",
-      paymentSource: "new_payment",
+      customerId:    invoice.customerCode,
+      paymentSource: "account_funds", // default to account_funds for invoice payments
       invoiceId:     invoice.id,
       amount:        invoice.balanceAmount,
     }));
@@ -559,37 +560,61 @@ const Invoices = () => {
 
   // ── Record payment submit ──────────────────────────────────────────────────
   const handleRecordPayment = useCallback(async () => {
-    if (isRecordingPayment) return;
-    setIsRecordingPayment(true);
-    try {
-      const paymentData = {
-        customerId:      paymentForm.customerId,
-        paymentSource:   paymentForm.paymentSource,
-        amount:          parseFloat(paymentForm.amount),
-        paymentDate:     paymentForm.paymentDate,
-        paymentMethod:   paymentForm.paymentMethod, 
-        transactionId:   paymentForm.transactionId,
-        referenceNumber: paymentForm.referenceNumber,
-        notes:           paymentForm.notes,
-      };
-      if (paymentForm.invoiceId) {
-        paymentData.invoiceAllocations = [{ invoiceId: paymentForm.invoiceId, amount: parseFloat(paymentForm.amount) }];
-      }
-
-      const response = await recordPayment(paymentData);
-      if (response.success) {
-        toast({ title: "Payment recorded", description: `Payment ${response.payment.paymentNumber} recorded successfully`, status: "success", duration: 3000, isClosable: true });
-        loadData();
-        setIsPaymentModalOpen(false);
-        setPaymentForm(DEFAULT_PAYMENT_FORM);
-      }
-    } catch (error) {
-      console.error("Error recording payment:", error);
-      toast({ title: "Error recording payment", description: error.message, status: "error", duration: 3000, isClosable: true });
-    } finally {
-      setIsRecordingPayment(false);
+  if (isRecordingPayment) return;
+  setIsRecordingPayment(true);
+  try {
+    const paymentData = {
+      customerId:      paymentForm.customerId,
+      paymentSource:   paymentForm.paymentSource,   // "new_payment" | "account_funds"
+      amount:          parseFloat(paymentForm.amount),
+      paymentDate:     paymentForm.paymentDate,
+      paymentMethod:   paymentForm.paymentMethod,
+      transactionId:   paymentForm.transactionId,
+      referenceNumber: paymentForm.referenceNumber,
+      notes:           paymentForm.notes,
+    };
+ 
+    // Always send allocations so the backend can link payment → invoice
+    if (paymentForm.invoiceId) {
+      paymentData.invoiceAllocations = [
+        { invoiceId: paymentForm.invoiceId, amount: parseFloat(paymentForm.amount) },
+      ];
     }
-  }, [isRecordingPayment, paymentForm, toast, loadData]);
+ 
+    // invoicePayment  →  POST /billing/invoice-payments
+    //   new_payment   → creates Payment record + allocates to invoice
+    //   account_funds → debits balance + marks invoice paid, NO Payment record
+    const response = await invoicePayment(paymentData);
+ 
+    if (response.success) {
+      // response.payment is null when paymentSource === "account_funds"
+      const paymentNumber = response.payment?.paymentNumber;
+      toast({
+        title:       "Payment recorded",
+        description: paymentNumber
+          ? `Payment ${paymentNumber} recorded successfully`
+          : "Invoice paid from account balance",
+        status:      "success",
+        duration:    3000,
+        isClosable:  true,
+      });
+      loadData();
+      setIsPaymentModalOpen(false);
+      setPaymentForm(DEFAULT_PAYMENT_FORM);
+    }
+  } catch (error) {
+    console.error("Error recording payment:", error);
+    toast({
+      title:       "Error recording payment",
+      description: error.message,
+      status:      "error",
+      duration:    3000,
+      isClosable:  true,
+    });
+  } finally {
+    setIsRecordingPayment(false);
+  }
+}, [isRecordingPayment, paymentForm, toast, loadData]);
 
   // ── Auto-generate invoices ─────────────────────────────────────────────────
   const handleAutoGenerateInvoices = useCallback(async () => {

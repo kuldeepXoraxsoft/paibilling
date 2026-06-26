@@ -16,6 +16,7 @@ const {
   toStoredRelativePath,
   normalizeStoredPath,
 } = require('../config/storage');
+const logger = require('../utils/logger');
 
 const accountDocMaxFileSizeMb = Math.max(1, Number(process.env.MAX_ACCOUNT_DOCUMENT_FILE_MB));
 const accountDocMaxFileSize = accountDocMaxFileSizeMb * 1024 * 1024;
@@ -58,7 +59,7 @@ const removeStoredFileSafe = async (storedPathOrAbsolutePath) => {
     await fs.promises.unlink(resolvedPath);
   } catch (error) {
     if (error.code !== 'ENOENT') {
-      console.warn('Failed to delete account document:', resolvedPath, error.message);
+      logger.warn('Failed to delete account document:', resolvedPath, error.message);
     }
   }
 };
@@ -650,7 +651,7 @@ router.get('/:id/documents/:documentId/download', async (req, res) => {
     const fileName = target.originalName || target.filePath.split('/').pop();
     res.download(resolvedPath, fileName);
   } catch (err) {
-    console.error('Error downloading document:', err.message);
+    logger.error('Error downloading document:', err.message);
     return res.status(400).json({ error: err.message });
   }
 });
@@ -677,7 +678,7 @@ router.get('/:id/documents/:documentId/view', async (req, res) => {
     const fileName = target.originalName || target.filePath.split('/').pop();
     res.sendFile(resolvedPath, { headers: { 'Content-Disposition': 'inline; filename="' + fileName + '"' } });
   } catch (err) {
-    console.error('Error viewing document:', err.message);
+    logger.error('Error viewing document:', err.message);
     return res.status(400).json({ error: err.message });
   }
 });

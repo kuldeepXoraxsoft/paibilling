@@ -30,11 +30,10 @@
     <div class="header">SMTP Connectivity — Test Message</div>
 
     <div class="box">
-      <p>Hi,</p>
-      <p>This is a lightweight test email confirming SMTP connectivity and template rendering.</p>
+      <p>This is a test email confirming SMTP connectivity</p>
 
       <div class="kv"><strong>Message:</strong> <%= message || 'SMTP connected' %></div>
-      <div class="kv"><strong>Profile:</strong> <%= profile || 'management' %></div>
+      <div class="kv"><strong>Profile:</strong> <%= profile %></div>
       <div class="kv"><strong>Host:</strong> <%= host || '' %></div>
       <div class="kv"><strong>Port:</strong> <%= port || '' %></div>
       <div class="kv"><strong>SMTP User:</strong> <%= smtpUser || '' %></div>
@@ -55,8 +54,6 @@
         <img src="<%= logoSrc %>" alt="logo" style="max-width:120px; height:auto; display:block;"/>
       </div>
     <% } %>
-
-    <div class="footer">This is an automated diagnostic email from the CDR Billing system.</div>
   </div>
 </body>
 </html>

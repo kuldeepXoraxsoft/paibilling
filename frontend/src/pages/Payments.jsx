@@ -8,6 +8,8 @@ import {
   Flex,
   InputGroup,
   InputLeftElement,
+  IconButton,
+  Icon,
 } from "@chakra-ui/react";
 import useNotify from "../utils/notify";
 import {
@@ -18,18 +20,17 @@ import PageNavBar from "../components/PageNavBar";
 import {
   FiDollarSign,
   FiSearch,
+  FiEye,
   FiDownload,
   FiArrowDown,
   FiArrowUp,
-  FiX,
 } from "react-icons/fi";
 import DataTable from "../components/DataTable";
-import RecordPaymentModal from "../components/modals/Payments/RecordPaymentModal";
+import TopupModal from "../components/modals/Payments/RecordPaymentModal";
 import ViewPaymentModal from "../components/modals/Payments/ViewPaymentModal";
 import {
   fetchPayments,
   fetchReportAccounts,
-  recordPayment,
   exportReport,
 } from "../utils/api";
 import { format } from "date-fns";
@@ -52,18 +53,11 @@ const Payments = () => {
   const [isLoading, setIsLoading] = useState(true);
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
   const [isViewModalOpen, setIsViewModalOpen] = useState(false);
-  const [isRecordingPayment, setIsRecordingPayment] = useState(false);
   const [selectedPayment, setSelectedPayment] = useState(null);
-  const [paymentForm, setPaymentForm] = useState({
-    customerId: "",
-    amount: "",
-    paymentDate: format(new Date(), "yyyy-MM-dd"),
-    paymentMethod: "bank_transfer",
-    transactionId: "",
-    referenceNumber: "",
-    notes: "",
-    invoiceId: "",
-  });
+  // Dummy account passed to TopupModal — no account pre-selected;
+  // TopupModal handles its own customer selection via a Select inside.
+  // We pass null and handle the customer selection separately below.
+  const [selectedAccountForPayment, setSelectedAccountForPayment] = useState(null);
   const toast = useNotify();
 
   const getPaymentFlowMeta = (payment) => {
@@ -152,50 +146,22 @@ const Payments = () => {
     }
   };
 
-  const handleRecordPayment = async () => {
-    if (isRecordingPayment) return;
-    setIsRecordingPayment(true);
-    try {
-      const response = await recordPayment(paymentForm);
-      if (response.success) {
-        toast({
-          title: "Payment recorded",
-          description: "The payment has been successfully recorded.",
-          status: "success",
-          duration: 3000,
-          isClosable: true,
-        });
-        setIsPaymentModalOpen(false);
-        setPaymentForm({
-          customerId: "",
-          amount: "",
-          paymentDate: format(new Date(), "yyyy-MM-dd"),
-          paymentMethod: "bank_transfer",
-          transactionId: "",
-          referenceNumber: "",
-          notes: "",
-          invoiceId: "",
-        });
-        loadPayments();
-      }
-    } catch (error) {
-      toast({
-        title: "Error recording payment",
-        description: error.message,
-        status: "error",
-        duration: 3000,
-        isClosable: true,
-      });
-    } finally {
-      setIsRecordingPayment(false);
-    }
+  const handlePaymentSuccess = (newBalance) => {
+    toast({
+      title: "Payment recorded",
+      description: "The payment has been successfully recorded.",
+      status: "success",
+      duration: 3000,
+      isClosable: true,
+    });
+    loadPayments();
   };
 
   const handleExport = async () => {
     try {
       const exportData = payments.map((p) => ({
         "Payment #": p.paymentNumber,
-        "Account Name": p.customerName,
+        "Account Name": p.AccountName,
         Date: format(
           new Date(
             isNaN(p.paymentDate) ? p.paymentDate : parseInt(p.paymentDate),
@@ -266,8 +232,8 @@ const Payments = () => {
     {
       header: "Account Name",
       maxWidth: "180px",
-      key: "customerName",
-      render: (value, row) => (
+      key: "AccountName",
+      render: (value) => (
         <VStack align="start" spacing={0}>
           <Text noOfLines={2} maxWidth="250px" fontWeight="medium">
             {value}
@@ -280,7 +246,6 @@ const Payments = () => {
       key: "recordedDate",
       type: "date",
     },
-
     {
       header: "Amount",
       key: "amount",
@@ -356,6 +321,7 @@ const Payments = () => {
           {allocations && allocations.length > 0 ? (
             allocations.map((alloc, idx) => (
               <Badge
+                key={idx}
                 borderRadius="full"
                 px="8px"
                 py="2px"
@@ -377,11 +343,19 @@ const Payments = () => {
         </VStack>
       ),
     },
+   
   ];
 
   const handleViewDetails = (payment) => {
     setSelectedPayment(payment);
     setIsViewModalOpen(true);
+  };
+
+  // Build a synthetic "account" object for TopupModal from the selected customer.
+  // When no customer is pre-selected, TopupModal will show the customer selector.
+  const handleOpenPaymentModal = () => {
+    setSelectedAccountForPayment(null); // no pre-selected account — modal handles selection
+    setIsPaymentModalOpen(true);
   };
 
   return (
@@ -406,7 +380,7 @@ const Payments = () => {
                 leftIcon={<FiDollarSign />}
                 colorScheme="green"
                 size="sm"
-                onClick={() => setIsPaymentModalOpen(true)}
+                onClick={handleOpenPaymentModal}
               >
                 Record Payment
               </Button>
@@ -459,7 +433,12 @@ const Payments = () => {
                 setPage(1);
               }}
             >
-              {/* options */}
+              <option value="bank_transfer">Bank Transfer</option>
+              <option value="usdt">USDT</option>
+              <option value="cash">Cash</option>
+              <option value="cheque">Cheque</option>
+              <option value="credit_card">Credit Card</option>
+              <option value="other">Other</option>
             </Select>
 
             <Button
@@ -486,6 +465,15 @@ const Payments = () => {
           data={payments}
           onView={handleViewDetails}
           height={{ base: "calc(100vh - 360px)", md: "calc(100vh - 250px)" }}
+          rowActions={(row) => (
+            <IconButton
+              size="xs"
+              colorScheme="gray"
+              variant="ghost"
+              icon={<FiEye />}
+              onClick={() => handleViewDetails(row)}
+            />
+          )}
           serverPagination
           page={pagination.page || page}
           pageSize={pagination.limit || pageSize}
@@ -498,14 +486,17 @@ const Payments = () => {
           isPaginationDisabled={isLoading}
         />
 
-        <RecordPaymentModal
+        {/* 
+          TopupModal repurposed as the standalone payment recorder.
+          When account=null, TopupModal shows a customer selector.
+          Pass customers list so it can render the dropdown.
+        */}
+        <TopupModal
           isOpen={isPaymentModalOpen}
           onClose={() => setIsPaymentModalOpen(false)}
-          paymentForm={paymentForm}
-          setPaymentForm={setPaymentForm}
+          account={selectedAccountForPayment}
           customers={customers}
-          onRecordPayment={handleRecordPayment}
-          isSubmitting={isRecordingPayment}
+          onTopupSuccess={handlePaymentSuccess}
         />
 
         <ViewPaymentModal
@@ -517,24 +508,5 @@ const Payments = () => {
     </Box>
   );
 };
-
-// Helper components for icons used in filters
-const Stack = ({ children, ...props }) => <Flex {...props}>{children}</Flex>;
-
-const FiRefresh = (props) => (
-  <Icon
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="2"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    {...props}
-  >
-    <polyline points="23 4 23 10 17 10"></polyline>
-    <polyline points="1 20 1 14 7 14"></polyline>
-    <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
-  </Icon>
-);
 
 export default Payments;

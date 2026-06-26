@@ -1,4 +1,4 @@
-import React, { useEffect,useMemo, useState, useCallback } from "react";
+import React, { useEffect, useMemo, useState, useCallback } from "react";
 import {
   Badge,
   Box,
@@ -13,12 +13,11 @@ import {
   MenuItem,
   Divider,
   Text,
-  
 } from "@chakra-ui/react";
 import { ChevronDownIcon, DownloadIcon } from "@chakra-ui/icons";
 // import {FiFileMinus, FiFile} from "react-icons/fi";
 import { FaFileExcel, FaFileCsv } from "react-icons/fa";
-import {MemoizedSelect as Select} from "../components/memoizedinput/memoizedinput";
+import { MemoizedSelect as Select } from "../components/memoizedinput/memoizedinput";
 import useNotify from "../utils/notify";
 import { SearchIcon } from "@chakra-ui/icons";
 import DateRangePicker from "../components/formats/DateRangepicker";
@@ -27,7 +26,6 @@ import { fetchAllAccountExposure, fetchUsers } from "../utils/api";
 import DataTable from "../components/DataTable";
 import { useAuth } from "../context/AuthContext";
 import { exportAccountExposure } from "../utils/api";
-
 
 const formatAmount = (amount) =>
   Number(amount || 0).toLocaleString("en-US", {
@@ -58,7 +56,7 @@ const COLUMNS = [
   {
     key: "accountName",
     header: "Account",
-    minWidth: "160px",
+    minWidth: "300px",
     render: (value, row) => (
       <Box>
         <Text fontWeight="500" fontSize="14px" color="gray.800">
@@ -87,66 +85,7 @@ const COLUMNS = [
       </Box>
     ),
   },
-  {
-    key: "customerExpense",
-    header: "Customer Expense",
-    isNumeric: true,
-    render: (value) => (
-      <Text
-        fontWeight="500"
-        textAlign="right"
-        color="blue.700"
-        fontVariantNumeric="tabular-nums"
-      >
-        ${formatAmount(value)}
-      </Text>
-    ),
-  },
-  {
-    key: "vendorExpense",
-    header: "Vendor Expense",
-    isNumeric: true,
-    render: (value) => (
-      <Text
-        fontWeight="500"
-        textAlign="right"
-        color="purple.700"
-        fontVariantNumeric="tabular-nums"
-      >
-        ${formatAmount(value)}
-      </Text>
-    ),
-  },
-  {
-    key: "totalReceivable",
-    header: "Total Receivable",
-    isNumeric: true,
-    render: (value) => (
-      <Text
-        fontWeight="500"
-        textAlign="right"
-        color={Number(value) > 0 ? "green.700" : "gray.400"}
-        fontVariantNumeric="tabular-nums"
-      >
-        ${formatAmount(value)}
-      </Text>
-    ),
-  },
-  {
-    key: "totalPayable",
-    header: "Total Payable",
-    isNumeric: true,
-    render: (value) => (
-      <Text
-        fontWeight="500"
-        textAlign="right"
-        color={Number(value) > 0 ? "red.600" : "gray.400"}
-        fontVariantNumeric="tabular-nums"
-      >
-        ${formatAmount(value)}
-      </Text>
-    ),
-  },
+ 
   {
     key: "netAmount",
     header: "Net Exposure",
@@ -164,6 +103,7 @@ const COLUMNS = [
         }
         fontVariantNumeric="tabular-nums"
       >
+        {" "}
         ${formatAmount(value)}
       </Text>
     ),
@@ -209,7 +149,7 @@ const AccountExposure = () => {
   const [loading, setLoading] = useState(false);
   const [accountOwners, setAccountOwners] = useState([]);
   const [ownersLoading, setOwnersLoading] = useState(false);
-  const [selectedOwner, setSelectedOwner] = useState('');
+  const [selectedOwner, setSelectedOwner] = useState("");
   const [data, setData] = useState([]);
   const isAdmin = user?.role === "admin";
   const [exporting, setExporting] = useState(false);
@@ -220,74 +160,77 @@ const AccountExposure = () => {
   });
   const [hasCalculated, setHasCalculated] = useState(false);
 
- const handleExport = async (format) => {
-  if (!hasCalculated || data.length === 0) {
-    toast({
-      title: "No data to export",
-      description: "Please calculate account exposure first.",
-      status: "warning",
-      duration: 3000,
-      isClosable: true,
-    });
-    return;
-  }
+  const handleExport = async (format) => {
+    if (!hasCalculated || data.length === 0) {
+      toast({
+        title: "No data to export",
+        description: "Please calculate account exposure first.",
+        status: "warning",
+        duration: 3000,
+        isClosable: true,
+      });
+      return;
+    }
 
-  setExporting(true);
-  try {
-    const filename = `Account_Exposure_${startDate}_to_${endDate}`;
+    setExporting(true);
+    try {
+      const filename = `Account_Exposure_${startDate}_to_${endDate}`;
 
-    const dataToExport = data.map((row) => ({
-      accountName:  row.accountName,
-      accountRole:  accountRoleLabel[row.accountRole] || "-",
-      exposure:     row.netPosition === "receivable"
-                      ? row.netAmount
-                      : row.netPosition === "payable"
-                        ? -row.netAmount
-                        : 0,
-    }));
+      const dataToExport = data.map((row) => ({
+        accountName: row.accountName,
+        accountRole: accountRoleLabel[row.accountRole] || "-",
+        exposure:
+          row.netPosition === "receivable"
+            ? row.netAmount
+            : row.netPosition === "payable"
+              ? -row.netAmount
+              : 0,
+      }));
 
-    await exportAccountExposure({
-      data:     dataToExport,
-      format,
-      filename,
-      startDate,
-      endDate,
-    });
+      await exportAccountExposure({
+        data: dataToExport,
+        format,
+        filename,
+        startDate,
+        endDate,
+      });
 
-    toast({
-      title: "Export Complete",
-      description: `Exported as ${format.toUpperCase()}`,
-      status: "success",
-      duration: 3000,
-      isClosable: true,
-    });
-  } catch (error) {
-    toast({
-      title: "Export failed",
-      description: error.message,
-      status: "error",
-      duration: 3000,
-      isClosable: true,
-    });
-  } finally {
-    setExporting(false);
-  }
-};
+      toast({
+        title: "Export Complete",
+        description: `Exported as ${format.toUpperCase()}`,
+        status: "success",
+        duration: 3000,
+        isClosable: true,
+      });
+    } catch (error) {
+      toast({
+        title: "Export failed",
+        description: error.message,
+        status: "error",
+        duration: 3000,
+        isClosable: true,
+      });
+    } finally {
+      setExporting(false);
+    }
+  };
 
   const loadAccountOwners = useCallback(async () => {
     if (!user) return;
-  
+
     if (user.role !== "admin") {
       // Non-admin: set only themselves, pre-select their id
-      setAccountOwners([{
-        id:         user.id,
-        first_name: user.firstName,
-        last_name:  user.lastName,
-      }]);
+      setAccountOwners([
+        {
+          id: user.id,
+          first_name: user.firstName,
+          last_name: user.lastName,
+        },
+      ]);
       setSelectedOwner(String(user.id));
       return;
     }
-  
+
     setOwnersLoading(true);
     try {
       const data = await fetchUsers();
@@ -295,13 +238,21 @@ const AccountExposure = () => {
         setAccountOwners(data);
       }
     } catch (error) {
-      toast({ title: "Error loading account owners", description: error.message, status: "error", duration: 2000, isClosable: true });
+      toast({
+        title: "Error loading account owners",
+        description: error.message,
+        status: "error",
+        duration: 2000,
+        isClosable: true,
+      });
     } finally {
       setOwnersLoading(false);
     }
   }, [toast, user]);
 
-  useEffect(() => { if (user) loadAccountOwners(); }, [user]);
+  useEffect(() => {
+    if (user) loadAccountOwners();
+  }, [user]);
 
   const ownerOptions = useMemo(() => {
     const options = accountOwners.map((u) => ({
@@ -365,28 +316,34 @@ const AccountExposure = () => {
         description="CDR-based exposure summary for all accounts"
         mb={5}
         rightContent={
-            <Menu>
-  <MenuButton
-    as={Button}
-    size="sm"
-    leftIcon={<DownloadIcon />}
-    rightIcon={<ChevronDownIcon />}
-    colorScheme="green"
-    isLoading={exporting}
-    isDisabled={!hasCalculated || data.length === 0}
-  >
-    Export
-  </MenuButton>
-  <MenuList minW="160px">
-    <MenuItem icon={<FaFileCsv />} onClick={() => handleExport("csv")}>
-      Export as CSV
-    </MenuItem>
-    <MenuItem icon={<FaFileExcel />} onClick={() => handleExport("excel")}>
-      Export as Excel
-    </MenuItem>
-  </MenuList>
-</Menu>
-          }
+          <Menu>
+            <MenuButton
+              as={Button}
+              size="sm"
+              leftIcon={<DownloadIcon />}
+              rightIcon={<ChevronDownIcon />}
+              colorScheme="green"
+              isLoading={exporting}
+              isDisabled={!hasCalculated || data.length === 0}
+            >
+              Export
+            </MenuButton>
+            <MenuList minW="160px">
+              <MenuItem
+                icon={<FaFileCsv />}
+                onClick={() => handleExport("csv")}
+              >
+                Export as CSV
+              </MenuItem>
+              <MenuItem
+                icon={<FaFileExcel />}
+                onClick={() => handleExport("excel")}
+              >
+                Export as Excel
+              </MenuItem>
+            </MenuList>
+          </Menu>
+        }
       />
 
       {/* Filter Bar */}
@@ -412,13 +369,19 @@ const AccountExposure = () => {
               Account Owners
             </Text>
             <Select
-              size="sm" h="32px"
+              size="sm"
+              h="32px"
               value={selectedOwner}
-              onChange={(e) => { setSelectedOwner(e.target.value); setSelectedAccount("all"); }}
-              isDisabled={ownersLoading || !isAdmin}   // ← non-admin locked
+              onChange={(e) => {
+                setSelectedOwner(e.target.value);
+                setSelectedAccount("all");
+              }}
+              isDisabled={ownersLoading || !isAdmin} // ← non-admin locked
             >
               {ownerOptions.map((o) => (
-                <option key={o.value} value={o.value}>{o.label}</option>
+                <option key={o.value} value={o.value}>
+                  {o.label}
+                </option>
               ))}
             </Select>
             <Text
@@ -464,6 +427,7 @@ const AccountExposure = () => {
               fontWeight="500"
               fontSize="13px"
               boxShadow="none"
+              isDisabled={loading || ownersLoading || (!startDate && !endDate)}
             >
               Calculate
             </Button>
@@ -474,30 +438,29 @@ const AccountExposure = () => {
                 {pagination.totalPages}
               </Text>
             )}
-            
           </Flex>
         </CardBody>
       </Card>
 
-        <DataTable
-          isLoading={loading}
-          emptyMessage={
-            hasCalculated
-              ? "No accounts found for the selected date range."
-              : "Calculate account exposure to see results."
-          }
-          columns={COLUMNS}
-          data={data}
-          serverPagination
-          page={pagination.page}
-          pageSize={PAGE_SIZE}
-          total={pagination.total}
-          onPageChange={handlePageChange}
-          isPaginationDisabled={loading}
-          striped
-          height={{ base: "calc(100vh - 400px)", md: "calc(100vh - 280px)" }}
-          rowactions ={false}
-        />
+      <DataTable
+        isLoading={loading}
+        emptyMessage={
+          hasCalculated
+            ? "No accounts found for the selected date range."
+            : "Calculate account exposure to see results."
+        }
+        columns={COLUMNS}
+        data={data}
+        serverPagination
+        page={pagination.page}
+        pageSize={PAGE_SIZE}
+        total={pagination.total}
+        onPageChange={handlePageChange}
+        isPaginationDisabled={loading}
+        striped
+        height={{ base: "calc(100vh - 400px)", md: "calc(100vh - 280px)" }}
+        rowactions={false}
+      />
     </Box>
   );
 };

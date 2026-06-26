@@ -1,5 +1,6 @@
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
+const logger = require('../utils/logger');
 
 const ACCESS_TOKEN_SECRET = process.env.JWT_SECRET;
 
@@ -51,7 +52,7 @@ const auth = async (req, res, next) => {
       return res.status(401).json({ error: 'Token expired, please login again' });
     }
 
-    console.error('Auth token verification failed:', err.message);
+    logger.error('Auth token verification failed:', err.message);
     return res.status(401).json({ error: 'Token is not valid' });
   }
 };

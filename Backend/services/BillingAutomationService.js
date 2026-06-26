@@ -10,6 +10,7 @@ const {
   getBillingPeriodWindow,
   normalizeDateOnly,
 } = require('../utils/CalendarBillingCalculator');
+const logger = require('../utils/logger');
 
 class BillingAutomationService {
   /**
@@ -205,7 +206,7 @@ class BillingAutomationService {
             };
           } catch (e) {
             if (e.message.includes('No CDR records found') || e.message.includes('No successful calls found')) {
-              console.log(`No customer CDRs for ${account.accountName} from ${billingPeriodStart} to ${billingPeriodEnd}`);
+              logger.debug(`No customer CDRs for ${account.accountName} from ${billingPeriodStart} to ${billingPeriodEnd}`);
 
               // Advance cursor even when no CDRs exist for the cycle, so catch-up continues.
               const updates = this.buildStreamUpdates(account, invoiceType, billingPeriodEnd);
@@ -266,7 +267,7 @@ class BillingAutomationService {
           error: error.message,
           streams: []
         });
-        console.error(`Automation failed for account ${account.accountId}:`, error);
+        logger.error(`Automation failed for account ${account.accountId}:`, error);
       }
     }
 

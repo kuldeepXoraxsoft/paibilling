@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const { getGlobalSettings } = require('./system-settings');
 require('dotenv').config();
+const logger = require('../utils/logger');
 
 const SMTP_PROFILE_PREFIXES = {
   billing: 'billingSmtp',
@@ -246,7 +247,7 @@ class EmailService {
 
       const info = await transporter.sendMail(mailOptions);
       deliveryResults.push(info);
-      console.log(
+      logger.debug(
         'Email send result -> to: %s | cc: %s | accepted: %s | rejected: %s | id: %s',
         recipient,
         normalizedCc.length > 0 ? JSON.stringify(normalizedCc) : 'none',
@@ -258,7 +259,7 @@ class EmailService {
 
     return deliveryResults.length === 1 ? deliveryResults[0] : deliveryResults;
   } catch (error) {
-    console.error('Error sending email:', error);
+    logger.error('Error sending email:', error);
     throw error;
   }
 }
@@ -370,28 +371,29 @@ class EmailService {
     );
   }
 
-  async sendSOAEmail(account, startDate, endDate, soaData) {
-    const recipients = this.getSOARecipients(account);
-    if (recipients.length === 0) {
-      throw new Error('Account has no SOA email address');
-    }
+ async sendSOAEmail(account, startDate, endDate, soaData) {
+  const recipients = this.getSOARecipients(account);
 
-    const subject = `Statement of Account - ${account.accountName} (${startDate} to ${endDate})`;
-
-    return this.sendEmail(
-      recipients,
-      subject,
-      'soa-statement',
-      {
-        account,
-        startDate,
-        endDate,
-        soaData
-      },
-      [],
-      'reports'
-    );
-  }
+  return this.sendEmail(
+    recipients,
+    `Statement of Account - ${account.accountName} (${startDate} to ${endDate})`,
+    'soa-statement',
+    {
+      account,
+      startDate,
+      endDate,
+      soaData,
+    },
+    soaData.attachment
+      ? [{
+          filename: soaData.attachment.filename,
+          content: soaData.attachment.content,
+          contentType: soaData.attachment.contentType,
+        }]
+      : [],
+    'reports'
+  );
+}
 }
 
 module.exports = new EmailService();

@@ -1,4 +1,5 @@
 "use strict";
+const logger = require('../utils/logger');  // Import the logger utility
 
 module.exports = {
   up: async (queryInterface, Sequelize) => {
@@ -6,10 +7,10 @@ module.exports = {
       // If the table exists, describeTable will succeed
       await queryInterface.describeTable('disputes');
       await queryInterface.dropTable('disputes');
-      console.log('Dropped table: disputes');
+      logger.log('Dropped table: disputes');
     } catch (err) {
       // Table doesn't exist or cannot be described - skip
-      console.log('Skipping drop of disputes table (not present)');
+      logger.log('Skipping drop of disputes table (not present)');
     }
   },
 

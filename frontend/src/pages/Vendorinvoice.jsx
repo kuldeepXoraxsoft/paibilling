@@ -65,8 +65,8 @@ import {
 import PageNavBar from "../components/PageNavBar";
 import DataTable from "../components/DataTable";
 import ConfirmDialog from "../components/modals/ConfirmDialog";
-import RecordPaymentModal from "../components/modals/Payments/RecordPaymentModal";
 import { useNavigate } from "react-router-dom";
+import MarkAsPaidModal from "../components/modals/Vendorinvoices/MarkasPaidModal";
 import { useState, useRef, useCallback, useEffect } from "react";
 import {
   fetchVendors,
@@ -198,11 +198,7 @@ const toLocalDateInputValue = (value) => {
   return `${source.getFullYear()}-${pad2(source.getMonth() + 1)}-${pad2(source.getDate())}`;
 };
 
-
-
 const getTodayInputValue = () => toLocalDateInputValue(new Date());
-
-
 
 // ── Status badge helper ───────────────────────────────────────
 const StatusBadge = ({ status }) => {
@@ -212,21 +208,21 @@ const StatusBadge = ({ status }) => {
     paid: { icon: FiDollarSign, color: "green", label: "Paid" },
   };
   const s = map[status?.toLowerCase()] || {
-    icon : FiAlertTriangle,
+    icon: FiAlertTriangle,
     color: "gray",
     label: status || "Unknown",
   };
   return (
-    <Badge 
+    <Badge
       display="inline-flex"
       gap={1}
       alignItems="center"
       colorScheme={s.color}
       borderRadius="full"
-            px="8px"
-            py="2px"
-            fontWeight="500"
-            fontSize="11px"
+      px="8px"
+      py="2px"
+      fontWeight="500"
+      fontSize="11px"
     >
       {s.icon && <s.icon size={12} />}
       {s.label}
@@ -268,17 +264,9 @@ const InvoicesTab = ({ onAddNew, onVendorDataChanged }) => {
   const [isEditFilesUploading, setIsEditFilesUploading] = useState(false);
   const [uploadTargetInvoice, setUploadTargetInvoice] = useState(null);
   const [isQuickUploading, setIsQuickUploading] = useState(false);
-  const [isPaymentOpen, setIsPaymentOpen] = useState(false);
-  const [paymentTargetInvoice, setPaymentTargetInvoice] = useState(null);
-  const [isRecordingPayment, setIsRecordingPayment] = useState(false);
-  const [paymentForm, setPaymentForm] = useState({
-    paymentDate: getTodayInputValue(),
-    paymentMethod: "bank_transfer",
-    transactionId: "",
-    referenceNumber: "",
-    notes: "",
-    creditNoteAmount: "0",
-  });
+  const [isMarkPaidOpen, setIsMarkPaidOpen] = useState(false);
+  const [markPaidTarget, setMarkPaidTarget] = useState(null);
+  const [isMarkingPaid, setIsMarkingPaid] = useState(false);
   const [editForm, setEditForm] = useState({
     invoiceNumber: "",
     issueDate: "",
@@ -673,103 +661,45 @@ const InvoicesTab = ({ onAddNew, onVendorDataChanged }) => {
     loadInvoices();
   }, [loadInvoices]);
 
-  const openRecordPaymentModal = (row) => {
-    setPaymentTargetInvoice(row);
-    setPaymentForm({
-      customerId:
-        row?.vendorCode || row?.vendor?.vendorCode || row?.vendor?.id || "",
-      paymentSource: "new_payment",
-      invoiceId: "",
-      amount: Number(
-        (
-          Number(row?.grandTotal || 0) - Number(row?.creditNoteAmount || 0)
-        ).toFixed(4),
-      ).toString(),
-      paymentDate: getTodayInputValue(),
-      paymentMethod: "bank_transfer",
-      transactionId: "",
-      referenceNumber: row?.invoiceNumber || "",
-      notes: "",
-      creditNoteAmount: Number(row?.creditNoteAmount || 0).toFixed(4),
-    });
-    setIsPaymentOpen(true);
+  const openMarkAsPaidModal = (row) => {
+    setMarkPaidTarget(row);
+    setIsMarkPaidOpen(true);
   };
 
-  const closeRecordPaymentModal = () => {
-    if (isRecordingPayment) return;
-    setIsPaymentOpen(false);
-    setPaymentTargetInvoice(null);
-    setPaymentForm({
-      customerId: "",
-      paymentSource: "new_payment",
-      invoiceId: "",
-      amount: "",
-      paymentDate: getTodayInputValue(),
-      paymentMethod: "bank_transfer",
-      transactionId: "",
-      referenceNumber: "",
-      notes: "",
-      creditNoteAmount: "0",
-    });
+  const closeMarkAsPaidModal = () => {
+    if (isMarkingPaid) return;
+    setIsMarkPaidOpen(false);
+    setMarkPaidTarget(null);
   };
 
-  const handleRecordPayment = async () => {
-    if (!paymentTargetInvoice?.id) return;
-
-    const invoiceTotal = Number(paymentTargetInvoice.grandTotal || 0);
-    const creditNoteAmount = Number(paymentForm.creditNoteAmount || 0);
-
-    if (Number.isNaN(creditNoteAmount) || creditNoteAmount < 0) {
-      toast({
-        title: "Invalid credit note",
-        description: "Credit note amount must be a non-negative number",
-        status: "error",
-        duration: 3000,
-        isClosable: true,
-      });
-      return;
-    }
-
-    if (creditNoteAmount > invoiceTotal) {
-      toast({
-        title: "Invalid credit note",
-        description: "Credit note amount cannot exceed invoice total",
-        status: "error",
-        duration: 3000,
-        isClosable: true,
-      });
-      return;
-    }
-
-    setIsRecordingPayment(true);
+  const handleMarkAsPaid = async ({ creditNoteAmount, paymentDate, notes }) => {
+    if (!markPaidTarget?.id) return;
+    setIsMarkingPaid(true);
     try {
-      await recordVendorInvoicePayment(paymentTargetInvoice.id, {
-        paymentDate: paymentForm.paymentDate,
-        paymentMethod: paymentForm.paymentMethod,
-        transactionId: paymentForm.transactionId || undefined,
-        referenceNumber: paymentForm.referenceNumber || undefined,
-        notes: paymentForm.notes || undefined,
+      await recordVendorInvoicePayment(markPaidTarget.id, {
+        status: "paid",
         creditNoteAmount,
+        paymentDate,
+        notes,
       });
-
       toast({
-        title: "Payment recorded",
+        title: "Invoice marked as paid",
         status: "success",
         duration: 4000,
         isClosable: true,
       });
-      closeRecordPaymentModal();
+      closeMarkAsPaidModal();
       loadInvoices();
     } catch (err) {
       toast({
-        title: "Failed to record payment",
+        title: "Failed to mark as paid",
         description: err.message,
         status: "error",
         duration: 4000,
         isClosable: true,
       });
     } finally {
-      setIsRecordingPayment(false);
+      setIsMarkingPaid(false);
     }
   };
 
@@ -911,7 +841,9 @@ const InvoicesTab = ({ onAddNew, onVendorDataChanged }) => {
               </Text>
             )}
 
-            <Tooltip fontColor="gray.400" borderRadius="8px"
+            <Tooltip
+              fontColor="gray.400"
+              borderRadius="8px"
               bg={"blue.200"}
               label={isPaid ? "Cannot add files to paid invoice" : "Add files"}
             >
@@ -980,10 +912,10 @@ const InvoicesTab = ({ onAddNew, onVendorDataChanged }) => {
                 </MenuItem>
                 <MenuItem
                   icon={<FiDollarSign />}
-                  onClick={() => openRecordPaymentModal(row)}
+                  onClick={() => openMarkAsPaidModal(row)}
                   fontSize="13px"
                 >
-                  Record payment
+                  Mark as Paid
                 </MenuItem>
                 <Divider />
                 <MenuItem
@@ -1013,100 +945,105 @@ const InvoicesTab = ({ onAddNew, onVendorDataChanged }) => {
         onChange={handleQuickAddFiles}
       />
 
-    <Flex  align="center" justify="space-between" gap={3} flexWrap="wrap">
-  {/* Left side: Select + Search + Clear */}
-  <HStack spacing={2} flex={1} flexWrap="wrap">
-    <Select
-      size="sm"
-      value={statusFilter}
-      onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }}
-      borderColor={border}
-      borderRadius="8px"
-      fontSize="11px"
-      w={{ base: "calc(50% - 4px)", md: "150px" }}
-      flexShrink={0}
-      _focus={{
-        borderColor: "blue.400",
-        boxShadow: "0 0 0 1px var(--chakra-colors-blue-400)",
-      }}
-    >
-      <option value="all">All Status</option>
-      <option value="pending">Pending</option>
-      <option value="disputed">Disputed</option>
-      <option value="paid">Paid</option>
-    </Select>
+      <Flex align="center" justify="space-between" gap={3} flexWrap="wrap">
+        {/* Left side: Select + Search + Clear */}
+        <HStack spacing={2} flex={1} flexWrap="wrap">
+          <Select
+            size="sm"
+            value={statusFilter}
+            onChange={(e) => {
+              setStatusFilter(e.target.value);
+              setPage(1);
+            }}
+            borderColor={border}
+            borderRadius="8px"
+            fontSize="11px"
+            w={{ base: "calc(50% - 4px)", md: "150px" }}
+            flexShrink={0}
+            _focus={{
+              borderColor: "blue.400",
+              boxShadow: "0 0 0 1px var(--chakra-colors-blue-400)",
+            }}
+          >
+            <option value="all">All Status</option>
+            <option value="pending">Pending</option>
+            <option value="disputed">Disputed</option>
+            <option value="paid">Paid</option>
+          </Select>
 
-    <InputGroup size="sm" w={{ base: "calc(50% - 4px)", md: "240px" }} flexShrink={0}>
-      <InputLeftElement pointerEvents="none" color="gray.400">
-        <FiSearch />
-      </InputLeftElement>
-      <Input
-        pl={8}
-        placeholder="Search invoices..."
-        value={search}
-        onChange={(e) => setSearch(e.target.value)}
-        borderRadius="8px"
-        borderColor={border}
-        fontSize="13px"
-        _focus={{
-          borderColor: "blue.400",
-          boxShadow: "0 0 0 1px var(--chakra-colors-blue-400)",
+          <InputGroup
+            size="sm"
+            w={{ base: "calc(50% - 4px)", md: "240px" }}
+            flexShrink={0}
+          >
+            <InputLeftElement pointerEvents="none" color="gray.400">
+              <FiSearch />
+            </InputLeftElement>
+            <Input
+              pl={8}
+              placeholder="Search invoices..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              borderRadius="8px"
+              borderColor={border}
+              fontSize="13px"
+              _focus={{
+                borderColor: "blue.400",
+                boxShadow: "0 0 0 1px var(--chakra-colors-blue-400)",
+              }}
+            />
+          </InputGroup>
+        </HStack>
+
+        {/* Right side: Clear + New Invoice */}
+        <HStack spacing={2} w={{ base: "full", md: "auto" }}>
+          <Button
+            colorScheme="red"
+            size="sm"
+            flex={{ base: 1, md: "none" }}
+            variant="outline"
+            onClick={handleClearFilters}
+            isDisabled={!search && statusFilter === "all"}
+          >
+            Clear Filters
+          </Button>
+          <Button
+            size="sm"
+            px={6}
+            flex={{ base: 1, md: "none" }}
+            leftIcon={<FiPlus />}
+            colorScheme="blue"
+            borderRadius="8px"
+            onClick={onAddNew}
+            fontSize="13px"
+            fontWeight="600"
+            boxShadow="0 2px 8px rgba(49,130,206,0.25)"
+          >
+            New Invoice
+          </Button>
+        </HStack>
+      </Flex>
+
+      <DataTable
+        isLoading={isLoading}
+        emptyMessage={error ? "Failed to load invoices" : "No invoices found"}
+        columns={columns}
+        data={isLoading ? [] : invoices}
+        actions={false}
+        compact
+        striped
+        height={{ base: "calc(100vh - 360px)", md: "calc(100vh - 300px)" }}
+        serverPagination
+        page={pagination.page || page}
+        pageSize={pagination.limit || pageSize}
+        total={pagination.total || 0}
+        onPageChange={setPage}
+        onPageSizeChange={(size) => {
+          setPageSize(size);
+          setPage(1);
         }}
+        isPaginationDisabled={isLoading}
       />
-    </InputGroup>
-  </HStack>
-
-  {/* Right side: Clear + New Invoice */}
-  <HStack spacing={2} w={{ base: "full", md: "auto" }}>
-    <Button
-      colorScheme="red"
-      size="sm"
-      flex={{ base: 1, md: "none" }}
-      variant="outline"
-      onClick={handleClearFilters}
-      isDisabled={!search && statusFilter === "all"}
-    >
-      Clear Filters
-    </Button>
-    <Button
-      size="sm"
-      px={6}
-      flex={{ base: 1, md: "none" }}
-      leftIcon={<FiPlus />}
-      colorScheme="blue"
-      borderRadius="8px"
-      onClick={onAddNew}
-      fontSize="13px"
-      fontWeight="600"
-      boxShadow="0 2px 8px rgba(49,130,206,0.25)"
-    >
-      New Invoice
-    </Button>
-  </HStack>
-</Flex>
-
-     
-        <DataTable
-          isLoading={isLoading}
-          emptyMessage={error ? "Failed to load invoices" : "No invoices found"}
-          columns={columns}
-          data={isLoading ? [] : invoices}
-          actions={false}
-          compact
-          striped
-          height={{base: "calc(100vh - 360px)", md: "calc(100vh - 300px)"}}
-          serverPagination
-          page={pagination.page || page}
-          pageSize={pagination.limit || pageSize}
-          total={pagination.total || 0}
-          onPageChange={setPage}
-          onPageSizeChange={(size) => {
-            setPageSize(size);
-            setPage(1);
-          }}
-          isPaginationDisabled={isLoading}
-        />
-     
 
       <Modal
         isOpen={isFilesOpen}
@@ -1229,12 +1166,14 @@ const InvoicesTab = ({ onAddNew, onVendorDataChanged }) => {
           <ModalHeader>
             <VStack spacing={0} align="start">
               <Text fonSize="md" fontWeight="600" color="gray.600">
-            {isSelectedInvoicePaid
-              ? "Invoice Details"
-              : "Edit Vendor Invoice"}
+                {isSelectedInvoicePaid
+                  ? "Invoice Details"
+                  : "Edit Vendor Invoice"}
               </Text>
-              <Text fontSize="xs" fontWeight="600" color = "gray.400">{selectedInvoice?.invoiceNumber}</Text>
-              </VStack>
+              <Text fontSize="xs" fontWeight="600" color="gray.400">
+                {selectedInvoice?.invoiceNumber}
+              </Text>
+            </VStack>
           </ModalHeader>
           <ModalCloseButton />
           <ModalBody pb={5} maxH={"400px"} overflowY={"auto"}>
@@ -1446,7 +1385,11 @@ const InvoicesTab = ({ onAddNew, onVendorDataChanged }) => {
           <ModalFooter>
             <HStack justify="flex-end" spacing={3}>
               {isSelectedInvoicePaid ? (
-                <Button colorScheme="gray" size={"sm"} onClick={() => setIsEditOpen(false)}>
+                <Button
+                  colorScheme="gray"
+                  size={"sm"}
+                  onClick={() => setIsEditOpen(false)}
+                >
                   Close
                 </Button>
               ) : (
@@ -1472,38 +1415,12 @@ const InvoicesTab = ({ onAddNew, onVendorDataChanged }) => {
         </ModalContent>
       </Modal>
 
-      <RecordPaymentModal
-        isOpen={isPaymentOpen}
-        onClose={closeRecordPaymentModal}
-        paymentForm={paymentForm}
-        setPaymentForm={setPaymentForm}
-        customers={
-          paymentTargetInvoice
-            ? [
-                {
-                  accountId:
-                    paymentTargetInvoice?.vendor?.id ||
-                    paymentTargetInvoice?.vendorId ||
-                    paymentTargetInvoice?.id,
-                  accountName:
-                    paymentTargetInvoice?.vendor?.accountName ||
-                    paymentTargetInvoice?.vendorCode ||
-                    paymentTargetInvoice?.vendorCode,
-                  vendorCode:
-                    paymentTargetInvoice?.vendor?.vendorCode ||
-                    paymentTargetInvoice?.vendorCode,
-                },
-              ]
-            : []
-        }
-        onRecordPayment={handleRecordPayment}
-        isSubmitting={isRecordingPayment}
-        mode="vendor"
-        title="Record Vendor Payment"
-        lockEntitySelection
-        showCreditNote
-        creditNoteMax={Number(paymentTargetInvoice?.grandTotal || 0)}
-        currency={paymentTargetInvoice?.currency || "USD"}
+      <MarkAsPaidModal
+        isOpen={isMarkPaidOpen}
+        onClose={closeMarkAsPaidModal}
+        invoice={markPaidTarget}
+        onConfirm={handleMarkAsPaid}
+        isSubmitting={isMarkingPaid}
       />
 
       <ConfirmDialog
@@ -1594,13 +1511,12 @@ const UploadTab = ({ onViewInvoices, onSuccess, vendorRefreshToken }) => {
         const data = await fetchVendors();
         // DEBUG: Log raw API response to see what fields are present
         if (data && data.length > 0) {
-          console.debug('VendorInvoice: Raw vendors from API', {
+          console.debug("VendorInvoice: Raw vendors from API", {
             count: data.length,
             sample: data[0],
           });
         }
         setVendors(data || []);
-            
       } catch (error) {
         toast({
           title: "Error fetching vendors",
@@ -1618,15 +1534,15 @@ const UploadTab = ({ onViewInvoices, onSuccess, vendorRefreshToken }) => {
 
   const handleField = (k, v) => {
     // In handleField, replace the vendorCode branch:
-if (k === "vendorCode") {
-  setForm((p) => ({
-    ...p,
-    vendorCode: v,
-    issueDate: getTodayInputValue(),
-    startDate: "",
-    endDate: "",
-  }));
-}else {
+    if (k === "vendorCode") {
+      setForm((p) => ({
+        ...p,
+        vendorCode: v,
+        issueDate: getTodayInputValue(),
+        startDate: "",
+        endDate: "",
+      }));
+    } else {
       setForm((p) => ({ ...p, [k]: v }));
     }
     if (errors[k] || k === "vendorCode") {
@@ -1643,8 +1559,6 @@ if (k === "vendorCode") {
       setUsageComparison(null);
     }
   };
-
- 
 
   const addFiles = (incoming) => {
     const valid = [...incoming].filter((f) =>
@@ -2150,92 +2064,90 @@ if (k === "vendorCode") {
                   <FormLabel fontSize="sm" color={label} fontWeight="500">
                     Invoice Documents
                   </FormLabel>
-                 <Flex
-  direction={{ base: "row", md: "column" }}
-  gap={2}
-  align="flex-start"
-  mb={2}
->
-  <input
-    ref={fileRef}
-    type="file"
-    multiple
-    hidden
-    accept=".pdf,.png,.jpg,.jpeg,.csv,.xls,.xlsx"
-    onChange={(e) => {
-      addFiles(e.target.files);
-      e.target.value = "";
-    }}
-  />
+                  <Flex
+                    direction={{ base: "row", md: "column" }}
+                    gap={2}
+                    align="flex-start"
+                    mb={2}
+                  >
+                    <input
+                      ref={fileRef}
+                      type="file"
+                      multiple
+                      hidden
+                      accept=".pdf,.png,.jpg,.jpeg,.csv,.xls,.xlsx"
+                      onChange={(e) => {
+                        addFiles(e.target.files);
+                        e.target.value = "";
+                      }}
+                    />
 
-  <Button
-    size="sm"
-    leftIcon={<FiUploadCloud size={14} />}
-    variant="ghost"
-    colorScheme="blue"
-    onClick={() => fileRef.current?.click()}
-    isDisabled={isSubmitting}
-  >
-    Upload Files
-  </Button>
+                    <Button
+                      size="sm"
+                      leftIcon={<FiUploadCloud size={14} />}
+                      variant="ghost"
+                      colorScheme="blue"
+                      onClick={() => fileRef.current?.click()}
+                      isDisabled={isSubmitting}
+                    >
+                      Upload Files
+                    </Button>
 
-  <Text fontSize="xs" color="gray.500">
-    PDF, PNG, JPG, CSV, XLS/XLSX
-  </Text>
-</Flex>
-
-                  
+                    <Text fontSize="xs" color="gray.500">
+                      PDF, PNG, JPG, CSV, XLS/XLSX
+                    </Text>
+                  </Flex>
                 </FormControl>
               </SimpleGrid>
               {files.length > 0 && (
-                    <Grid mt={2} templateColumns="repeat(2, 1fr)" gap={2}>
-                      {files.map(({ file, id }) => (
-                        <Flex
-                          key={id}
-                          align="center"
-                          justify="space-between"
-                          p={2}
-                          border="1px"
-                          borderColor={border}
-                          borderRadius="md"
-                          bg="gray.50"
+                <Grid mt={2} templateColumns="repeat(2, 1fr)" gap={2}>
+                  {files.map(({ file, id }) => (
+                    <Flex
+                      key={id}
+                      align="center"
+                      justify="space-between"
+                      p={2}
+                      border="1px"
+                      borderColor={border}
+                      borderRadius="md"
+                      bg="gray.50"
+                    >
+                      <HStack spacing={2} minW={0}>
+                        <Box color="blue.500">
+                          <FiFile size={14} />
+                        </Box>
+                        <Text
+                          fontSize="xs"
+                          fontWeight="500"
+                          color="gray.700"
+                          isTruncated
                         >
-                          <HStack spacing={2} minW={0}>
-                            <Box color="blue.500">
-                              <FiFile size={14} />
-                            </Box>
-                            <Text
-                              fontSize="xs"
-                              fontWeight="500"
-                              color="gray.700"
-                              isTruncated
-                            >
-                              {file.name}
-                            </Text>
-                            <Text fontSize="xs" color="gray.500">
-                              ({fmtBytes(file.size)})
-                            </Text>
-                          </HStack>
-                          <IconButton
-                            size="xs"
-                            variant="ghost"
-                            colorScheme="red"
-                            aria-label="Remove file"
-                            icon={<FiX size={14} />}
-                            onClick={() => removeFile(id)}
-                            isDisabled={isSubmitting}
-                          />
-                        </Flex>
-                      ))}
-                    </Grid>
-                  )}
+                          {file.name}
+                        </Text>
+                        <Text fontSize="xs" color="gray.500">
+                          ({fmtBytes(file.size)})
+                        </Text>
+                      </HStack>
+                      <IconButton
+                        size="xs"
+                        variant="ghost"
+                        colorScheme="red"
+                        aria-label="Remove file"
+                        icon={<FiX size={14} />}
+                        onClick={() => removeFile(id)}
+                        isDisabled={isSubmitting}
+                      />
+                    </Flex>
+                  ))}
+                </Grid>
+              )}
 
-                  {errors.files && (
-                    <HStack mt={2} color="red.500" spacing={1}>
-                      <FiAlertTriangle />
-                      <Text fontSize="xs">{errors.files}</Text>
-                    </HStack>
-                  )}
+              {errors.files && (
+                <HStack mt={2} color="red.500" spacing={1}>
+                  <FiAlertTriangle />
+                  <Text fontSize="xs">{errors.files}</Text>
+                </HStack>
+              )}
             </CardBody>
           </Card>
 
@@ -2435,7 +2347,6 @@ if (k === "vendorCode") {
                         boxShadow: "0 0 0 1px var(--chakra-colors-blue-400)",
                       }}
                     />
-                    
                   </InputGroup>
                   <FormErrorMessage fontSize="xs">
                     {errors.grandTotal}
@@ -2568,8 +2479,6 @@ if (k === "vendorCode") {
 
         {/* RIGHT */}
         <VStack spacing={5} align="stretch">
-          
-
           {/* Checklist */}
           <Card
             bg={cardBg}
@@ -2630,7 +2539,12 @@ if (k === "vendorCode") {
                       </Text>
                     </HStack>
                     {done && (
-                      <Badge colorScheme="green" borderRadius={"full"} fontSize="xs" variant="subtle">
+                      <Badge
+                        colorScheme="green"
+                        borderRadius={"full"}
+                        fontSize="xs"
+                        variant="subtle"
+                      >
                         ✓
                       </Badge>
                     )}
@@ -2680,7 +2594,6 @@ if (k === "vendorCode") {
             </CardBody>
           </Card>
 
-          
           <VStack spacing={2}>
             {!usageComparison ? (
               // No usage check yet — show a disabled state with guidance
@@ -2728,9 +2641,10 @@ if (k === "vendorCode") {
                 >
                   Save Without Dispute
                 </Button>
-                <Tooltip 
-                  fontColor="gray.400" borderRadius="8px"
-              bg={"blue.200"}
+                <Tooltip
+                  fontColor="gray.400"
+                  borderRadius="8px"
+                  bg={"blue.200"}
                   label={
                     !usageComparison?.mismatchDetected
                       ? "No mismatch detected — dispute not applicable"

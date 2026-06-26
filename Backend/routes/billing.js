@@ -48,24 +48,28 @@ router.put('/invoices/:id', billingController.updateInvoice);
 router.delete('/invoices/:id', billingController.deleteInvoice);
 router.post('/invoices/bulk-delete', billingController.deleteInvoices);
 
-// Raise dispute
-// Dispute endpoints removed: disputes are represented by vendor invoices (status/disputeDetails).
+
+
 
 /* ===================== PAYMENT ROUTES ===================== */
 
 // Record payment
-router.post('/payments', billingController.recordPayment);
+router.post('/invoice-payments', billingController.invoicePayment);
 
 // Get all payments
 router.get('/payments', billingController.getAllPayments);
 
 // Account topup for prepaid
-router.post('/account/topup', billingController.topupAccount);
+router.post('/account/record-payment', billingController.recordPayment);
+
+
 
 /* ===================== CUSTOMER OUTSTANDING ROUTES ===================== */
 
 // Get customer outstanding balance
 router.get('/customers/:customerId/outstanding', billingController.getCustomerOutstanding);
+
+
 
 /* ===================== REPORTS ROUTES ===================== */
 

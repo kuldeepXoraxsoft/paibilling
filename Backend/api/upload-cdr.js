@@ -2,6 +2,7 @@
 const multer = require('multer');
 const Papa = require('papaparse');
 const CDR = require('../models/CDR');
+const logger = require('../utils/logger');
 
 // Configure multer for file upload
 const upload = multer({
@@ -39,7 +40,7 @@ module.exports = async (req, res) => {
       const fileBuffer = req.file.buffer;
       const fileName = req.file.originalname;
       
-      console.log(`Processing manual upload: ${fileName}`);
+      logger.log(`Processing manual upload: ${fileName}`);
 
       // Parse CSV
       const parsed = await parseCSV(fileBuffer.toString());
@@ -64,7 +65,7 @@ module.exports = async (req, res) => {
       });
 
     } catch (error) {
-      console.error('Error processing CDR upload:', error);
+      logger.error('Error processing CDR upload:', error);
       res.status(500).json({
         success: false,
         error: error.message
@@ -166,7 +167,7 @@ function processCDRs(rawData, sourceFile) {
         processed.push(cdr);
       }
     } catch (error) {
-      console.error(`Error processing record ${index}:`, error);
+      logger.error(`Error processing record ${index}:`, error);
     }
   });
   
@@ -227,7 +228,7 @@ async function saveToDatabase(cdrs) {
     });
     return result.length;
   } catch (error) {
-    console.error('Error saving CDRs to database:', error);
+    logger.error('Error saving CDRs to database:', error);
     throw error;
   }
 }

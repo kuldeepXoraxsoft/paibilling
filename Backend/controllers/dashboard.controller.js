@@ -6,6 +6,7 @@ const CDR     = require('../models/CDR');
 const Account = require('../models/Account');
 const CountryCode = require('../models/CountryCode');
 const H       = require('../utils/reportHelper');
+const logger  = require('../utils/logger');
 
 /* ─── FORMAT TIME ────────────────────────────────────────────────────────────
  *
@@ -205,7 +206,7 @@ exports.getTopDestinations = async (req, res) => {
 
     res.json({ success: true, data: topDestinations });
   } catch (error) {
-    console.error('Top Destinations Error:', error);
+    logger.error('Top Destinations Error:', error);
     res.status(500).json({
       success:  false,
       message:  'Failed to fetch top destinations',
@@ -308,7 +309,7 @@ exports.getDashboardStats = async (req, res) => {
       },
     });
   } catch (error) {
-    console.error('Dashboard Stats Error:', error);
+    logger.error('Dashboard Stats Error:', error);
     res.status(500).json({
       success:  false,
       message:  'Failed to fetch dashboard stats',

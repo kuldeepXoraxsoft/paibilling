@@ -14,6 +14,7 @@ const { secondsToMMSS } = require('../utils/timeUtils');
 const ExcelJS = require('exceljs');
 const { Parser } = require('json2csv');
 const EmailService = require('../services/EmailService');
+const logger = require('../utils/logger');
 
 /* ===================== COUNTRY CODE CACHE ===================== */
 let countryCodesCache = null;
@@ -46,7 +47,7 @@ const getCountryCodes = async () => {
   if (!countryCodesCache || Date.now() - cacheTimestamp > CACHE_DURATION) {
     countryCodesCache = await CountryCode.findAll({ raw: true });
     cacheTimestamp = Date.now();
-    console.log('Country codes cache refreshed');
+    logger.debug('Country codes cache refreshed');
   }
   return countryCodesCache;
 };
@@ -207,10 +208,10 @@ const getUnmatchedCDRs = async (startTs, endTs, vendorReport) => {
       raw: true,
     });
 
-    console.log(` Found ${unmatched.length} unmatched CDR groups (missing gate)`);
+    logger.debug(` Found ${unmatched.length} unmatched CDR groups (missing gate)`);
     return unmatched;
   } catch (error) {
-    console.error('!! Error fetching unmatched CDRs:', error);
+    logger.error('!! Error fetching unmatched CDRs:', error);
     return [];
   }
 };
@@ -322,7 +323,7 @@ const fetchCDRsForAccounts = async ({
   }
 
   if (accounts.length === 0) {
-    console.warn('fetchCDRsForAccounts: no matching accounts found');
+    logger.warn('fetchCDRsForAccounts: no matching accounts found');
     return [];
   }
 
@@ -379,7 +380,7 @@ const fetchCDRsForAccounts = async ({
           }
           return tagged;
         } catch (err) {
-          console.error(`CDR query failed for account ${account.accountName}:`, err.message);
+          logger.error(`CDR query failed for account ${account.accountName}:`, err.message);
           return [];
         }
       })
@@ -397,7 +398,7 @@ const fetchCDRsForAccounts = async ({
     }
   }
 
-  console.log(`fetchCDRsForAccounts: ${accounts.length} accounts → ${allRows.length} CDR rows`);
+  logger.debug(`fetchCDRsForAccounts: ${accounts.length} accounts → ${allRows.length} CDR rows`);
   return allRows;
 };
 
@@ -507,7 +508,7 @@ exports.hourlyReport = async (req, res) => {
       },
     });
   } catch (e) {
-    console.error('Hourly Report Error:', e);
+    logger.error('Hourly Report Error:', e);
     res.status(500).json({ error: e.message });
   }
 };
@@ -634,7 +635,7 @@ exports.marginReport = async (req, res) => {
       },
     });
   } catch (e) {
-    console.error('Margin Report Error:', e);
+    logger.error('Margin Report Error:', e);
     res.status(500).json({ error: e.message });
   }
 };
@@ -773,7 +774,7 @@ exports.negativeMarginReport = async (req, res) => {
       },
     });
   } catch (e) {
-    console.error('Negative Margin Report Error:', e);
+    logger.error('Negative Margin Report Error:', e);
     res.status(500).json({ error: e.message });
   }
 };
@@ -920,7 +921,7 @@ exports.customerTrafficReport = async (req, res) => {
       },
     });
   } catch (e) {
-    console.error('Customer Traffic Report Error:', e);
+    logger.error('Customer Traffic Report Error:', e);
     res.status(500).json({ error: e.message });
   }
 };
@@ -1049,7 +1050,7 @@ exports.customerOnlyTrafficReport = async (req, res) => {
       },
     });
   } catch (e) {
-    console.error('Customer-only Traffic Error:', e);
+    logger.error('Customer-only Traffic Error:', e);
     res.status(500).json({ error: e.message });
   }
 };
@@ -1181,7 +1182,7 @@ exports.vendorTrafficReport = async (req, res) => {
       },
     });
   } catch (e) {
-    console.error('Vendor-only Traffic Error:', e);
+    logger.error('Vendor-only Traffic Error:', e);
     res.status(500).json({ error: e.message });
   }
 };
@@ -1254,7 +1255,7 @@ exports.debugMapping = async (req, res) => {
         : 'No valid authentication conditions found',
     });
   } catch (e) {
-    console.error('Debug Mapping Error:', e);
+    logger.error('Debug Mapping Error:', e);
     res.status(500).json({ error: e.message });
   }
 };
@@ -1298,7 +1299,7 @@ exports.getReportAccounts = async (req, res) => {
       vendors:   accountsWithOwners.filter((a) => ['vendor',   'both'].includes(a.accountRole)),
     });
   } catch (e) {
-    console.error('Get Report Accounts Error:', e);
+    logger.error('Get Report Accounts Error:', e);
     res.status(500).json({ success: false, error: e.message });
   }
 };
@@ -1423,7 +1424,7 @@ exports.getAccountExposure = async (req, res) => {
       generatedAt: Date.now(),
     });
   } catch (error) {
-    console.error('Get Account Exposure Error:', error);
+    logger.error('Get Account Exposure Error:', error);
     res.status(500).json({ success: false, error: error.message });
   }
 };
@@ -1515,15 +1516,11 @@ exports.getAllAccountExposure = async (req, res) => {
           return {
             accountName:     account.accountName,
             accountRole:     account.accountRole,
-            customerExpense: parseFloat(customerExpense.toFixed(4)),
-            vendorExpense:   parseFloat(vendorExpense.toFixed(4)),
-            totalReceivable: netAmount > 0 ? parseFloat(diff.toFixed(4)) : 0,
-            totalPayable:    netAmount < 0 ? parseFloat(diff.toFixed(4)) : 0,
             netAmount:       parseFloat(diff.toFixed(4)),
             netPosition:     netAmount > 0 ? 'receivable' : netAmount < 0 ? 'payable' : 'balanced',
           };
         } catch (err) {
-          console.error(`Exposure error for account ${account.accountName}:`, err.message);
+          logger.error(`Exposure error for account ${account.accountName}:`, err.message);
           return {
             accountName: account.accountName, accountRole: account.accountRole,
             customerExpense: 0, vendorExpense: 0,
@@ -1542,7 +1539,7 @@ exports.getAllAccountExposure = async (req, res) => {
       generatedAt: Date.now(),
     });
   } catch (e) {
-    console.error('Get All Account Exposure Error:', e);
+    logger.error('Get All Account Exposure Error:', e);
     res.status(500).json({ success: false, error: e.message });
   }
 };
@@ -1785,225 +1782,595 @@ exports.exportReport = async (req, res) => {
       res.status(200).send(finalCsv);
     }
   } catch (e) {
-    console.error('Export Report Error:', e);
+    logger.error('Export Report Error:', e);
     res.status(500).json({ error: e.message });
   }
 };
+
+// ─── Shared helper: build the SOA workbook and return a Buffer ────────────────
+/**
+ * @param {object} params
+ * @param {object}   params.account        - { accountName, customerCode, vendorCode, accountRole }
+ * @param {string}   params.startDate      - 'YYYY-MM-DD'
+ * @param {string}   params.endDate        - 'YYYY-MM-DD'
+ * @param {Array}    params.customerInvoices
+ * @param {Array}    params.customerPayments  (inbound)
+ * @param {Array}    params.vendorInvoices
+ * @param {Array}    params.vendorPayments    (outbound)
+ * @returns {Promise<Buffer>}
+ */
+async function generateSOAExcelBuffer({
+  account,
+  startDate,
+  endDate,
+  customerInvoices,
+  customerPayments,
+  vendorInvoices,
+  vendorPayments,
+}) {
+  const { accountName, customerCode, vendorCode } = account;
+  const normalizedRole  = String(account.accountRole || '').toLowerCase();
+  const includeCustomer = ['customer', 'both'].includes(normalizedRole) || Boolean(customerCode);
+  const includeVendor   = ['vendor',   'both'].includes(normalizedRole) || Boolean(vendorCode);
+
+  const normalizedStart = String(startDate || '').trim();
+  const normalizedEnd   = String(endDate   || '').trim();
+
+  const fmtDate = (ts) => {
+    if (!ts) return '';
+    const n = Number(ts);
+    return new Date(isNaN(n) ? ts : n).toLocaleDateString('en-GB');
+  };
+
+  // ── SOA calculations ────────────────────────────────────────────────────────
+  const totalCustInv  = customerInvoices.reduce((s, i) => s + Number(i.totalAmount  || 0), 0);
+  const totalInbound  = customerPayments.reduce((s, p) => s + Number(p.amount       || 0), 0);
+  const custBalance   = totalCustInv - totalInbound;
+
+  const totalVendInv  = vendorInvoices.reduce((s, i) => {
+    return s + (Number(i.grandTotal || 0) - Number(i.creditNoteAmount || 0));
+  }, 0);
+  const totalOutbound = vendorPayments.reduce((s, p) => s + Number(p.amount || 0), 0);
+  const vendBalance   = totalVendInv - totalOutbound;
+
+  const netRaw      = (includeCustomer ? custBalance : 0) - (includeVendor ? vendBalance : 0);
+  const netAmount   = Math.abs(netRaw);
+  const netPosition = netRaw > 0.001 ? 'Receivable' : netRaw < -0.001 ? 'Payable' : 'Balanced';
+
+  // ── Build workbook ──────────────────────────────────────────────────────────
+  const workbook = new ExcelJS.Workbook();
+  const ws       = workbook.addWorksheet('SOA');
+
+  const cellBorder = {
+    top: { style: 'thin' }, bottom: { style: 'thin' },
+    left: { style: 'thin' }, right: { style: 'thin' },
+  };
+  const dblBorder = {
+    top: { style: 'thin' }, bottom: { style: 'double' },
+    left: { style: 'thin' }, right: { style: 'thin' },
+  };
+
+  const applyHeader = (cell, value) => {
+    cell.value = value;
+    cell.font  = { bold: true, size: 11 };
+    cell.fill  = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE8F0FE' } };
+    cell.alignment = { horizontal: 'center' };
+  };
+
+  const setColHeader = (row, colIdx, value) => {
+    const cell = row.getCell(colIdx);
+    cell.value = value;
+    cell.font  = { bold: true, size: 9 };
+    cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+    cell.border = cellBorder;
+    cell.fill   = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEEEEEE' } };
+  };
+
+  // Title block
+  ws.mergeCells('A1:S1');
+  const titleCell = ws.getCell('A1');
+  titleCell.value = `Statement of Account — ${accountName}`;
+  titleCell.font  = { bold: true, size: 14 };
+  titleCell.alignment = { horizontal: 'center' };
+
+  ws.mergeCells('A2:S2');
+  const periodCell = ws.getCell('A2');
+  periodCell.value = `Period: ${normalizedStart || 'All time'} to ${normalizedEnd || 'Present'} | Role: ${getRoleLabel(normalizedRole)}`;
+  periodCell.font  = { italic: true, size: 10 };
+  periodCell.alignment = { horizontal: 'center' };
+
+  // Section headers row 4
+  if (includeCustomer) {
+    ws.mergeCells('A4:D4');
+    applyHeader(ws.getCell('A4'), `${accountName} — Customer Invoices`);
+    ws.mergeCells('F4:I4');
+    applyHeader(ws.getCell('F4'), 'Inbound Payments (Received)');
+  }
+  if (includeVendor) {
+    ws.mergeCells('K4:N4');
+    applyHeader(ws.getCell('K4'), `${accountName} — Vendor Invoices`);
+    ws.mergeCells('P4:S4');
+    applyHeader(ws.getCell('P4'), 'Outbound Payments (Sent)');
+  }
+
+  // Column headers row 5
+  const hRow = ws.getRow(5);
+  if (includeCustomer) {
+    setColHeader(hRow, 1,  'Invoice No.');
+    setColHeader(hRow, 2,  'Period');
+    setColHeader(hRow, 3,  'Amount');
+    setColHeader(hRow, 4,  'Balance');
+    // col 5 = spacer
+    setColHeader(hRow, 6,  'Payment No.');
+    setColHeader(hRow, 7,  'Date');
+    setColHeader(hRow, 8,  'Method');
+    setColHeader(hRow, 9,  'Amount');
+    // col 10 = spacer
+  }
+  if (includeVendor) {
+    setColHeader(hRow, 11, 'Invoice No.');
+    setColHeader(hRow, 12, 'Period');
+    setColHeader(hRow, 13, 'Amount (Net)');
+    setColHeader(hRow, 14, 'Balance');
+    // col 15 = spacer
+    setColHeader(hRow, 16, 'Payment No.');
+    setColHeader(hRow, 17, 'Date');
+    setColHeader(hRow, 18, 'Method');
+    setColHeader(hRow, 19, 'Amount');
+  }
+
+  // Data rows
+  const maxRows = Math.max(
+    includeCustomer ? customerInvoices.length : 0,
+    includeCustomer ? customerPayments.length : 0,
+    includeVendor   ? vendorInvoices.length   : 0,
+    includeVendor   ? vendorPayments.length   : 0,
+  );
+
+  let currentRow = 6;
+  for (let i = 0; i < maxRows; i++) {
+    const row = ws.getRow(currentRow);
+
+    if (includeCustomer) {
+      const inv = customerInvoices[i];
+      if (inv) {
+        row.getCell(1).value  = inv.invoiceNumber;
+        row.getCell(2).value  = `${fmtDate(inv.billingPeriodStart)}–${fmtDate(inv.billingPeriodEnd)}`;
+        row.getCell(3).value  = Number(inv.totalAmount);
+        row.getCell(3).numFmt = '#,##0.0000';
+        row.getCell(4).value  = Number(inv.balanceAmount);
+        row.getCell(4).numFmt = '#,##0.0000';
+        row.getCell(4).font   = { color: { argb: Number(inv.balanceAmount) > 0 ? 'FFCC0000' : 'FF006600' } };
+      }
+      const pay = customerPayments[i];
+      if (pay) {
+        row.getCell(6).value  = pay.paymentNumber;
+        row.getCell(7).value  = fmtDate(pay.paymentDate);
+        row.getCell(8).value  = pay.paymentMethod || '';
+        row.getCell(9).value  = Number(pay.amount);
+        row.getCell(9).numFmt = '#,##0.0000';
+        row.getCell(9).font   = { color: { argb: 'FF006600' } };
+      }
+    }
+
+    if (includeVendor) {
+      const inv = vendorInvoices[i];
+      if (inv) {
+        const netInv = Number(inv.grandTotal || 0) - Number(inv.creditNoteAmount || 0);
+        const bal    = netInv - Number(inv.paidAmount || 0);
+        row.getCell(11).value  = inv.invoiceNumber;
+        row.getCell(12).value  = `${inv.startDate || ''}–${inv.endDate || ''}`;
+        row.getCell(13).value  = netInv;
+        row.getCell(13).numFmt = '#,##0.0000';
+        row.getCell(14).value  = bal;
+        row.getCell(14).numFmt = '#,##0.0000';
+        row.getCell(14).font   = { color: { argb: bal > 0 ? 'FFCC0000' : 'FF006600' } };
+      }
+      const pay = vendorPayments[i];
+      if (pay) {
+        row.getCell(16).value  = pay.paymentNumber;
+        row.getCell(17).value  = fmtDate(pay.paymentDate);
+        row.getCell(18).value  = pay.paymentMethod || '';
+        row.getCell(19).value  = Number(pay.amount);
+        row.getCell(19).numFmt = '#,##0.0000';
+        row.getCell(19).font   = { color: { argb: 'FFCC6600' } };
+      }
+    }
+
+    [1,2,3,4,6,7,8,9,11,12,13,14,16,17,18,19].forEach((c) => {
+      ws.getRow(currentRow).getCell(c).border = {
+        left: { style: 'thin' }, right: { style: 'thin' },
+      };
+    });
+    currentRow++;
+  }
+
+  // Totals row
+  currentRow++;
+  const totRow = ws.getRow(currentRow);
+  if (includeCustomer) {
+    totRow.getCell(1).value = 'TOTALS'; totRow.getCell(1).font = { bold: true };
+    totRow.getCell(3).value = totalCustInv;  totRow.getCell(3).numFmt = '#,##0.0000'; totRow.getCell(3).font = { bold: true };
+    totRow.getCell(4).value = custBalance;   totRow.getCell(4).numFmt = '#,##0.0000'; totRow.getCell(4).font = { bold: true };
+    totRow.getCell(9).value = totalInbound;  totRow.getCell(9).numFmt = '#,##0.0000'; totRow.getCell(9).font = { bold: true };
+    [1,3,4,9].forEach((c) => { ws.getRow(currentRow).getCell(c).border = dblBorder; });
+  }
+  if (includeVendor) {
+    totRow.getCell(11).value = 'TOTALS'; totRow.getCell(11).font = { bold: true };
+    totRow.getCell(13).value = totalVendInv;  totRow.getCell(13).numFmt = '#,##0.0000'; totRow.getCell(13).font = { bold: true };
+    totRow.getCell(14).value = vendBalance;   totRow.getCell(14).numFmt = '#,##0.0000'; totRow.getCell(14).font = { bold: true };
+    totRow.getCell(19).value = totalOutbound; totRow.getCell(19).numFmt = '#,##0.0000'; totRow.getCell(19).font = { bold: true };
+    [11,13,14,19].forEach((c) => { ws.getRow(currentRow).getCell(c).border = dblBorder; });
+  }
+
+  // Net position block
+  currentRow += 3;
+  ws.mergeCells(`A${currentRow}:B${currentRow}`);
+  ws.getCell(`A${currentRow}`).value = 'NET POSITION:';
+  ws.getCell(`A${currentRow}`).font  = { bold: true, size: 11 };
+  ws.getCell(`A${currentRow}`).alignment = { horizontal: 'right' };
+  ws.getCell(`D${currentRow}`).value  = netAmount;
+  ws.getCell(`D${currentRow}`).numFmt = '#,##0.0000';
+  ws.getCell(`D${currentRow}`).font   = {
+    bold: true, size: 12,
+    color: { argb: netPosition === 'Receivable' ? 'FF006600' : netPosition === 'Payable' ? 'FFCC0000' : 'FF555555' },
+  };
+  ws.getCell(`D${currentRow}`).border = { bottom: { style: 'double' } };
+
+  currentRow++;
+  ws.mergeCells(`A${currentRow}:B${currentRow}`);
+  ws.getCell(`A${currentRow}`).value = 'STATUS:';
+  ws.getCell(`A${currentRow}`).font  = { bold: true };
+  ws.getCell(`A${currentRow}`).alignment = { horizontal: 'right' };
+  ws.getCell(`D${currentRow}`).value = netPosition.toUpperCase();
+  ws.getCell(`D${currentRow}`).font  = {
+    bold: true, size: 11,
+    color: { argb: netPosition === 'Receivable' ? 'FF006600' : netPosition === 'Payable' ? 'FFCC0000' : 'FF555555' },
+  };
+
+  if (includeCustomer) {
+    currentRow += 2;
+    ws.getCell(`A${currentRow}`).value = 'Customer Invoices Total:';  ws.getCell(`A${currentRow}`).font = { bold: true };
+    ws.getCell(`C${currentRow}`).value = totalCustInv; ws.getCell(`C${currentRow}`).numFmt = '#,##0.0000';
+    currentRow++;
+    ws.getCell(`A${currentRow}`).value = 'Inbound Payments Total:';   ws.getCell(`A${currentRow}`).font = { bold: true };
+    ws.getCell(`C${currentRow}`).value = totalInbound; ws.getCell(`C${currentRow}`).numFmt = '#,##0.0000';
+    ws.getCell(`C${currentRow}`).font  = { color: { argb: 'FF006600' } };
+    currentRow++;
+    ws.getCell(`A${currentRow}`).value = 'Customer Balance (Receivable):'; ws.getCell(`A${currentRow}`).font = { bold: true };
+    ws.getCell(`C${currentRow}`).value = custBalance;  ws.getCell(`C${currentRow}`).numFmt = '#,##0.0000';
+    ws.getCell(`C${currentRow}`).font  = { bold: true, color: { argb: custBalance > 0 ? 'FFCC0000' : 'FF006600' } };
+    ws.getCell(`C${currentRow}`).border = { bottom: { style: 'thin' } };
+  }
+
+  if (includeVendor) {
+    currentRow += 2;
+    ws.getCell(`A${currentRow}`).value = 'Vendor Invoices Total (Net):'; ws.getCell(`A${currentRow}`).font = { bold: true };
+    ws.getCell(`C${currentRow}`).value = totalVendInv;  ws.getCell(`C${currentRow}`).numFmt = '#,##0.0000';
+    currentRow++;
+    ws.getCell(`A${currentRow}`).value = 'Outbound Payments Total:';     ws.getCell(`A${currentRow}`).font = { bold: true };
+    ws.getCell(`C${currentRow}`).value = totalOutbound; ws.getCell(`C${currentRow}`).numFmt = '#,##0.0000';
+    ws.getCell(`C${currentRow}`).font  = { color: { argb: 'FFCC6600' } };
+    currentRow++;
+    ws.getCell(`A${currentRow}`).value = 'Vendor Balance (Payable):';    ws.getCell(`A${currentRow}`).font = { bold: true };
+    ws.getCell(`C${currentRow}`).value = vendBalance;   ws.getCell(`C${currentRow}`).numFmt = '#,##0.0000';
+    ws.getCell(`C${currentRow}`).font  = { bold: true, color: { argb: vendBalance > 0 ? 'FFCC0000' : 'FF006600' } };
+    ws.getCell(`C${currentRow}`).border = { bottom: { style: 'thin' } };
+  }
+
+  ws.columns = [
+    { width: 18 }, { width: 22 }, { width: 14 }, { width: 14 }, { width: 3 },
+    { width: 18 }, { width: 12 }, { width: 14 }, { width: 14 }, { width: 3 },
+    { width: 18 }, { width: 22 }, { width: 14 }, { width: 14 }, { width: 3 },
+    { width: 18 }, { width: 12 }, { width: 14 }, { width: 14 },
+  ];
+
+  // Return as Buffer (not a stream — needed for email attachment)
+  return workbook.xlsx.writeBuffer();
+}
+
+function getRoleLabel(role) {
+  const r = String(role || '').toLowerCase();
+  if (r === 'both')     return 'Bilateral';
+  if (r === 'customer') return 'Customer';
+  if (r === 'vendor')   return 'Vendor';
+  return 'Account';
+}
+
 
 /* ===================== EXPORT SOA ===================== */
 exports.exportSOA = async (req, res) => {
   try {
     const { account, startDate, endDate } = req.body;
-
     if (!account) return res.status(400).json({ error: 'Account is required' });
 
-    const { accountName, customerCode, vendorCode } = account;
-    const normalizedRole         = String(account.accountRole || '').toLowerCase();
-    const includeCustomer        = normalizedRole ? ['customer', 'both'].includes(normalizedRole) : Boolean(customerCode);
-    const includeVendor          = normalizedRole ? ['vendor',   'both'].includes(normalizedRole) : Boolean(vendorCode);
-    const vendorPaymentDirection = normalizedRole === 'vendor' ? 'inbound' : 'outbound';
+    const { accountName, customerCode, vendorCode, accountId } = account;
+    const normalizedRole  = String(account.accountRole || '').toLowerCase();
+    const includeCustomer = ['customer', 'both'].includes(normalizedRole) || Boolean(customerCode);
+    const includeVendor   = ['vendor',   'both'].includes(normalizedRole) || Boolean(vendorCode);
 
     if (!includeCustomer && !includeVendor) {
       return res.status(400).json({ error: 'Account role does not support SOA generation' });
     }
 
-    const normalizedStartDate = String(startDate || '').trim();
-    const normalizedEndDate   = String(endDate   || '').trim();
-    const start = normalizedStartDate ? new Date(normalizedStartDate) : new Date(0);
-    const end   = normalizedEndDate   ? new Date(normalizedEndDate)   : new Date();
-    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
+    const normalizedStart = String(startDate || '').trim();
+    const normalizedEnd   = String(endDate   || '').trim();
+    const start = normalizedStart ? new Date(normalizedStart) : new Date(0);
+    const end   = normalizedEnd   ? new Date(normalizedEnd)   : new Date();
+    if (isNaN(start.getTime()) || isNaN(end.getTime())) {
       return res.status(400).json({ error: 'Invalid date range' });
     }
-    start.setHours(0, 0, 0, 0);
+    start.setHours(0,  0,  0,   0);
     end.setHours(23, 59, 59, 999);
-    const startTs  = start.getTime();
-    const endTs    = end.getTime();
-    const startYmd = normalizedStartDate;
-    const endYmd   = normalizedEndDate;
+    const startTs = start.getTime();
+    const endTs   = end.getTime();
 
-    const vendorInvoiceWhere = { vendorCode };
-    const vendorDateConditions = [];
-    if (endYmd)   vendorDateConditions.push({ startDate: { [Op.lte]: endYmd } });
-    if (startYmd) vendorDateConditions.push({ endDate:   { [Op.gte]: startYmd } });
-    if (vendorDateConditions.length > 0) vendorInvoiceWhere[Op.and] = vendorDateConditions;
+    const vendorInvWhere = { vendorCode };
+    const vendDateConds  = [];
+    if (normalizedEnd)   vendDateConds.push({ startDate: { [Op.lte]: normalizedEnd } });
+    if (normalizedStart) vendDateConds.push({ endDate:   { [Op.gte]: normalizedStart } });
+    if (vendDateConds.length) vendorInvWhere[Op.and] = vendDateConds;
 
-    const [customerInvoices, customerPayments, vendorInvoices, vendorPayments] = await Promise.all([
-      includeCustomer && customerCode
-        ? Invoice.findAll({ where: { customerCode, invoiceDate: { [Op.between]: [startTs, endTs] } }, order: [['invoiceDate', 'ASC']], raw: true })
-        : Promise.resolve([]),
-      includeCustomer && customerCode
-        ? Payment.findAll({ where: { customerCode, partyType: 'customer', paymentDirection: 'inbound', paymentDate: { [Op.between]: [startTs, endTs] } }, order: [['paymentDate', 'ASC']], raw: true })
-        : Promise.resolve([]),
-      includeVendor && vendorCode
-        ? VendorInvoice.findAll({ where: vendorInvoiceWhere, order: [['createdAt', 'ASC']], raw: true })
-        : Promise.resolve([]),
-      includeVendor && vendorCode
-        ? Payment.findAll({ where: { customerCode: vendorCode, partyType: 'vendor', paymentDirection: vendorPaymentDirection, paymentDate: { [Op.between]: [startTs, endTs] } }, order: [['paymentDate', 'ASC']], raw: true })
-        : Promise.resolve([]),
-    ]);
+    const [
+  customerInvoices,
+  customerPayments,
+  vendorInvoices,
+  vendorPayments,
+] = await Promise.all([
 
-    const disputes = vendorInvoices
-      .filter((inv) => String(inv.status || '').toLowerCase() === 'disputed')
-      .map((inv) => ({
-        invoiceNumber: inv.invoiceNumber,
-        disputeAmount: Number(inv.disputeDetails?.disputedAmount || inv.grandTotal || 0),
-        status: 'open',
-      }));
+  // Customer Invoices
+  includeCustomer && customerCode
+    ? Invoice.findAll({
+        where: {
+          customerCode,
+          invoiceDate: {
+            [Op.between]: [startTs, endTs],
+          },
+        },
+        order: [["invoiceDate", "ASC"]],
+        raw: true,
+      })
+    : Promise.resolve([]),
 
-    const workbook  = new ExcelJS.Workbook();
-    const worksheet = workbook.addWorksheet('SOA');
+  // Inbound Payments
+  includeCustomer && accountId
+    ? Payment.findAll({
+        where: {
+          accountId,
+          paymentDirection: "inbound",
+          paymentDate: {
+            [Op.between]: [startTs, endTs],
+          },
+        },
+        order: [["paymentDate", "ASC"]],
+        raw: true,
+      })
+    : Promise.resolve([]),
 
-    const fmtDate = (ts) => {
-      if (!ts) return '';
-      return new Date(Number(ts)).toLocaleDateString('en-GB');
-    };
+  // Vendor Invoices
+  includeVendor && vendorCode
+    ? VendorInvoice.findAll({
+        where: vendorInvWhere,
+        order: [["createdAt", "ASC"]],
+        raw: true,
+      })
+    : Promise.resolve([]),
 
-    worksheet.mergeCells('J2:K2');
-    const mainHeader = worksheet.getCell('J2');
-    mainHeader.value = 'INVOICE OFFSETTING';
-    mainHeader.font  = { bold: true, size: 12 };
-    mainHeader.alignment = { horizontal: 'center' };
+  // Outbound Payments
+  includeVendor && accountId
+    ? Payment.findAll({
+        where: {
+          accountId,
+          paymentDirection: "outbound",
+          paymentDate: {
+            [Op.between]: [startTs, endTs],
+          },
+        },
+        order: [["paymentDate", "ASC"]],
+        raw: true,
+      })
+    : Promise.resolve([]),
+]);
 
-    worksheet.mergeCells('A4:C4');
-    const leftInvoiceHeader = worksheet.getCell('A4');
-    leftInvoiceHeader.value = includeCustomer ? 'Cyvoratech Pvt Ltd. INVOICE' : '';
-    leftInvoiceHeader.font  = { bold: true };
-    leftInvoiceHeader.alignment = { horizontal: 'center' };
-
-    worksheet.mergeCells('F4:G4');
-    const leftPaymentHeader = worksheet.getCell('F4');
-    leftPaymentHeader.value = includeCustomer ? `${accountName} PAYMENT` : '';
-    leftPaymentHeader.font  = { bold: true };
-    leftPaymentHeader.alignment = { horizontal: 'center' };
-
-    worksheet.mergeCells('I4:K4');
-    const rightInvoiceHeader = worksheet.getCell('I4');
-    rightInvoiceHeader.value = includeVendor ? `${accountName} INVOICE` : '';
-    rightInvoiceHeader.font  = { bold: true };
-    rightInvoiceHeader.alignment = { horizontal: 'center' };
-
-    worksheet.mergeCells('N4:O4');
-    const rightPaymentHeader = worksheet.getCell('N4');
-    rightPaymentHeader.value = includeVendor
-      ? vendorPaymentDirection === 'inbound' ? `${accountName} PAYMENT` : 'Cyvoratech Pvt Ltd. PAYMENT'
-      : '';
-    rightPaymentHeader.font  = { bold: true };
-    rightPaymentHeader.alignment = { horizontal: 'center' };
-
-    const headers = {};
-    if (includeCustomer) {
-      headers[1] = 'INVOICE NO'; headers[2] = 'PERIOD COVERED'; headers[3] = 'AMOUNT';
-      headers[4] = 'PENDING DISPUTE'; headers[6] = 'DATE';
-      headers[7] = `${accountName} PAYMENT`; headers[8] = 'BALANCE';
-    }
-    if (includeVendor) {
-      headers[9]  = 'INVOICE NO'; headers[10] = 'PERIOD COVERED'; headers[11] = 'AMOUNT';
-      headers[12] = 'PENDING DISPUTE'; headers[14] = 'DATE';
-      headers[15] = vendorPaymentDirection === 'inbound' ? `${accountName} PAYMENT` : 'Cyvoratech Pvt Ltd. PAYMENT';
-    }
-
-    const headerRow = worksheet.getRow(5);
-    Object.entries(headers).forEach(([col, val]) => {
-      const cell = headerRow.getCell(Number(col));
-      cell.value = val;
-      cell.font  = { bold: true, size: 9 };
-      cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
-      cell.border = { top: { style: 'thin' }, left: { style: 'thin' }, bottom: { style: 'thin' }, right: { style: 'thin' } };
+    // Build the Excel using the shared helper
+    const buffer = await generateSOAExcelBuffer({
+      account,
+      startDate: normalizedStart,
+      endDate:   normalizedEnd,
+      customerInvoices,
+      customerPayments,
+      vendorInvoices,
+      vendorPayments,
     });
-
-    const maxRows = Math.max(customerInvoices.length, customerPayments.length, vendorInvoices.length, vendorPayments.length);
-    let currentRow = 6;
-    let totalCustInv = 0, totalCustPay = 0, totalVendInv = 0, totalVendPay = 0;
-
-    for (let i = 0; i < maxRows; i++) {
-      const row = worksheet.getRow(currentRow);
-
-      if (includeCustomer && customerInvoices[i]) {
-        row.getCell(1).value = customerInvoices[i].invoiceNumber;
-        row.getCell(2).value = `${fmtDate(customerInvoices[i].billingPeriodStart)}-${fmtDate(customerInvoices[i].billingPeriodEnd)}`;
-        row.getCell(3).value = Number(customerInvoices[i].totalAmount);
-        row.getCell(3).numFmt = '#,##0.0000';
-        totalCustInv += Number(customerInvoices[i].totalAmount);
-        const dispute = disputes.find((d) => d.invoiceNumber && d.invoiceNumber.includes(customerInvoices[i].invoiceNumber));
-        if (dispute) { row.getCell(4).value = Number(dispute.disputeAmount); row.getCell(4).numFmt = '#,##0.0000'; }
-      }
-
-      if (includeCustomer && customerPayments[i]) {
-        row.getCell(6).value = fmtDate(customerPayments[i].paymentDate);
-        row.getCell(7).value = Number(customerPayments[i].amount);
-        row.getCell(7).numFmt = '#,##0.0000';
-        totalCustPay += Number(customerPayments[i].amount);
-      }
-
-      if (includeVendor && vendorInvoices[i]) {
-        row.getCell(9).value  = vendorInvoices[i].invoiceNumber;
-        row.getCell(10).value = `${vendorInvoices[i].startDate || ''}-${vendorInvoices[i].endDate || ''}`;
-        row.getCell(11).value = Number(vendorInvoices[i].grandTotal || 0);
-        row.getCell(11).numFmt = '#,##0.0000';
-        totalVendInv += Number(vendorInvoices[i].grandTotal || 0);
-      }
-
-      if (includeVendor && vendorPayments[i]) {
-        row.getCell(14).value = fmtDate(vendorPayments[i].paymentDate);
-        row.getCell(15).value = Number(vendorPayments[i].amount);
-        row.getCell(15).numFmt = '#,##0.0000';
-        totalVendPay += Number(vendorPayments[i].amount);
-      }
-
-      [1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 14, 15].forEach((col) => {
-        row.getCell(col).border = { left: { style: 'thin' }, right: { style: 'thin' } };
-      });
-
-      currentRow++;
-    }
-
-    const totalRow = worksheet.getRow(currentRow);
-    totalRow.getCell(3).value  = totalCustInv;
-    totalRow.getCell(7).value  = totalCustPay;
-    totalRow.getCell(8).value  = totalCustInv - totalCustPay;
-    totalRow.getCell(11).value = totalVendInv;
-    totalRow.getCell(15).value = totalVendPay;
-    [3, 7, 8, 11, 15].forEach((col) => {
-      totalRow.getCell(col).numFmt = '#,##0.0000';
-      totalRow.getCell(col).font  = { bold: true };
-      totalRow.getCell(col).border = { top: { style: 'thin' }, bottom: { style: 'double' }, left: { style: 'thin' }, right: { style: 'thin' } };
-    });
-
-    currentRow += 3;
-    worksheet.mergeCells(`B${currentRow}:C${currentRow}`);
-    const balanceLabel = worksheet.getCell(`B${currentRow}`);
-    balanceLabel.value = 'BALANCE AFTER OFFSET:';
-    balanceLabel.font  = { bold: true };
-    balanceLabel.alignment = { horizontal: 'right' };
-
-    const balanceValue = worksheet.getCell(`H${currentRow}`);
-    balanceValue.value  = (totalCustInv - totalCustPay) - (totalVendInv - totalVendPay);
-    balanceValue.numFmt = '#,##0.0000';
-    balanceValue.font   = { bold: true };
-    balanceValue.border = { bottom: { style: 'thin' } };
-
-    worksheet.mergeCells(`I${currentRow}:K${currentRow}`);
-    const broughtForwardLabel = worksheet.getCell(`I${currentRow}`);
-    broughtForwardLabel.value = 'BALANCE BROUGHT FORWARD:';
-    broughtForwardLabel.font  = { bold: true };
-    broughtForwardLabel.alignment = { horizontal: 'right' };
-
-    worksheet.columns = [
-      { width: 15 }, { width: 22 }, { width: 12 }, { width: 15 }, { width: 4 },
-      { width: 12 }, { width: 22 }, { width: 15 }, { width: 15 }, { width: 22 },
-      { width: 12 }, { width: 15 }, { width: 4  }, { width: 12 }, { width: 25 },
-    ];
 
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    res.setHeader('Content-Disposition', `attachment; filename=SOA_${accountName}.xlsx`);
-    await workbook.xlsx.write(res);
-    res.end();
+    res.setHeader('Content-Disposition', `attachment; filename=SOA_${accountName}_${normalizedStart}_${normalizedEnd}.xlsx`);
+    res.end(buffer);
 
   } catch (e) {
-    console.error('Export SOA Error:', e);
+    logger.error('Export SOA Error:', e);
     res.status(500).json({ error: e.message });
   }
 };
+
+
+/* ===================== SEND SOA EMAIL ===================== */
+exports.sendSOAEmail = async (req, res) => {
+  try {
+    const { account, startDate, endDate } = req.body;
+    if (!account) return res.status(400).json({ error: 'Account is required' });
+
+    const { accountName, customerCode, vendorCode, accountId } = account;
+    const normalizedRole  = String(account.accountRole || '').toLowerCase();
+    const includeCustomer = ['customer', 'both'].includes(normalizedRole) || Boolean(customerCode);
+    const includeVendor   = ['vendor',   'both'].includes(normalizedRole) || Boolean(vendorCode);
+
+    if (!includeCustomer && !includeVendor) {
+      return res.status(400).json({ error: 'Account role does not support SOA generation' });
+    }
+
+    const normalizedStart = String(startDate || '').trim();
+    const normalizedEnd   = String(endDate   || '').trim();
+    const start = normalizedStart ? new Date(normalizedStart) : new Date(0);
+    const end   = normalizedEnd   ? new Date(normalizedEnd)   : new Date();
+    start.setHours(0,  0,  0,   0);
+    end.setHours(23, 59, 59, 999);
+    const startTs = start.getTime();
+    const endTs   = end.getTime();
+
+    const vendorInvWhere = { vendorCode };
+    const vendDateConds  = [];
+    if (normalizedEnd)   vendDateConds.push({ startDate: { [Op.lte]: normalizedEnd } });
+    if (normalizedStart) vendDateConds.push({ endDate:   { [Op.gte]: normalizedStart } });
+    if (vendDateConds.length) vendorInvWhere[Op.and] = vendDateConds;
+
+    // Fetch all four data sources
+    const [
+  customerInvoices,
+  customerPayments,
+  vendorInvoices,
+  vendorPayments,
+] = await Promise.all([
+
+  // Customer Invoices
+  includeCustomer && customerCode
+    ? Invoice.findAll({
+        where: {
+          customerCode,
+          invoiceDate: {
+            [Op.between]: [startTs, endTs],
+          },
+        },
+        order: [["invoiceDate", "ASC"]],
+        raw: true,
+      })
+    : Promise.resolve([]),
+
+  // Inbound Payments
+  includeCustomer && accountId
+    ? Payment.findAll({
+        where: {
+          accountId,
+          paymentDirection: "inbound",
+          paymentDate: {
+            [Op.between]: [startTs, endTs],
+          },
+        },
+        order: [["paymentDate", "ASC"]],
+        raw: true,
+      })
+    : Promise.resolve([]),
+
+  // Vendor Invoices
+  includeVendor && vendorCode
+    ? VendorInvoice.findAll({
+        where: vendorInvWhere,
+        order: [["createdAt", "ASC"]],
+        raw: true,
+      })
+    : Promise.resolve([]),
+
+  // Outbound Payments
+  includeVendor && accountId
+    ? Payment.findAll({
+        where: {
+          accountId,
+          paymentDirection: "outbound",
+          paymentDate: {
+            [Op.between]: [startTs, endTs],
+          },
+        },
+        order: [["paymentDate", "ASC"]],
+        raw: true,
+      })
+    : Promise.resolve([]),
+]);
+
+    // SOA summary figures for the email body
+    const totalCustInv  = customerInvoices.reduce((s, i) => s + Number(i.totalAmount || 0), 0);
+    const totalInbound  = customerPayments.reduce((s, p) => s + Number(p.amount      || 0), 0);
+    const custBalance   = totalCustInv - totalInbound;
+
+    const totalVendInv  = vendorInvoices.reduce((s, i) => {
+      return s + (Number(i.grandTotal || 0) - Number(i.creditNoteAmount || 0));
+    }, 0);
+    const totalOutbound = vendorPayments.reduce((s, p) => s + Number(p.amount || 0), 0);
+    const vendBalance   = totalVendInv - totalOutbound;
+
+    const netRaw      = (includeCustomer ? custBalance : 0) - (includeVendor ? vendBalance : 0);
+    const netAmount   = Math.abs(netRaw);
+    const netPosition = netRaw > 0.001 ? 'Receivable' : netRaw < -0.001 ? 'Payable' : 'Balanced';
+
+    // ── Generate the Excel attachment buffer ──────────────────────────────────
+    const excelBuffer = await generateSOAExcelBuffer({
+      account,
+      startDate: normalizedStart,
+      endDate:   normalizedEnd,
+      customerInvoices,
+      customerPayments,
+      vendorInvoices,
+      vendorPayments,
+    });
+
+    const attachmentFilename = `SOA_${accountName}_${normalizedStart}_${normalizedEnd}.xlsx`;
+
+    // Resolve account for email recipients
+    const accountDetails = await Account.findOne({
+      where: {
+        [Op.or]: [
+          ...(customerCode ? [{ customerCode }] : []),
+          ...(vendorCode   ? [{ vendorCode   }] : []),
+          { accountName },
+        ],
+      },
+    });
+
+    if (!accountDetails) return res.status(404).json({ error: 'Account not found' });
+
+    const soaData = {
+      customerInvoices,
+      customerPayments,
+      vendorInvoices,
+      vendorPayments,
+      totals: {
+        totalCustInv,
+        totalInbound,
+        custBalance,
+        totalVendInv,
+        totalOutbound,
+        vendBalance,
+        netAmount,
+        netPosition,
+      },
+      // Pass the buffer and filename so EmailService can attach it
+      attachment: {
+        filename: attachmentFilename,
+        content:  excelBuffer,
+        // content-type for xlsx
+        contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      },
+    };
+
+    const fmtDate = (d) => (d ? new Date(d).toLocaleDateString('en-GB') : 'All time');
+    await EmailService.sendSOAEmail(
+      accountDetails,
+      fmtDate(startDate),
+      fmtDate(endDate),
+      soaData,
+    );
+
+    const recipients = EmailService.getSOARecipients(accountDetails);
+    res.json({
+      success: true,
+      message: `SOA email with Excel attachment sent successfully to ${recipients.join(', ')}`,
+    });
+
+  } catch (e) {
+    logger.error('Send SOA Email Error:', e);
+    res.status(500).json({ error: e.message });
+  }
+};
+
 
 /* ===================== EXPORT EXPOSURE ===================== */
 exports.exportExposure = async (req, res) => {
@@ -2136,94 +2503,7 @@ exports.exportExposure = async (req, res) => {
     res.end();
 
   } catch (e) {
-    console.error('Export Exposure Error:', e);
-    res.status(500).json({ error: e.message });
-  }
-};
-
-/* ===================== SEND SOA EMAIL ===================== */
-exports.sendSOAEmail = async (req, res) => {
-  try {
-    const { account, startDate, endDate } = req.body;
-
-    if (!account) return res.status(400).json({ error: 'Account is required' });
-
-    const { accountName, customerCode, vendorCode } = account;
-    const normalizedRole         = String(account.accountRole || '').toLowerCase();
-    const includeCustomer        = normalizedRole ? ['customer', 'both'].includes(normalizedRole) : Boolean(customerCode);
-    const includeVendor          = normalizedRole ? ['vendor',   'both'].includes(normalizedRole) : Boolean(vendorCode);
-    const vendorPaymentDirection = normalizedRole === 'vendor' ? 'inbound' : 'outbound';
-
-    if (!includeCustomer && !includeVendor) {
-      return res.status(400).json({ error: 'Account role does not support SOA generation' });
-    }
-
-    const start = startDate ? new Date(startDate).getTime() : 0;
-    const end   = endDate   ? new Date(endDate).getTime()   : Date.now();
-
-    const normalizedStartDate = String(startDate || '').trim();
-    const normalizedEndDate   = String(endDate   || '').trim();
-    const vendorInvoiceWhere  = { vendorCode };
-    const vendorDateConditions = [];
-    if (normalizedEndDate)   vendorDateConditions.push({ startDate: { [Op.lte]: normalizedEndDate } });
-    if (normalizedStartDate) vendorDateConditions.push({ endDate:   { [Op.gte]: normalizedStartDate } });
-    if (vendorDateConditions.length > 0) vendorInvoiceWhere[Op.and] = vendorDateConditions;
-
-    const [customerInvoices, customerPayments, vendorInvoices, vendorPayments] = await Promise.all([
-      includeCustomer && customerCode
-        ? Invoice.findAll({ where: { customerCode, invoiceDate: { [Op.between]: [start, end] } }, order: [['invoiceDate', 'ASC']], raw: true })
-        : Promise.resolve([]),
-      includeCustomer && customerCode
-        ? Payment.findAll({ where: { customerCode, partyType: 'customer', paymentDirection: 'inbound', paymentDate: { [Op.between]: [start, end] } }, order: [['paymentDate', 'ASC']], raw: true })
-        : Promise.resolve([]),
-      includeVendor && vendorCode
-        ? VendorInvoice.findAll({ where: vendorInvoiceWhere, order: [['createdAt', 'ASC']], raw: true })
-        : Promise.resolve([]),
-      includeVendor && vendorCode
-        ? Payment.findAll({ where: { customerCode: vendorCode, partyType: 'vendor', paymentDirection: vendorPaymentDirection, paymentDate: { [Op.between]: [start, end] } }, order: [['paymentDate', 'ASC']], raw: true })
-        : Promise.resolve([]),
-    ]);
-
-    const disputes = vendorInvoices
-      .filter((inv) => String(inv.status || '').toLowerCase() === 'disputed')
-      .map((inv) => ({
-        invoiceNumber: inv.invoiceNumber,
-        disputeAmount: Number(inv.disputeDetails?.disputedAmount || inv.grandTotal || 0),
-        status: 'open',
-      }));
-
-    const accountDetails = await Account.findOne({
-      where: {
-        [Op.or]: [
-          { customerCode },
-          { vendorCode },
-          { accountName },
-        ],
-      },
-    });
-
-    if (!accountDetails) return res.status(404).json({ error: 'Account not found' });
-
-    const soaData = {
-      customerInvoices, customerPayments, vendorInvoices, vendorPayments, disputes,
-      totals: {
-        customerRevenue:  customerInvoices.reduce((s, inv) => s + Number(inv.totalAmount || 0), 0),
-        customerPayments: customerPayments.reduce((s, pay) => s + Number(pay.amount     || 0), 0),
-        vendorCosts:      vendorInvoices.reduce((s, inv)   => s + Number(inv.grandTotal || 0), 0),
-        vendorPayments:   vendorPayments.reduce((s, pay)   => s + Number(pay.amount     || 0), 0),
-      },
-    };
-
-    const formattedStartDate = startDate ? new Date(startDate).toLocaleDateString('en-GB') : 'All time';
-    const formattedEndDate   = endDate   ? new Date(endDate).toLocaleDateString('en-GB')   : 'Present';
-
-    await EmailService.sendSOAEmail(accountDetails, formattedStartDate, formattedEndDate, soaData);
-    const recipients = EmailService.getSOARecipients(accountDetails);
-
-    res.json({ success: true, message: `SOA email sent successfully to ${recipients.join(', ')}` });
-
-  } catch (e) {
-    console.error('Send SOA Email Error:', e);
+    logger.error('Export Exposure Error:', e);
     res.status(500).json({ error: e.message });
   }
 };

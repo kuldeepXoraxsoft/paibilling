@@ -10,6 +10,7 @@ const CustomerRate = require('../models/CustomerRate');
 const Account = require('../models/Account');
 const User = require('../models/User');
 const sequelize = require('../models/db');
+const logger = require('../utils/logger');  
 const {
   ensureDirSync,
   toStoredRelativePath,
@@ -119,7 +120,7 @@ router.post('/upload', customerRatesUpload.single('file'), async (req, res) => {
     const { accountId, trunk } = req.body;
     const userId = req.user?.id;
 
-    console.debug('[customer-rates][upload] incoming accountId:', accountId, 'trunk:', trunk, 'user:', userId);
+    logger.debug('[customer-rates][upload] incoming accountId:', accountId, 'trunk:', trunk, 'user:', userId);
 
     if (!accountId || !trunk) {
       if (req.file) {
@@ -212,7 +213,7 @@ router.post('/upload', customerRatesUpload.single('file'), async (req, res) => {
     if (req.file) {
       fs.unlink(req.file.path, () => {});
     }
-    console.error('Customer rates upload error:', error);
+    logger.error('Customer rates upload error:', error);
     res.status(500).json({ error: error.message || 'Failed to upload customer rates' });
   }
 });
@@ -226,7 +227,7 @@ router.get('/', async (req, res) => {
     const { accountId, trunk, isActive = true } = req.query;
     const where = {};
 
-    console.debug('[customer-rates][list] query:', req.query);
+    logger.debug('[customer-rates][list] query:', req.query);
 
     // Accept either numeric PK or external accountId string
     if (accountId) {
@@ -243,7 +244,7 @@ router.get('/', async (req, res) => {
     if (trunk) where.trunk = trunk;
     if (isActive !== undefined) where.isActive = isActive === 'true';
 
-    console.debug('[customer-rates][list] resolved where:', where);
+    logger.debug('[customer-rates][list] resolved where:', where);
 
     const rates = await CustomerRate.findAll({
       where,
@@ -256,7 +257,7 @@ router.get('/', async (req, res) => {
 
     res.json({ success: true, data: rates });
   } catch (error) {
-    console.error('Get customer rates error:', error);
+    logger.error('Get customer rates error:', error);
     res.status(500).json({ error: error.message || 'Failed to retrieve customer rates' });
   }
 });
@@ -280,7 +281,7 @@ router.get('/:id', async (req, res) => {
 
     res.json({ success: true, data: rate });
   } catch (error) {
-    console.error('Get customer rate error:', error);
+    logger.error('Get customer rate error:', error);
     res.status(500).json({ error: error.message || 'Failed to retrieve customer rate' });
   }
 });
@@ -346,7 +347,7 @@ router.put('/:id', async (req, res) => {
       message: `Rates updated with action: ${action || 'replace-all'}`
     });
   } catch (error) {
-    console.error('Update customer rate error:', error);
+    logger.error('Update customer rate error:', error);
     res.status(500).json({ error: error.message || 'Failed to update customer rate' });
   }
 });
@@ -382,7 +383,7 @@ router.post('/:id/revert', async (req, res) => {
 
     res.json({ success: true, data: revertedRate, message: 'Rates reverted to previous version' });
   } catch (error) {
-    console.error('Revert customer rate error:', error);
+    logger.error('Revert customer rate error:', error);
     res.status(500).json({ error: error.message || 'Failed to revert customer rate' });
   }
 });
@@ -402,7 +403,7 @@ router.delete('/:id', async (req, res) => {
 
     res.json({ success: true, message: 'Customer rate deleted' });
   } catch (error) {
-    console.error('Delete customer rate error:', error);
+    logger.error('Delete customer rate error:', error);
     res.status(500).json({ error: error.message || 'Failed to delete customer rate' });
   }
 });
@@ -437,7 +438,7 @@ router.get('/history/:accountId', async (req, res) => {
 
     res.json({ success: true, data: history });
   } catch (error) {
-    console.error('Get customer rate history error:', error);
+    logger.error('Get customer rate history error:', error);
     res.status(500).json({ error: error.message || 'Failed to retrieve history' });
   }
 });

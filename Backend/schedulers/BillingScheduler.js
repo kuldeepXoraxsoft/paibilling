@@ -3,6 +3,7 @@ const cron = require('node-cron');
 const billingConfig = require('../config/Billingconfig');
 const BillingAutomationService = require('../services/BillingAutomationService');
 const InvoiceService = require('../services/InvoiceService');
+const logger = require('../utils/logger');
 
 class BillingScheduler {
   constructor() {
@@ -12,34 +13,34 @@ class BillingScheduler {
   init() {
     // Run every day at midnight (02:00)
     cron.schedule('0 2 * * *', async () => {
-      console.log('--- Starting Daily Billing Automation ---');
+      logger.info('--- Starting Daily Billing Automation ---');
       try {
         const results = await BillingAutomationService.runAutomation();
-        console.log('--- Daily Billing Automation Completed ---');
-        console.log(`Processed: ${results.processed}, Succeeded: ${results.succeeded}, Failed: ${results.failed}`);
+        logger.info('--- Daily Billing Automation Completed ---');
+        logger.info(`Processed: ${results.processed}, Succeeded: ${results.succeeded}, Failed: ${results.failed}`);
       } catch (error) {
-        console.error('--- Daily Billing Automation Failed ---');
-        console.error(error);
+        logger.error('--- Daily Billing Automation Failed ---');
+        logger.error(error);
       }
     });
 
     if (billingConfig.scheduler?.overdueCheckEnabled) {
       cron.schedule(billingConfig.scheduler.overdueCheckSchedule, async () => {
-        console.log('--- Starting Overdue Invoice Status Sync ---');
+        logger.info('--- Starting Overdue Invoice Status Sync ---');
         try {
           const results = await InvoiceService.syncOverdueInvoiceStatuses();
-          console.log('--- Overdue Invoice Status Sync Completed ---');
-          console.log(`Checked: ${results.checked}, Updated: ${results.updated}`);
+          logger.info('--- Overdue Invoice Status Sync Completed ---');
+          logger.info(`Checked: ${results.checked}, Updated: ${results.updated}`);
         } catch (error) {
-          console.error('--- Overdue Invoice Status Sync Failed ---');
-          console.error(error);
+          logger.error('--- Overdue Invoice Status Sync Failed ---');
+          logger.error(error);
         }
       });
 
-      console.log(`Billing overdue status sync initialized: ${billingConfig.scheduler.overdueCheckSchedule}`);
+      logger.info(`Billing overdue status sync initialized: ${billingConfig.scheduler.overdueCheckSchedule}`);
     }
 
-    console.log('Billing Scheduler initialized: Daily at 02:00');
+    logger.info('Billing Scheduler initialized: Daily at 02:00');
   }
 }
 

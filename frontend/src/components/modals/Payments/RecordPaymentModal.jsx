@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import {
   Modal,
   ModalOverlay,
@@ -7,464 +7,354 @@ import {
   ModalFooter,
   ModalBody,
   ModalCloseButton,
+  Stack,
+  Badge,
   Button,
   VStack,
   FormControl,
   FormLabel,
-  FormHelperText,
-  SimpleGrid,
   Heading,
-  Alert,
-  AlertIcon,
-  Spinner,
   Text,
-  Flex,
   Box,
   HStack,
-  Badge,
-  Divider,
+  NumberInput,
+  NumberInputField,
+  NumberInputStepper,
+  NumberIncrementStepper,
+  NumberDecrementStepper,
 } from "@chakra-ui/react";
-import { fetchLiteInvoices } from "../../../utils/api";
-import { MemoizedInput as Input, MemoizedSelect as Select } from "../../memoizedinput/memoizedinput";
+import { recordPayment } from "../../../utils/api";
+import { toDateInput } from "../../../utils/dateInput";
+import {
+  MemoizedInput as Input,
+  MemoizedSelect as Select,
+} from "../../memoizedinput/memoizedinput";
+import useNotify from "../../../utils/notify";
 
-const RecordPaymentModal = ({
-  isOpen,
-  onClose,
-  paymentForm,
-  setPaymentForm,
-  customers,
-  onRecordPayment,
-  isSubmitting = false,
-  mode = "customer",
-  title = "Record Payment",
-  lockEntitySelection = false,
-  showCreditNote = false,
-  creditNoteMax = 0,
-  currency = "USD",
-}) => {
-  const isVendorMode = mode === "vendor";
-  const [customerInvoices, setCustomerInvoices] = useState([]);
-  const [isLoadingInvoices, setIsLoadingInvoices] = useState(false);
+const BLANK_FORM = {
+  amount: "",
+  paymentDirection: "inbound",
+  paymentMethod: "bank_transfer",
+  paymentReference: "",
+  notes: "",
+  topupDate: toDateInput(new Date()),
+};
 
-  const selectedCustomer = customers.find((c) => {
-    const value = paymentForm.customerId;
-    if (!value) return false;
-    return (
-      String(c.customerCode || "") === String(value) ||
-      String(c.gatewayId || "") === String(value) ||
-      String(c.accountId || "") === String(value)
-    );
-  });
+const TopupModal = ({ isOpen, onClose, account, onTopupSuccess, customers = [] }) => {
+  const isStandaloneMode = !account; // true when opened from Payments page
 
-  const isPostpaidCustomer = String(selectedCustomer?.billingType || "").toLowerCase() === "postpaid";
-  const accountFundsLabel = "Use account balance";
-  const postpaidLimit = Number(selectedCustomer?.originalCreditLimit ?? 0);
-  const availableFunds = isPostpaidCustomer
-    ? postpaidLimit + Number(selectedCustomer?.balance || 0)
-    : Number(selectedCustomer?.balance || 0);
-  const shouldShowCreditNote = isVendorMode || showCreditNote;
-  const vendorGrossAmount = Number(creditNoteMax || 0);
-  const vendorCreditNoteAmount = Number(paymentForm.creditNoteAmount || 0);
-  const vendorPayableAmount = Math.max(0, vendorGrossAmount - vendorCreditNoteAmount);
+  const toast = useNotify();
+  const [isLoading, setIsLoading] = useState(false);
+  const [selectedCustomerId, setSelectedCustomerId] = useState("");
+  const [form, setForm] = useState(BLANK_FORM);
 
-  useEffect(() => {
-    if (!isVendorMode && isOpen && paymentForm.customerId) {
-      loadCustomerInvoices(paymentForm.customerId);
-    } else {
-      setCustomerInvoices([]);
-    }
-  }, [isOpen, paymentForm.customerId, isVendorMode]);
+  // Resolve which account is active
+  const activeAccount = isStandaloneMode
+    ? customers.find(
+        (c) =>
+          String(c.accountId) ===
+          String(selectedCustomerId),
+      ) ?? null
+    : account;
 
-  const loadCustomerInvoices = async (customerId) => {
-    setIsLoadingInvoices(true);
-    try {
-      // Fetch only unpaid/partial invoices for this customer
-      const response = await fetchLiteInvoices({ 
-        customerId: customerId,
-        // status: 'pending' // Optional: filter by status if needed
-      });
-      
-      if (response.success) {
-        // Keep only invoices that are not fully paid.
-        const unpaid = response.data.filter((inv) => inv.status !== 'paid');
-        setCustomerInvoices(unpaid);
-      }
-    } catch (error) {
-      console.error("Error loading customer invoices:", error);
-    } finally {
-      setIsLoadingInvoices(false);
-    }
+  const set = (field, value) => setForm((prev) => ({ ...prev, [field]: value }));
+
+  const handleInputChange = (e) => set(e.target.name, e.target.value);
+
+  const handleClose = () => {
+    setSelectedCustomerId("");
+    setForm(BLANK_FORM);
+    onClose();
   };
 
-  const handleInvoiceChange = (invoiceId) => {
-    if (!invoiceId) {
-      setPaymentForm({
-        ...paymentForm,
-        invoiceId: "",
-        amount: "",
-        notes: ""
-      });
+  const handleSubmit = async () => {
+    if (!activeAccount) {
+      toast({ title: "Please select an account", status: "error", duration: 3000, isClosable: true });
       return;
     }
 
-    const selectedInvoice = customerInvoices.find(inv => inv.id.toString() === invoiceId.toString());
-    if (selectedInvoice) {
-      setPaymentForm({
-        ...paymentForm,
-        invoiceId: selectedInvoice.id,
-        amount: selectedInvoice.balanceAmount || selectedInvoice.totalAmount,
-        notes: `Payment for invoice ${selectedInvoice.invoiceNumber}`
+    const numericAmount = parseFloat(form.amount);
+    if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
+      toast({ title: "Please enter a valid amount", status: "error", duration: 3000, isClosable: true });
+      return;
+    }
+
+    if (!form.paymentMethod) {
+      toast({ title: "Please select a payment method", status: "error", duration: 3000, isClosable: true });
+      return;
+    }
+
+    // if (!form.paymentReference.trim()) {
+    //   toast({ title: "Please provide a payment reference or transaction ID", status: "error", duration: 3000, isClosable: true });
+    //   return;
+    // }
+
+    const topupTimestamp = new Date(form.topupDate).getTime();
+    if (!Number.isFinite(topupTimestamp)) {
+      toast({ title: "Please select a valid payment date", status: "error", duration: 3000, isClosable: true });
+      return;
+    }
+
+    setIsLoading(true);
+    try {
+      const payload = {
+        customerId: activeAccount.accountId,
+        amount: numericAmount,
+        paymentDirection: form.paymentDirection,  // "inbound" | "outbound"
+        paymentMethod: form.paymentMethod,
+        paymentReference: form.paymentReference.trim(),
+        notes: form.notes.trim() || "",
+        topupDate: topupTimestamp,
+      };
+
+      const response = await recordPayment(payload);
+
+      if (response.success) {
+        toast({
+          title: "Payment recorded successfully",
+          status: "success",
+          duration: 3000,
+          isClosable: true,
+        });
+        setSelectedCustomerId("");
+        setForm(BLANK_FORM);
+        onTopupSuccess(response.newBalance);
+        onClose();
+      }
+    } catch (err) {
+      toast({
+        title: "Failed to record payment",
+        description: err.message,
+        status: "error",
+        duration: 4000,
+        isClosable: true,
       });
+    } finally {
+      setIsLoading(false);
     }
   };
 
-  const handleCreditNoteChange = (value) => {
-    const numericValue = Number(value || 0);
-    const max = Number(creditNoteMax || 0);
-    const boundedCreditNote = Number.isNaN(numericValue)
-      ? 0
-      : Math.min(Math.max(numericValue, 0), max);
-    const payableAmount = Math.max(0, max - boundedCreditNote);
-
-    setPaymentForm({
-      ...paymentForm,
-      creditNoteAmount: String(value ?? ""),
-      amount: payableAmount.toFixed(2),
-    });
-  };
-
   return (
-    <Modal isOpen={isOpen} onClose={onClose} size="lg" scrollBehavior="inside" closeOnOverlayClick={!isSubmitting}>
+    <Modal
+      isOpen={isOpen}
+      onClose={handleClose}
+      size="lg"
+      scrollBehavior="inside"
+      closeOnOverlayClick={!isLoading}
+    >
       <ModalOverlay />
       <ModalContent>
-        <ModalHeader bg="blue.500" color="white" borderTopRadius="md">
-          <Heading size="md">{title}</Heading>
-        </ModalHeader>
-        <ModalCloseButton color="white" />
-        <ModalBody py={6} maxH="60vh" overflowY="auto">
-          <VStack spacing={4} align="stretch">
-            <FormControl isRequired>
-              <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>{isVendorMode ? "Vendor" : "Customer"}</FormLabel>
-              <Select
-                placeholder={isVendorMode ? "Select vendor" : "Select customer"}
-                value={paymentForm.customerId}
-                onChange={(e) =>
-                  setPaymentForm({ 
-                    ...paymentForm, 
-                    customerId: e.target.value,
-                    paymentSource: "new_payment",
-                    invoiceId: "", // Reset invoice when customer changes
-                    amount: ""
-                  })
-                }
-                isDisabled={isSubmitting || lockEntitySelection}
+        {/* Header */}
+        <ModalHeader bg="blue.500" color="white" borderTopRadius="md" pr={12}>
+          <Stack spacing={1}>
+            <Heading size="md">Record Payment</Heading>
+            {activeAccount && (
+              <Stack
+                direction={{ base: "column", md: "row" }}
+                spacing={2}
+                align={{ base: "start", md: "flex-end" }}
               >
-                {customers.map((c) => (
-                  <option
-                    key={c.accountId}
-                    value={c.customerCode || c.vendorCode || c.gatewayId || c.accountId}
-                  >
-                    {c.accountName}
-                  </option>
-                ))}
-              </Select>
-            </FormControl>
-
-            {!isVendorMode && paymentForm.customerId && (
-              <FormControl isRequired>
-                <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Pay Using</FormLabel>
-                <Select
-                  value={paymentForm.paymentSource || "new_payment"}
-                  onChange={(e) =>
-                    setPaymentForm({
-                      ...paymentForm,
-                      paymentSource: e.target.value,
-                    })
+                <Text fontSize="sm" color="blue.50" fontWeight="600">
+                  {activeAccount.accountName}
+                </Text>
+                <Badge
+                  borderRadius="full"
+                  px="8px"
+                  py="2px"
+                  fontWeight="500"
+                  fontSize="11px"
+                  colorScheme={
+                    activeAccount.accountRole === "customer"
+                      ? "green"
+                      : activeAccount.accountRole === "vendor"
+                        ? "blue"
+                        : activeAccount.accountRole === "both"
+                          ? "purple"
+                          : "gray"
                   }
-                  isDisabled={isSubmitting}
+                  textTransform="none"
                 >
-                  <option value="new_payment">Record New Payment</option>
-                  <option value="account_funds">{accountFundsLabel}</option>
-                </Select>
-              </FormControl>
+                  {activeAccount.accountRole === "customer"
+                    ? "Customer"
+                    : activeAccount.accountRole === "vendor"
+                      ? "Vendor"
+                      : "Bilateral"}
+                </Badge>
+                <Badge
+                  colorScheme={activeAccount.billingType === "postpaid" ? "orange" : "green"}
+                  borderRadius="full"
+                  px="8px"
+                  py="2px"
+                  fontWeight="500"
+                  fontSize="11px"
+                  textTransform="none"
+                >
+                  {activeAccount.billingType === "postpaid" ? "Postpaid" : "Prepaid"}
+                </Badge>
+                <Text fontSize="sm" color="blue.50">
+                  Balance: ${parseFloat(activeAccount.balance || 0).toFixed(2)}
+                </Text>
+              </Stack>
             )}
+          </Stack>
+        </ModalHeader>
+        <ModalCloseButton color="white" isDisabled={isLoading} />
 
-            {!isVendorMode && paymentForm.customerId && paymentForm.paymentSource === "account_funds" && (
-              <Alert status="info" borderRadius="md" fontSize="sm">
-                <AlertIcon />
-                {isPostpaidCustomer
-                  ? `Available funds remaining: $${availableFunds.toFixed(4)}`
-                  : `Available balance: $${availableFunds.toFixed(4)}`}
-              </Alert>
-            )}
+        {/* Body */}
+        <ModalBody py={6} maxH="70vh" overflowY="auto">
+          <VStack spacing={4} align="stretch">
 
-            {!isVendorMode && paymentForm.customerId && (
+            {/* Account selector — standalone mode only (Payments page) */}
+            {isStandaloneMode && (
               <FormControl isRequired>
                 <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>
-                  Select Invoice 
-                  {isLoadingInvoices && <Spinner size="xs" ml={2} />}
+                  Account
                 </FormLabel>
                 <Select
-                  placeholder={isLoadingInvoices ? "Loading invoices..." : "Select an unpaid invoice"}
-                  value={paymentForm.invoiceId}
-                  onChange={(e) => handleInvoiceChange(e.target.value)}
-                  isDisabled={isLoadingInvoices || isSubmitting}
+                  size="sm"
+                  placeholder="Select account"
+                  value={selectedCustomerId}
+                  onChange={(e) => setSelectedCustomerId(e.target.value)}
+                  isDisabled={isLoading}
                 >
-                  {customerInvoices.map((inv) => (
-                    <option key={inv.id} value={inv.id}>
-                      {inv.invoiceNumber} - Bal: ${parseFloat(inv.balanceAmount).toFixed(4)} ({inv.status})
+                  {customers.map((c) => (
+                    <option
+                      key={c.accountId}
+                      value={c.accountId}
+                    >
+                      {c.accountName}
                     </option>
                   ))}
                 </Select>
-                {customerInvoices.length === 0 && !isLoadingInvoices && (
-                  <Text fontSize="xs" color="gray.500" mt={1}>
-                    No unpaid invoices found for this customer.
-                  </Text>
-                )}
               </FormControl>
             )}
 
-            {isVendorMode && (
-  <Flex
-    justify="space-between"
-    align="center"
-    p={3}
-    bg="orange.50"
-    border="1px solid"
-    borderColor="orange.200"
-    borderRadius="md"
-  >
-    <Text fontSize="sm" fontWeight="500" color="gray.700">
-      Payable Amount
-    </Text>
+            {/* Payment Direction */}
+            <FormControl isRequired>
+              <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>
+                Payment Direction
+              </FormLabel>
+                <Select
+                  size="sm"
+                  value={form.paymentDirection}
+                  onChange={(e) => set("paymentDirection", e.target.value)}
+                  isDisabled={isLoading}
+                >
+                  <option value="inbound">Inbound (Payment Received)</option>
+                  <option value="outbound">Outbound (Payment Sent)</option>
+                </Select>
+            </FormControl>
 
-    <Text
-      fontSize="md"
-      fontWeight="500"
-      color="orange.600"
-    >
-      {currency} {Number(paymentForm.amount || 0).toFixed(2)}
-    </Text>
-  </Flex>
-)}
+            {/* Amount */}
+            <FormControl isRequired>
+              <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>
+                Amount
+              </FormLabel>
+              <NumberInput
+                value={form.amount}
+                onChange={(val) => set("amount", val)}
+                min={0}
+                step={0.01}
+                isDisabled={isLoading}
+              >
+                <NumberInputField placeholder="Enter payment amount" />
+                <NumberInputStepper>
+                  <NumberIncrementStepper />
+                  <NumberDecrementStepper />
+                </NumberInputStepper>
+              </NumberInput>
+            </FormControl>
 
-            <SimpleGrid columns={2} spacing={4}>
-              {!isVendorMode && (
-                <FormControl isRequired>
-                  <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>
-                    Amount
-                  </FormLabel>
-                  <Input
-                    type="number"
-                    value={paymentForm.amount}
-                    onChange={(e) =>
-                      setPaymentForm({ ...paymentForm, amount: e.target.value })
-                    }
-                    isDisabled={isSubmitting || Boolean(paymentForm.invoiceId)}
-                  />
-                  {paymentForm.invoiceId && (
-                    <FormHelperText>
-                      Amount is locked to the selected invoice outstanding balance.
-                    </FormHelperText>
-                  )}
-                </FormControl>
-              )}
-              <FormControl isRequired>
-                <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>
-                  Payment Date
-                </FormLabel>
-                <Input
-                  type="date"
-                  value={paymentForm.paymentDate}
-                  onChange={(e) =>
-                    setPaymentForm({
-                      ...paymentForm,
-                      paymentDate: e.target.value,
-                    })
-                  }
-                  isDisabled={isSubmitting}
-                />
-              </FormControl>
-            </SimpleGrid>
-
-            {shouldShowCreditNote && (
-              <FormControl>
-                <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>
-                  Credit Note Amount
-                </FormLabel>
-                <Input
-                  type="number"
-                  min={0}
-                  max={Number(creditNoteMax || 0)}
-                  step="0.01"
-                  value={paymentForm.creditNoteAmount ?? "0"}
-                  onChange={(e) => handleCreditNoteChange(e.target.value)}
-                  isDisabled={isSubmitting}
-                />
-              </FormControl>
-            )}
-
-           {isVendorMode && (
-  <Box
-    bg="linear-gradient(180deg, #F8FAFF 0%, #EEF4FF 100%)"
-    border="1px solid"
-    borderColor="blue.100"
-    borderRadius="lg"
-    p={4}
-  >
-    <VStack align="stretch" spacing={3}>
-      <Text
-        fontSize="xs"
-        fontWeight="700"
-        color="blue.600"
-        textTransform="uppercase"
-        letterSpacing="0.5px"
-      >
-        Payment Summary
-      </Text>
-
-      <HStack justify="space-between">
-        <Text fontSize="sm" color="gray.600">
-          Invoice Amount
-        </Text>
-        <Text fontSize="sm" fontWeight="600">
-          {currency} {vendorGrossAmount.toFixed(4)}
-        </Text>
-      </HStack>
-
-      <HStack justify="space-between">
-        <Text fontSize="sm" color="gray.600">
-          Credit Note
-        </Text>
-        <Badge
-          colorScheme={vendorCreditNoteAmount > 0 ? "orange" : "gray"}
-          borderRadius="full"
-          px={2}
-          py={1}
-        >
-          {currency} {vendorCreditNoteAmount.toFixed(4)}
-        </Badge>
-      </HStack>
-
-      <Divider borderColor="blue.100" />
-
-      <Flex
-        justify="space-between"
-        align="center"
-        bg="white"
-        p={3}
-        borderRadius="md"
-        border="1px solid"
-        borderColor="blue.200"
-      >
-        <Box>
-          <Text
-            fontSize="xs"
-            color="gray.500"
-            textTransform="uppercase"
-            fontWeight="600"
-          >
-            Actually Payable
-          </Text>
-          <Text fontSize="xs" color="gray.500">
-            Final vendor settlement amount
-          </Text>
-        </Box>
-
-        <Text
-          fontSize="xl"
-          fontWeight="700"
-          color="blue.600"
-        >
-          {currency} {vendorPayableAmount.toFixed(4)}
-        </Text>
-      </Flex>
-    </VStack>
-  </Box>
-)}
-
-            {(isVendorMode || paymentForm.paymentSource !== "account_funds") && (
-              <>
-                <FormControl isRequired>
-                  <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>
-                    Payment Method
-                  </FormLabel>
-                  <Select
-                    value={paymentForm.paymentMethod}
-                    onChange={(e) =>
-                      setPaymentForm({
-                        ...paymentForm,
-                        paymentMethod: e.target.value,
-                      })
-                    }
-                    isDisabled={isSubmitting}
-                  >
-                    <option value="bank_transfer">Bank Transfer</option>
-                    <option value="usdt">USDT</option>
-                    <option value="cash">Cash</option>
-                    <option value="cheque">Cheque</option>
-                    <option value="credit_card">Credit Card</option>
-                    <option value="other">Other</option>
-                  </Select>
-                </FormControl>
-
-                <SimpleGrid columns={2} spacing={4}>
-                  <FormControl>
-                    <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Transaction ID</FormLabel>
-                    <Input
-                      placeholder={isVendorMode ? "e.g. Bank Txn ID" : "e.g. Payment Gateway Txn ID"}
-                      value={paymentForm.transactionId}
-                      onChange={(e) =>
-                        setPaymentForm({
-                          ...paymentForm,
-                          transactionId: e.target.value,
-                        })
-                      }
-                      isDisabled={isSubmitting}
-                    />
-                  </FormControl>
-                  <FormControl>
-                    <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Ref Number</FormLabel>
-                    <Input
-                      placeholder="e.g. Cheque number or any reference"
-                      value={paymentForm.referenceNumber}
-                      onChange={(e) =>
-                        setPaymentForm({
-                          ...paymentForm,
-                          referenceNumber: e.target.value,
-                        })
-                      }
-                      isDisabled={isSubmitting}
-                    />
-                  </FormControl>
-                </SimpleGrid>
-              </>
-            )}
-
-            <FormControl>
-              <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Notes</FormLabel>
+            {/* Payment Date */}
+            <FormControl isRequired>
+              <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>
+                Payment Date
+              </FormLabel>
               <Input
-                placeholder="Any additional information about this payment"
-                value={paymentForm.notes}
-                onChange={(e) =>
-                  setPaymentForm({ ...paymentForm, notes: e.target.value })
-                }
-                isDisabled={isSubmitting}
+                size="sm"
+                type="date"
+                name="topupDate"
+                value={form.topupDate}
+                onChange={handleInputChange}
+                isDisabled={isLoading}
               />
             </FormControl>
+
+            {/* Payment Method */}
+            <FormControl isRequired>
+              <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>
+                Payment Method
+              </FormLabel>
+              <Select
+                size="sm"
+                name="paymentMethod"
+                value={form.paymentMethod}
+                onChange={handleInputChange}
+                isDisabled={isLoading}
+              >
+                <option value="bank_transfer">Bank Transfer</option>
+                <option value="usdt">USDT</option>
+                <option value="cash">Cash</option>
+                <option value="cheque">Cheque</option>
+                <option value="credit_card">Credit Card</option>
+                <option value="other">Other</option>
+              </Select>
+            </FormControl>
+
+            
+
+            {/* Summary */}
+            {form.amount && parseFloat(form.amount) > 0 && (
+              <Box
+                bg={form.paymentDirection === "inbound" ? "green.50" : "red.50"}
+                border="1px solid"
+                borderColor={
+                  form.paymentDirection === "inbound" ? "green.200" : "red.200"
+                }
+                p={3}
+                borderRadius="md"
+              >
+                <HStack justify="space-between">
+                  <Text fontSize="sm" color="gray.600">
+                    {form.paymentDirection === "inbound"
+                      ? "Amount to be credited to account"
+                      : "Amount recorded only (no balance change)"}
+                  </Text>
+                  <Text
+                    fontSize="md"
+                    fontWeight="700"
+                    color={
+                      form.paymentDirection === "inbound"
+                        ? "green.600"
+                        : "red.600"
+                    }
+                  >
+                    ${parseFloat(form.amount || 0).toFixed(2)}
+                  </Text>
+                </HStack>
+              </Box>
+            )}
+
           </VStack>
         </ModalBody>
-        <ModalFooter borderTopWidth="1px">
-          <Button size={"sm"} variant="ghost" mr={3} onClick={onClose} isDisabled={isSubmitting}>
+
+        {/* Footer */}
+        <ModalFooter gap={3} pt={4} borderTop="1px solid" borderTopColor="gray.200">
+          <Button variant="outline" size="sm" onClick={handleClose} isDisabled={isLoading}>
             Cancel
           </Button>
           <Button
-          size="sm"
+            size="sm"
             colorScheme="blue"
-            onClick={onRecordPayment}
-            isLoading={isSubmitting}
+            onClick={handleSubmit}
+            isLoading={isLoading}
             loadingText="Recording..."
-            isDisabled={!paymentForm.customerId || !paymentForm.paymentDate || (!isVendorMode && !paymentForm.amount) || isSubmitting}
+            isDisabled={
+              isLoading ||
+              !activeAccount ||
+              !form.amount ||
+              parseFloat(form.amount) <= 0
+            }
           >
             Record Payment
           </Button>
@@ -474,4 +364,4 @@ const RecordPaymentModal = ({
   );
 };
 
-export default RecordPaymentModal;
+export default TopupModal;

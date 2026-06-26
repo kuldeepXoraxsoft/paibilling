@@ -7,11 +7,12 @@ const {
   buildBillingUpdates,
   normalizeDateOnly,
 } = require('../utils/CalendarBillingCalculator');
+const logger = require('../utils/logger');
 
 (async () => {
   try {
     await sequelize.authenticate();
-    console.log('Connected to DB. Starting billing cursor resync...');
+    logger.log('Connected to DB. Starting billing cursor resync...');
 
     const accounts = await Account.findAll({ where: {} });
     let updated = 0;
@@ -71,19 +72,19 @@ const {
             await account.update(diff, { transaction: t });
             await t.commit();
             updated++;
-            console.log(`Account ${account.accountId} updated:`, diff);
+            logger.log(`Account ${account.accountId} updated:`, diff);
           } catch (e) {
             await t.rollback();
-            console.error(`Failed to update account ${account.accountId}:`, e.message);
+            logger.error(`Failed to update account ${account.accountId}:`, e.message);
           }
         }
       }
     }
 
-    console.log(`Resync complete. ${updated} accounts updated.`);
+    logger.log(`Resync complete. ${updated} accounts updated.`);
     process.exit(0);
   } catch (err) {
-    console.error('Resync failed:', err);
+    logger.error('Resync failed:', err);
     process.exit(1);
   }
 })();

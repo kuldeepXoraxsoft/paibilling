@@ -14,22 +14,16 @@ const Payment = sequelize.define('Payment', {
     comment: 'Unique payment reference (e.g., PAY-2024-001)'
   },
   
-  // Customer Info
-  customerGatewayId: {
-    type: DataTypes.STRING(100),
-    allowNull: false,
-    comment: 'Reference to Account.gatewayId'
-  },
-  customerName: {
+  AccountName: {
     type: DataTypes.STRING(255),
     allowNull: false
   },
-  customerCode: {
+  accountId: {
     type: DataTypes.STRING(100),
     allowNull: true
   },
   partyType: {
-    type: DataTypes.ENUM('customer', 'vendor', 'internal'),
+    type: DataTypes.ENUM('customer', 'vendor', 'both'),
     allowNull: false,
     defaultValue: 'customer'
   },
@@ -122,11 +116,10 @@ const Payment = sequelize.define('Payment', {
   tableName: 'payments',
   timestamps: true,
   indexes: [
-    { fields: ['customerGatewayId'] },
+    { fields: ['accountId'] },
     { fields: ['paymentNumber'], unique: true },
     { fields: ['partyType', 'paymentDirection'] },
     { fields: ['paymentDate'] },
-    { fields: ['vendorInvoiceId'] },
     { fields: ['transactionId'] }
   ]
 });
