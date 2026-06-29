@@ -172,11 +172,7 @@ const paymentColumns = [
     key: "paymentMethod",
     header: "Method",
   },
-  {
-    key: "referenceNumber",
-    header: "Reference",
-    render: (_, row) => row.referenceNumber || row.transactionId || "-",
-  },
+  
   {
     key: "amount",
     header: "Amount",
@@ -190,6 +186,7 @@ const paymentColumns = [
       <Badge
         colorScheme={value === "inbound" ? "green" : "orange"}
         borderRadius="full"
+        px={2}
       >
         {value === "inbound" ? "↓ In" : "↑ Out"}
       </Badge>
