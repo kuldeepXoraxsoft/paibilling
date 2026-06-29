@@ -81,13 +81,6 @@ const recalculateCustomerBillingDatesAfterDelete = async (account, deletedInvoic
   if (account.customerCode) {
     customerLookupConditions.push({ customerCode: account.customerCode });
   }
-  if (account.gatewayId) {
-    customerLookupConditions.push({ customerCode: account.gatewayId });
-    customerLookupConditions.push({ customerGatewayId: account.gatewayId });
-  }
-  if (account.accountId) {
-    customerLookupConditions.push({ customerGatewayId: account.accountId });
-  }
 
   // Always anchor to the latest remaining invoice after deletion.
   // This prevents deleting an older invoice from rewinding billing dates
@@ -195,7 +188,6 @@ const deleteInvoiceWithBillingRestore = async (invoiceId) => {
           invoiceRef: {
             id: invoice.id,
             customerCode: invoice.customerCode || null,
-            customerGatewayId: invoice.customerGatewayId || null,
             customerName: invoice.customerName || null,
           },
         },
@@ -686,7 +678,6 @@ exports.generateInvoice = async (req, res) => {
     const invoice = await Invoice.create(
       {
         invoiceNumber,
-        customerGatewayId: linkedCustomerCode,
         customerName: account.accountName,
         customerCode: account.customerCode,
         customerEmail: account.email,
@@ -2107,7 +2098,7 @@ exports.getCustomerOutstanding = async (req, res) => {
 
     const invoices = await Invoice.findAll({
       where: {
-        customerGatewayId: customer.gatewayId,
+        customerCode: customer.customerCode,
         status: {
           [Op.in]: ["pending", "sent", "partial", "overdue"],
         },
@@ -2166,7 +2157,7 @@ exports.getAgingReport = async (req, res) => {
         },
       },
       order: [
-        ["customerGatewayId", "ASC"],
+        ["customerCode", "ASC"],
         ["dueDate", "ASC"],
       ],
     });
@@ -2177,11 +2168,10 @@ exports.getAgingReport = async (req, res) => {
       const balance = Number(invoice.balanceAmount);
       const dueDate = Number(invoice.dueDate);
 
-      if (!customerAging[invoice.customerGatewayId]) {
-        customerAging[invoice.customerGatewayId] = {
-          customerGatewayId: invoice.customerGatewayId,
-          customerName: invoice.customerName,
+      if (!customerAging[invoice.customerCode]) {
+        customerAging[invoice.customerCode] = {
           customerCode: invoice.customerCode,
+          customerName: invoice.customerName,
           current: 0,
           days1_30: 0,
           days31_60: 0,
@@ -2192,18 +2182,18 @@ exports.getAgingReport = async (req, res) => {
       }
 
       if (dueDate >= now) {
-        customerAging[invoice.customerGatewayId].current += balance;
+        customerAging[invoice.customerCode].current += balance;
       } else if (dueDate >= thirtyDaysAgo) {
-        customerAging[invoice.customerGatewayId].days1_30 += balance;
+        customerAging[invoice.customerCode].days1_30 += balance;
       } else if (dueDate >= sixtyDaysAgo) {
-        customerAging[invoice.customerGatewayId].days31_60 += balance;
+        customerAging[invoice.customerCode].days31_60 += balance;
       } else if (dueDate >= ninetyDaysAgo) {
-        customerAging[invoice.customerGatewayId].days61_90 += balance;
+        customerAging[invoice.customerCode].days61_90 += balance;
       } else {
-        customerAging[invoice.customerGatewayId].days90Plus += balance;
+        customerAging[invoice.customerCode].days90Plus += balance;
       }
 
-      customerAging[invoice.customerGatewayId].total += balance;
+      customerAging[invoice.customerCode].total += balance;
     });
 
     const agingData = Object.values(customerAging).map((customer) => ({
@@ -2392,12 +2382,7 @@ exports.getVendorUsage = async (req, res) => {
       results.push({
         id: `usage_${startDate}_${endDate}`,
         invoiceNumber: "USAGE-ONLY",
-        invoiceType: "vendor",
-        customerGatewayId:
-          vendor.vendorauthenticationType === "gateway" &&
-          vendor.vendorauthenticationValue
-            ? vendor.vendorauthenticationValue
-            : vendor.gatewayId, 
+        invoiceType: "vendor", 
         customerName: vendor.accountName,
         customerCode: vendor.vendorCode,
         customerEmail: vendor.email,
