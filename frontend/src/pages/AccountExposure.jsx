@@ -13,6 +13,7 @@ import {
   MenuItem,
   Divider,
   Text,
+  VStack,
 } from "@chakra-ui/react";
 import { ChevronDownIcon, DownloadIcon } from "@chakra-ui/icons";
 // import {FiFileMinus, FiFile} from "react-icons/fi";
@@ -56,19 +57,22 @@ const COLUMNS = [
   {
     key: "accountName",
     header: "Account",
-    minWidth: "300px",
+    minWidth: "250px",
     render: (value, row) => (
-      <Box>
         <Text fontWeight="500" fontSize="14px" color="gray.800">
           {value}
         </Text>
-        <Badge
+    ),
+  },
+  {
+    key: "accountRole",
+    header: "Role",
+    render: (value, row) => ( <Badge
           borderRadius="full"
           px="8px"
           py="2px"
-          mt={2}
           fontWeight="500"
-          fontSize="11px"
+          fontSize="13px"
           colorScheme={
             row.accountRole === "customer"
               ? "green"
@@ -81,9 +85,7 @@ const COLUMNS = [
           textTransform="none"
         >
           {accountRoleLabel[row.accountRole] || "-"}
-        </Badge>
-      </Box>
-    ),
+        </Badge>),
   },
  
   {
@@ -121,10 +123,10 @@ const COLUMNS = [
       return (
         <Badge
           colorScheme={badge.color}
-          fontSize="11px"
+          fontSize="13px"
           fontWeight="500"
           px={3}
-          py="3px"
+          py="2px"
           borderRadius="full"
           textTransform="none"
         >
@@ -355,22 +357,21 @@ const AccountExposure = () => {
         borderRadius="10px"
         boxShadow="none"
       >
-        <CardBody py={3} px={2}>
-          <Flex align="center" gap={3} flexWrap="wrap">
+        <CardBody py={3} px={{base: 2, md: 4}}>
+          <Flex align="flex-end" gap={{base: 3, md: 6}} flexWrap="wrap">
+            <VStack align="start" spacing={1}>
             <Text
               display={{ base: "none", md: "block" }}
               fontSize="10px"
               fontWeight="600"
-              color="gray.400"
+              color="gray.500"
               textTransform="uppercase"
-              letterSpacing="0.07em"
               whiteSpace="nowrap"
             >
               Account Owners
             </Text>
             <Select
               size="sm"
-              h="32px"
               value={selectedOwner}
               onChange={(e) => {
                 setSelectedOwner(e.target.value);
@@ -384,13 +385,14 @@ const AccountExposure = () => {
                 </option>
               ))}
             </Select>
+            </VStack>
+            <VStack align="start" spacing={1}>
             <Text
               display={{ base: "none", md: "block" }}
               fontSize="10px"
               fontWeight="600"
-              color="gray.400"
+              color="gray.500"
               textTransform="uppercase"
-              letterSpacing="0.07em"
               whiteSpace="nowrap"
             >
               Date Range
@@ -408,9 +410,9 @@ const AccountExposure = () => {
                 setHasCalculated(false);
               }}
               placeholder="Select date range"
-              inputProps={{ minW: "150px", maxW: "300px", size: "sm" }}
+              inputProps={{ minW: "150px", maxW: "300px", size: "sm", w: {base: "150px", md: "250px"} }}
             />
-
+            </VStack>
             <Button
               size="sm"
               bg="blue.500"
@@ -433,7 +435,7 @@ const AccountExposure = () => {
             </Button>
 
             {hasCalculated && !loading && (
-              <Text fontSize="12px" color="gray.400">
+              <Text fontSize="13px" color="gray.500">
                 {pagination.total} accounts · page {pagination.page} of{" "}
                 {pagination.totalPages}
               </Text>

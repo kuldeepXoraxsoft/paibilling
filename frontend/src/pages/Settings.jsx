@@ -8,6 +8,7 @@ import React, {
 import {
   Badge,
   Box,
+  Flex,
   Button,
   Card,
   CardBody,
@@ -35,6 +36,8 @@ import {
   Text,
   VStack,
   Checkbox,
+  Tab,
+  TabList,
 } from "@chakra-ui/react";
 import useNotify from "../utils/notify";
 import {
@@ -50,6 +53,7 @@ import {
   FiEyeOff,
   FiRefreshCw,
   FiSave,
+  FiX,
   FiSettings,
   FiServer,
   FiUpload,
@@ -172,11 +176,10 @@ const CARD_PROPS = {
 };
 
 const SECTION_LABEL = {
-  fontSize: "10px",
-  fontWeight: "600",
+  fontSize: "14px",
+  fontWeight: "500",
   textTransform: "uppercase",
-  letterSpacing: "0.07em",
-  color: "gray.400",
+  color: "gray.600",
 };
 
 const INPUT_PROPS = {
@@ -219,12 +222,9 @@ const ToggleRow = ({ label, isChecked, onChange }) => (
     </Text>
     <Switch
       size="sm"
-      colorScheme="gray"
+      colorScheme="blue"
       isChecked={isChecked}
       onChange={onChange}
-      sx={{
-        "& .chakra-switch__track[data-checked]": { bg: "gray.800" },
-      }}
     />
   </HStack>
 );
@@ -327,7 +327,7 @@ const EmailProfileCard = ({
       <CardBody px={5} py={5}>
         <HStack justify="space-between" align="start" mb={4} gap={3}>
           <Box>
-            <Text fontSize="15px" fontWeight="600" color="gray.800">
+            <Text fontSize="15px" fontWeight="500" color="gray.600">
               {title}
             </Text>
             <Text fontSize="12px" color="gray.500" mt={1}>
@@ -335,9 +335,11 @@ const EmailProfileCard = ({
             </Text>
           </Box>
           <Badge
-            colorScheme="gray"
+            
+            colorScheme="blue"
             borderRadius={"full"}
             variant="subtle"
+            fontWeight={500}
             px={2}
           >
             SMTP
@@ -572,17 +574,12 @@ const DEFAULT_TABS = [
 const buildTabsFromSections = (sections) => {
   if (!sections) return DEFAULT_TABS;
   const tabs = [];
-  // General
   if (sections.generalSettings) tabs.push({ id: 'general', label: 'General', icon: FiSettings });
-  // Data fetch / retention
   if (sections.dataFetchSettings) tabs.push({ id: 'retention', label: 'Data Retention', icon: FiDatabase });
-  // Billing settings is independent and always available.
   tabs.push({ id: 'billing', label: 'Billing Settings', icon: FiServer });
-  // Country codes is an independent tool-style tab (keep always)
   tabs.push({ id: 'codes', label: 'Country Codes', icon: FiUpload });
-  // Notifications
+  tabs.push({ id: 'trunks', label: 'Trunks', icon: FiPhone }); // always available, same as billing/codes
   if (sections.notificationSettings) tabs.push({ id: 'notifs', label: 'Notifications', icon: FiBell });
-  // Email settings
   if (sections.emailSettings) tabs.push({ id: 'email', label: 'System Emails', icon: FiMail });
   return tabs;
 };
@@ -609,9 +606,9 @@ const TabNav = ({ active, onChange, tabs = DEFAULT_TABS }) => (
           gap={2}
           fontSize="13px"
           fontWeight={isActive ? "600" : "500"}
-          color={isActive ? "gray.800" : "gray.500"}
+          color={isActive ? "blue.500" : "gray.500"}
           borderBottomWidth="2px"
-          borderBottomColor={isActive ? "gray.800" : "transparent"}
+          borderBottomColor={isActive ? "blue.300" : "transparent"}
           bg="transparent"
           cursor="pointer"
           whiteSpace="nowrap"
@@ -625,6 +622,18 @@ const TabNav = ({ active, onChange, tabs = DEFAULT_TABS }) => (
       );
     })}
   </HStack>
+  // <Tab>
+  //   <TabList>
+  //     {tabs.map(({ id, label, icon: Icon }) => {
+  //       return (
+  //         <Tab key={id} onClick={() => onChange(id)}>
+  //           <Icon size={13} />
+  //           {label}
+  //         </Tab>
+  //       );
+  //     })}
+  //   </TabList>
+  // </Tab>
 );
 
 // ─── GeneralTab ───────────────────────────────────────────────────────────────
@@ -940,7 +949,7 @@ const DataRetentionTab = ({
               <FormErrorMessage fontSize="11px">
                 {retentionError}
               </FormErrorMessage>
-              <Text fontSize="11px" color="gray.400" mt={1}>
+              <Text fontSize="12px" color="gray.500" mt={1}>
                 Min {RETENTION_MIN} days · Max {RETENTION_MAX} days · Default 60
                 for 2-month retention
               </Text>
@@ -1043,7 +1052,7 @@ const DataRetentionTab = ({
               <FormErrorMessage fontSize="11px">
                 {pollingError}
               </FormErrorMessage>
-              <Text fontSize="11px" color="gray.400" mt={1}>
+              <Text fontSize="12px" color="gray.500" mt={1}>
                 Min {POLLING_MIN}s · Max {POLLING_MAX}s · Changes apply on next
                 poll tick
               </Text>
@@ -1065,7 +1074,7 @@ const DataRetentionTab = ({
               <Text fontSize="13px" fontWeight="500" color="gray.700" mb="2px">
                 Run Retention Cleanup
               </Text>
-              <Text fontSize="11px" color="gray.400">
+              <Text fontSize="12px" color="gray.500">
                 Immediately deletes CDRs older than the configured retention
                 window.
               </Text>
@@ -1478,30 +1487,97 @@ const CountryCodesTab = ({ loadNotifications }) => {
       <Card {...CARD_PROPS}>
         <CardBody px={5} py={5}>
           <SectionHeader>Bulk Upload via CSV</SectionHeader>
-          <Text fontSize="11px" color="gray.400" mb={4}>
+          <Text fontSize="11px" color="gray.500" mb={4}>
             Accepted formats: with header <code>code,country_name</code> or
             headerless (col 1 = code, col 2 = name).
           </Text>
           <VStack spacing={4} align="stretch">
-            <FormControl>
-              <FormLabel {...FORM_LABEL_PROPS}>CSV File</FormLabel>
-              <Input
-                {...INPUT_PROPS}
-                key={countryCodeInputKey}
-                type="file"
-                accept=".csv,text/csv"
-                onChange={(e) =>
-                  setCountryCodeFile(e.target.files?.[0] || null)
-                }
-                height="auto"
-                py={1}
-              />
-              {countryCodeFile && (
-                <Text fontSize="11px" color="gray.400" mt={1}>
-                  Selected: {countryCodeFile.name}
-                </Text>
-              )}
-            </FormControl>
+           <FormControl>
+  <FormLabel {...FORM_LABEL_PROPS}>CSV File</FormLabel>
+
+  <Box
+    w="300px"
+    border="2px dashed"
+    borderColor={countryCodeFile ? "green.300" : "gray.300"}
+    borderRadius="md"
+    p={3}
+    cursor="pointer"
+    bg={countryCodeFile ? "green.50" : "gray.50"}
+    transition="all 0.2s"
+    position="relative"
+    _hover={{
+      borderColor: "blue.400",
+      bg: "blue.50",
+    }}
+    onClick={() =>
+      !countryCodeFile &&
+      document.getElementById("country-code-upload")?.click()
+    }
+  >
+    {countryCodeFile && (
+      <IconButton
+        icon={<FiX />}
+        size="xs"
+        colorScheme="red"
+        variant="ghost"
+        position="absolute"
+        top={2}
+        right={2}
+        aria-label="Remove file"
+        onClick={(e) => {
+          e.stopPropagation();
+          setCountryCodeFile(null);
+
+          const input = document.getElementById(
+            "country-code-upload"
+          );
+          if (input) input.value = "";
+        }}
+      />
+    )}
+
+    <VStack spacing={2}>
+      <FiUpload size={20} color="#4299E1" />
+
+      {countryCodeFile ? (
+        <>
+          <Text
+            fontSize="sm"
+            fontWeight="600"
+            textAlign="center"
+            noOfLines={1}
+          >
+            {countryCodeFile.name}
+          </Text>
+
+          <Text fontSize="xs" color="green.600">
+            {(countryCodeFile.size / 1024).toFixed(2)} KB
+          </Text>
+        </>
+      ) : (
+        <>
+          <Text fontSize="sm" fontWeight="500">
+            Click to upload CSV file
+          </Text>
+
+          <Text fontSize="xs" color="gray.500">
+            Supports .csv files only
+          </Text>
+        </>
+      )}
+    </VStack>
+
+    <Input
+      id="country-code-upload"
+      type="file"
+      accept=".csv,text/csv"
+      display="none"
+      onChange={(e) =>
+        setCountryCodeFile(e.target.files?.[0] || null)
+      }
+    />
+  </Box>
+</FormControl>
 
             <HStack
               justify="space-between"
@@ -1512,12 +1588,9 @@ const CountryCodesTab = ({ loadNotifications }) => {
               <HStack spacing={3}>
                 <Switch
                   size="sm"
-                  colorScheme="gray"
+                  colorScheme="blue"
                   isChecked={replaceCountryCodes}
                   onChange={(e) => setReplaceCountryCodes(e.target.checked)}
-                  sx={{
-                    "& .chakra-switch__track[data-checked]": { bg: "gray.800" },
-                  }}
                 />
                 <Text fontSize="12px" color="gray.600">
                   Replace existing entries
@@ -1569,9 +1642,11 @@ const CountryCodesTab = ({ loadNotifications }) => {
 
           {countryCodesLoaded ? (
             <>
+            <Flex >
               <Input
                 {...INPUT_PROPS}
                 mb={3}
+                width="250px"
                 placeholder="Search by code or country name..."
                 value={countryCodeSearch}
                 onChange={(e) => setCountryCodeSearch(e.target.value)}
@@ -1579,6 +1654,7 @@ const CountryCodesTab = ({ loadNotifications }) => {
               <Button
                 size="sm"
                 variant="outline"
+                colorScheme="red"
                 mb={3}
                 ml={2}
                 onClick={() => {
@@ -1588,11 +1664,9 @@ const CountryCodesTab = ({ loadNotifications }) => {
                 }}
                 isDisabled={!countryCodeSearch}
               >
-                Clear Filters
+                Clear 
               </Button>
-              <Text fontSize="11px" color="gray.400" mb={3}>
-                {countryCodes.length} of {countryCodesTotal} records
-              </Text>
+             </Flex>
               <DataTable
                 columns={countryCodeColumns}
                 data={countryCodes}
@@ -1745,7 +1819,7 @@ const NotificationsTab = ({ settings, updateSetting }) => {
                 onClick={handleCreateTestNotification}
                 fontSize="12px"
                 fontWeight="400"
-                color="gray.500"
+                color="gray.600"
                 borderWidth="0.5px"
                 borderColor="gray.200"
                 bg="white"
@@ -1763,8 +1837,8 @@ const NotificationsTab = ({ settings, updateSetting }) => {
                   onClick={handleMarkAllRead}
                   fontSize="12px"
                   fontWeight="400"
-                  color="gray.500"
-                  variant="ghost"
+                  color="green.500"
+                  variant="outline"
                   height="30px"
                   px={3}
                   _hover={{ bg: "gray.50" }}
@@ -1777,7 +1851,7 @@ const NotificationsTab = ({ settings, updateSetting }) => {
 
           {loadingNotifications ? (
             <Box py={8} textAlign="center">
-              <Spinner size="sm" color="gray.300" />
+              <Spinner size="sm" color="blue.400" />
             </Box>
           ) : (
             <VStack align="stretch" spacing={2} maxH="360px" overflowY="auto">
@@ -1806,30 +1880,30 @@ const NotificationsTab = ({ settings, updateSetting }) => {
                             w="5px"
                             h="5px"
                             borderRadius="full"
-                            bg="gray.700"
+                            bg="blue.600"
                             flexShrink={0}
                             mt="1px"
                           />
                         )}
                         <Text
-                          fontSize="13px"
-                          fontWeight="500"
-                          color="gray.800"
+                          fontSize="15px"
+                          fontWeight="600"
+                          color="blue.600"
                           noOfLines={1}
                         >
                           {item.title}
                         </Text>
                       </HStack>
                       <Text
-                        fontSize="12px"
-                        color="gray.500"
+                        fontSize="14px"
+                        color="gray.600"
                         pl={!item.isRead ? "13px" : "0"}
                       >
                         {item.message}
                       </Text>
                       <Text
-                        fontSize="11px"
-                        color="gray.400"
+                        fontSize="13px"
+                        color="gray.500"
                         mt={1}
                         pl={!item.isRead ? "13px" : "0"}
                       >
@@ -1838,12 +1912,12 @@ const NotificationsTab = ({ settings, updateSetting }) => {
                     </Box>
                     {!item.isRead && (
                       <Button
-                        size="xs"
+                        size="sm"
                         flexShrink={0}
                         onClick={() => handleMarkRead(item.id)}
                         fontSize="11px"
-                        fontWeight="400"
-                        color="gray.400"
+                        fontWeight="500"
+                        color="gray.600"
                         variant="ghost"
                         height="24px"
                         px={2}
@@ -1862,6 +1936,7 @@ const NotificationsTab = ({ settings, updateSetting }) => {
     </VStack>
   );
 };
+
 const EmailSettingsTab = ({ settings, updateSetting }) => {
   const syncEmailProfiles = Boolean(settings.syncEmailProfiles);
   const billingSnapshot = getProfileSnapshot(settings, "billing");
@@ -1905,17 +1980,16 @@ const EmailSettingsTab = ({ settings, updateSetting }) => {
                 variant="subtle"
                 borderRadius="full"
                 px={2}
+                fontWeight={500}
               >
                 {syncEmailProfiles ? "Linked" : "Independent"}
               </Badge>
               <Switch
                 size="sm"
-                colorScheme="gray"
+                colorScheme="blue"
                 isChecked={syncEmailProfiles}
                 onChange={(e) => handleToggleSync(e.target.checked)}
-                sx={{
-                  "& .chakra-switch__track[data-checked]": { bg: "gray.800" },
-                }}
+                
               />
             </HStack>
           </HStack>
@@ -2737,7 +2811,7 @@ const Settings = () => {
   if (loading) {
     return (
       <Box py={20} textAlign="center">
-        <Spinner size="md" color="gray.300" thickness="2px" />
+        <Spinner size="md" color="blue.400" thickness="2px" />
         <Text mt={3} fontSize="13px" color="gray.400">
           Loading settings…
         </Text>
@@ -2778,7 +2852,7 @@ const Settings = () => {
       />
       
       <TabNav active={activeTab} onChange={handleTabChange} tabs={buildTabsFromSections(sections)} />
-
+     
       <Box>
         {/* General — always mounted */}
         <Box display={activeTab === "general" ? "block" : "none"}>

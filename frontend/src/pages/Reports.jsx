@@ -126,13 +126,34 @@
     5: "vendor-traffic",
   };
 
-  const TRUNK_OPTIONS = [
-    { value: "all",      label: "All Trunks" },
-    { value: "NCLI",     label: "NCLI" },
-    { value: "CLI",      label: "CLI" },
+  const DEFAULT_TRUNK_OPTIONS = [
+    { value: "all", label: "All Trunks" },
+    { value: "CC", label: "CC" },
+    { value: "NCLI", label: "NCLI" },
+    { value: "CLI", label: "CLI" },
     { value: "ORTP/TDM", label: "ORTP/TDM" },
-    { value: "CC",       label: "CC" },
   ];
+
+  const normalizeTrunkList = (trunks) => {
+    if (!trunks) return [];
+    if (Array.isArray(trunks)) return trunks;
+    if (typeof trunks === "string") {
+      try {
+        const parsed = JSON.parse(trunks);
+        return Array.isArray(parsed) ? parsed : [];
+      } catch {
+        return [];
+      }
+    }
+    return [];
+  };
+
+  const getTrunkLabel = (trunk) => {
+    const name = String(trunk?.name || "").trim();
+    const prefix = String(trunk?.prefix || "").trim();
+    if (!name) return "";
+    return prefix ? `${name} (${prefix})` : name;
+  };
 
   const pad2 = (value) => String(value).padStart(2, "0");
 
@@ -316,6 +337,13 @@
       render:    (value) => formatNumber(value),
     },
     {
+      key:       "completed",
+      header:    "Completed",
+      isNumeric: true,
+      minWidth:  "110px",
+      render:    (value) => formatNumber(value),
+    },
+    {
       key:       "revenue",
       header:    "Revenue",
       isNumeric: true,
@@ -395,6 +423,13 @@
       render:    (value) => formatNumber(value),
     },
     {
+      key:       "completed",
+      header:    "Completed",
+      isNumeric: true,
+      minWidth:  "110px",
+      render:    (value) => formatNumber(value),
+    },
+    {
       key:       "revenue",
       header:    "Revenue",
       isNumeric: true,
@@ -445,7 +480,7 @@
       key:      "customer",
       header:   "Customer",
       minWidth: "130px",
-      render:   (value) => <Text fontSize="xs">{value}</Text>,
+      render:   (value) => <Text fontSize="13px">{value}</Text>,
     },
     {
       key:      "vendDestination",
@@ -763,7 +798,7 @@
     const toast       = useNotify();
     const cardBg      = useColorModeValue("white", "gray.800");
     const borderColor = useColorModeValue("gray.200", "gray.700");
-    const mutedColor  = useColorModeValue("gray.600", "gray.400");
+    const mutedColor  = useColorModeValue("gray.700", "gray.400");
 
     const filteredDataRef = useRef([]);
 
@@ -949,6 +984,8 @@ const hasActiveFilters =
   setReportSummary({});
   setSearchTerm("");
   setSortConfig({ key: null, direction: "asc" });
+      setSelectedAccount("all");
+      setSelectedTrunk("all");
   if (user?.role === "admin") setSelectedOwner("all");
   setGetDailyReport(false);
   setDestinationBreakdown(false); // ← add this
@@ -1078,7 +1115,7 @@ const hasActiveFilters =
             status:      "success",
             duration:    2000,
             isClosable:  true,
-            position:    "top-right",
+            position:    "bottom-left",
           });
         } else {
           throw new Error(result.error ?? "Failed to generate report");
@@ -1091,7 +1128,7 @@ const hasActiveFilters =
           status:      "error",
           duration:    2000,
           isClosable:  true,
-          position:    "top-right",
+          position:    "bottom-left",
         });
       } finally {
         setLoading(false);
@@ -1283,6 +1320,47 @@ const hasActiveFilters =
       }),
   [currentAccounts, selectedOwner, accountOwners]);
 
+    const selectedAccountObject = useMemo(() => {
+      if (selectedAccount === "all") return null;
+      return ownerFilteredAccounts.find((account) => {
+        const accountCode = isVendorReport ? account.vendorCode : account.customerCode;
+        return String(accountCode) === String(selectedAccount);
+      }) || null;
+    }, [isVendorReport, ownerFilteredAccounts, selectedAccount]);
+
+    const trunkOptions = useMemo(() => {
+      if (!selectedAccountObject) return DEFAULT_TRUNK_OPTIONS;
+
+      const trunkField = isVendorReport ? "vendorTrunks" : "customerTrunks";
+      const trunkMap = new Map();
+
+      normalizeTrunkList(selectedAccountObject[trunkField]).forEach((trunk) => {
+        const name = String(trunk?.name || "").trim();
+        const prefix = String(trunk?.prefix || "").trim();
+        if (!name || !prefix) return;
+
+        const key = name.toUpperCase();
+        const current = trunkMap.get(key) || { name, prefixes: new Set() };
+        current.prefixes.add(prefix);
+        trunkMap.set(key, current);
+      });
+
+      return [
+        { value: "all", label: "All Trunks" },
+        ...Array.from(trunkMap.values())
+          .sort((a, b) => a.name.localeCompare(b.name))
+          .map((item) => ({
+            value: item.name,
+            label: getTrunkLabel({ name: item.name, prefix: Array.from(item.prefixes).sort().join(", ") }),
+          })),
+      ];
+    }, [isVendorReport, selectedAccountObject]);
+
+    const selectedTrunkLabel = useMemo(() => {
+      if (selectedTrunk === "all") return "All Trunks";
+      return trunkOptions.find((option) => option.value === selectedTrunk)?.label || selectedTrunk;
+    }, [selectedTrunk, trunkOptions]);
+
     // ── Active columns ─────────────────────────────────────────────────────────
 
     const tableColumns = useMemo(() => {
@@ -1347,6 +1425,7 @@ const hasActiveFilters =
             Report type
           </FormLabel>
           <Select
+            isDisabled={loading}
             size="sm" h="32px"
             value={activeTab.toString()}
             onChange={(e) => handleTabChange(parseInt(e.target.value, 10))}
@@ -1361,7 +1440,7 @@ const hasActiveFilters =
         <FormControl>
           <FormLabel fontSize="xs" fontWeight="500" color="gray.500" mb={2}
             display="flex" alignItems="center" gap={1}>
-            <FiCalendar size={12} />Start date
+            <FiCalendar size={12} />Date Range
           </FormLabel>
           <DatePicker
             selected={dateRange.startDate}
@@ -1389,6 +1468,7 @@ const hasActiveFilters =
             startDate={dateRange.startDate}
             endDate={dateRange.endDate}
             minDate={dateRange.startDate}
+            maxDate={new Date()}
             dateFormat="dd-MM-yyyy"
             customInput={<DatePickerInput size="sm" w="full" />}
           />
@@ -1471,6 +1551,7 @@ const hasActiveFilters =
       selectedCountry={selectedCountry}     setSelectedCountry={setSelectedCountry}
       countryOptions={countryOptions}       countryLoading={countryLoading}
       selectedTrunk={selectedTrunk}         setSelectedTrunk={setSelectedTrunk}
+      trunkOptions={trunkOptions}          selectedTrunkLabel={selectedTrunkLabel}
       accounts={ownerFilteredAccounts}      accountsLoading={accountsLoading}
       marginThreshold={marginThreshold}     setMarginThreshold={setMarginThreshold}
       hasActiveFilters={hasActiveFilters}   onClearFilters={handleClearFilters}
@@ -1525,14 +1606,14 @@ const hasActiveFilters =
                   >
                     <VStack align="start" spacing={1}>
                       <HStack spacing={3} alignItems="center">
-                      <Text color={"gray.700"} fontWeight={600} size="md">{REPORT_TITLES[activeTab] ?? "Report"}</Text>
+                      <Text color={"blue.600"} fontWeight={600} size="md">{REPORT_TITLES[activeTab] ?? "Report"}</Text>
                       <Badge
                         colorScheme={selectedTrunk === "all" ? "gray" : "blue"}
                         borderRadius="full"
                         px="8px" py="2px"
                         fontWeight="500" fontSize="11px"
                       >
-                        Trunk: {selectedTrunk === "all" ? "All Trunks" : selectedTrunk}
+                        Trunk: {selectedTrunkLabel}
                       </Badge>
                       </HStack>
                       <Text fontSize="sm" color={mutedColor}>
@@ -1554,15 +1635,6 @@ const hasActiveFilters =
                           onChange={(e) => setSearchTerm(e.target.value)}
                         />
                       </InputGroup>
-                      <Badge
-                        colorScheme="yellow"
-                        borderRadius="full"
-                        px="8px" py="2px"
-                        fontWeight="500" fontSize="11px"
-                        whiteSpace="nowrap"
-                      >
-                        {filteredData.length} records
-                      </Badge>
                     </HStack>
                   </Flex>
 
@@ -1602,6 +1674,7 @@ const hasActiveFilters =
     selectedOwner, setSelectedOwner, ownerOptions,
     selectedCountry, setSelectedCountry, countryOptions, countryLoading,
     selectedTrunk, setSelectedTrunk,
+    trunkOptions, selectedTrunkLabel,
     accounts, accountsLoading, ownersLoading,
     marginThreshold, setMarginThreshold,isAdmin,
     loading, startDate, endDate, onGenerate, onClearFilters, hasActiveFilters, cardBg,
@@ -1638,6 +1711,7 @@ const hasActiveFilters =
                         setIsVendorReport(val === "vendor");
                         setSelectedOwner("all");
                         setSelectedAccount("all");
+                        setSelectedTrunk("all");
                       }}
                     >
                       <HStack spacing={5} h="32px" align="center">
@@ -1734,7 +1808,7 @@ const hasActiveFilters =
                  <Select
   size="sm" h="32px"
   value={selectedOwner}
-  onChange={(e) => { setSelectedOwner(e.target.value); setSelectedAccount("all"); }}
+  onChange={(e) => { setSelectedOwner(e.target.value); setSelectedAccount("all"); setSelectedTrunk("all"); }}
   isDisabled={ownersLoading || !isAdmin}   // ← non-admin locked
 >
   {ownerOptions.map((o) => (
@@ -1752,7 +1826,10 @@ const hasActiveFilters =
                   <Select
                     size="sm" h="32px"
                     value={selectedAccount}
-                    onChange={(e) => setSelectedAccount(e.target.value)}
+                    onChange={(e) => {
+                      setSelectedAccount(e.target.value);
+                      setSelectedTrunk("all");
+                    }}
                     isDisabled={accountsLoading}
                     placeholder={accountsLoading ? "Loading…" : undefined}
                   >
@@ -1776,9 +1853,9 @@ const hasActiveFilters =
                     size="sm" h="32px"
                     value={selectedTrunk}
                     onChange={(e) => setSelectedTrunk(e.target.value)}
-                    isDisabled={loading}
+                    isDisabled={loading || trunkOptions.length === 0}
                   >
-                    {TRUNK_OPTIONS.map((o) => (
+                    {trunkOptions.map((o) => (
                       <option key={o.value} value={o.value}>{o.label}</option>
                     ))}
                   </Select>
@@ -1837,30 +1914,26 @@ const hasActiveFilters =
       : "0.000000";
 
     return (
-      <Box p={4} bg={cardBg} border="1px" borderColor={borderColor} borderRadius="md"  mb={2}>
+      <Box p={4} bg={cardBg} border="1px" borderColor={borderColor} borderRadius="lg"  mb={2}>
         <SimpleGrid columns={{ base: 2, md: 2, lg: 4 }} spacing={6}>
-          <Box>
-            <Text fontSize="sm" color={mutedColor}>Profit Margin</Text>
-            <Heading size="md" color={metrics.totalMargin >= 0 ? "green.600" : "red.600"}>
-              {formatCurrency(metrics.totalMargin)}
-            </Heading>
-            <Text fontSize="xs">{marginPct}% margin</Text>
-          </Box>
-          <Box>
-            <Text fontSize="sm" color={mutedColor}>Call Success Rate</Text>
-            <Heading size="md">{formatPercentage(metrics.avgASR)}</Heading>
-            <Progress value={metrics.avgASR} colorScheme="green" size="sm" mt={1} />
-          </Box>
-          <Box>
-            <Text fontSize="sm" color={mutedColor}>Avg Call Duration</Text>
-            <Heading size="md">{formatDuration(metrics.avgACD)}</Heading>
-            <Text fontSize="xs">per call</Text>
-          </Box>
-          <Box>
+          <HStack align="center" spacing={{base:2,md:4}}>
+            <Text fontSize="sm" color={mutedColor}> Margin</Text>
+            <Text size="sm" color={metrics.totalMargin >= 0 ? "green.600" : "red.600"}>
+              {formatCurrency(metrics.totalMargin)} ({marginPct}%)
+            </Text>
+          </HStack>
+          <HStack align="center" spacing={{base:2,md:4}}>
+            <Text fontSize="sm" color={mutedColor}>ASR</Text>
+            <Text size="sm">{formatPercentage(metrics.avgASR)}</Text>
+          </HStack>
+          <HStack align="center" spacing={{base:2,md:4}}>
+            <Text fontSize="sm" color={mutedColor}>ACD</Text>
+            <Text size="sm">{formatDuration(metrics.avgACD)}</Text>
+          </HStack>
+          <HStack align="center" spacing={{base:2,md:4}}>
             <Text fontSize="sm" color={mutedColor}>Total Calls</Text>
-            <Heading size="md">{formatNumber(metrics.totalCalls)}</Heading>
-            <Text fontSize="xs">in selected period</Text>
-          </Box>
+            <Text size="sm">{formatNumber(metrics.totalCalls)}</Text>
+          </HStack>
         </SimpleGrid>
       </Box>
     );
@@ -1888,8 +1961,8 @@ const hasActiveFilters =
                 <Icon as={stat.icon} color={`${stat.color}.500`} boxSize={4} />
               </Box>
               <Stat>
-                <StatLabel color={mutedColor} fontSize="sm">{stat.label}</StatLabel>
-                <StatNumber fontSize="xl" color={`${stat.color}.500`}>{stat.value}</StatNumber>
+                <Text color={mutedColor} fontSize="sm">{stat.label}</Text>
+                <Text fontSize="lg" >{stat.value}</Text>
               </Stat>
             </HStack>
           {/* </CardBody> */}

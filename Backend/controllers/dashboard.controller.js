@@ -4,8 +4,9 @@ const { Op, fn, col, literal } = require('sequelize');
 const moment  = require('moment');
 const CDR     = require('../models/CDR');
 const Account = require('../models/Account');
-const CountryCode = require('../models/CountryCode');
 const H       = require('../utils/reportHelper');
+const { getCountryCodes, getCountryFromNumber } = require('../utils/countryUtils');
+const { buildGlobalTrunkMap, getTrunkName, stripTrunkPrefix } = require('../utils/trunkUtils');
 const logger  = require('../utils/logger');
 
 /* ─── FORMAT TIME ────────────────────────────────────────────────────────────
@@ -23,59 +24,7 @@ const formatTime = (date, hour, isEnd = false) => {
   return d.getTime().toString();
 };
 
-/* ─── COUNTRY CODE CACHE ─────────────────────────────────────────────────────*/
-
-let countryCodesCache = null;
-let cacheTimestamp    = null;
-const CACHE_DURATION  = 1000 * 60 * 60; // 1 hour
-
-const getCountryCodes = async () => {
-  if (!countryCodesCache || (Date.now() - cacheTimestamp > CACHE_DURATION)) {
-    countryCodesCache = await CountryCode.findAll({ raw: true });
-    cacheTimestamp    = Date.now();
-  }
-  return countryCodesCache;
-};
-
-const getCountryFromNumber = (number, countryCodes, skipPrefix = false) => {
-  if (!number) return 'Unknown';
-  let cleaned = number.toString().replace(/^(\+|00)/, '');
-  if (skipPrefix && cleaned.length > 5) cleaned = cleaned.substring(5);
-  const sortedCodes = [...countryCodes].sort((a, b) => b.code.length - a.code.length);
-  for (const cc of sortedCodes) {
-    if (cleaned.startsWith(cc.code)) return cc.country_name;
-  }
-  return 'Unknown';
-};
-
-const getTrunkName = (number) => {
-  if (!number) return 'Unknown';
-  const trunkPrefix = number.toString().substring(0, 5);
-  if (trunkPrefix.startsWith('10')) return 'NCLI';
-  if (trunkPrefix.startsWith('20')) return 'CLI';
-  if (trunkPrefix.startsWith('30')) return 'ortp/TDM';
-  if (trunkPrefix.startsWith('40')) return 'CC';
-  return 'Unknown';
-};
-
-/* ─── DATE RANGE BUILDER ─────────────────────────────────────────────────────
- *
- * FIX Bug 1 + Bug 3 (both fixed here):
- *
- * Bug 1 — moment().startOf('day') uses local server time.
- *   Fix: use moment.utc().startOf('day') so all boundaries are UTC midnight,
- *   which is what VOS3000 uses when writing starttime.
- *
- * Bug 3 — Op.between on string columns does lexicographic comparison.
- *   "999" > "1000" lexicographically, so any timestamp range query on a
- *   VARCHAR/TEXT starttime column silently returns wrong rows.
- *   Fix: use literal('CAST(starttime AS BIGINT)') with Op.between so
- *   PostgreSQL compares as numbers, not strings.
- *   The values passed are JS numbers (not strings) so the cast is clean.
- *
- * We build a `where` using a literal cast every time so the comparison
- * is always numeric regardless of how starttime is stored in the column.
- */
+/* ─── DATE RANGE BUILDER ───────────────────────────────────────────────────── */
 const buildTimeWhere = (startMs, endMs) => ({
   // Cast starttime to BIGINT for numeric comparison.
   // This is safe because starttime is always a valid integer string.
@@ -133,6 +82,13 @@ exports.getTopDestinations = async (req, res) => {
 
     const where = getDateRange(range, startDate, endDate);
 
+    const activeAccounts = await Account.findAll({
+      where: { active: true },
+      attributes: ['customerTrunks', 'vendorTrunks'],
+      raw: true,
+    });
+    const globalTrunkMap = buildGlobalTrunkMap(activeAccounts, false);
+
     const destinationDataRaw = await CDR.findAll({
       attributes: [
         'calleee164',
@@ -151,8 +107,8 @@ exports.getTopDestinations = async (req, res) => {
 
     const groupedDestinations = {};
     destinationDataRaw.forEach(item => {
-      const destination = getCountryFromNumber(item.calleee164, countryCodes, true);
-      const trunk       = getTrunkName(item.calleee164);
+      const destination = getCountryFromNumber(stripTrunkPrefix(item.calleee164, globalTrunkMap), countryCodes, false);
+      const trunk       = getTrunkName(item.calleee164, globalTrunkMap);
       const key         = `${destination}-${trunk}`;
 
       if (!groupedDestinations[key]) {

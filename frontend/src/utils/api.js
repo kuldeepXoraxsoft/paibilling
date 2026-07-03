@@ -227,27 +227,6 @@ export const fetchCDRCount = async () => {
   }
 };
 
-export const fetchCDRStats = async ({ accountId, customerCode, vendorCode } = {}) => {
-  try {
-    const params = new URLSearchParams();
-    if (accountId) params.set('accountId', accountId);
-    if (customerCode) params.set('customerCode', customerCode);
-    if (vendorCode) params.set('vendorCode', vendorCode);
-
-    return await fetchWithTokenRefresh(`${API_BASE_URL}/cdr/stats?${params.toString()}`);
-  } catch (error) {
-    console.warn('CDR stats unavailable, returning safe defaults:', error?.message || error);
-    return {
-      totalCalls: 0,
-      totalDuration: 0,
-      totalRevenue: 0,
-      totalTax: 0,
-      answeredCalls: 0,
-      degraded: true,
-    };
-  }
-};
-
 export const downloadCDRCSV = async ({ startTime, endTime, accountId, cdrSide = 'all' }) => {
   try {
     const params = new URLSearchParams({ startTime, endTime });
@@ -1508,22 +1487,26 @@ export const deleteCountryCode = async (code) => {
     throw error;
   }
 };
+ //================= Notifications APIs ================//
+const fetchNotifications = async ({
+  page = 1,
+  limit = 10,
+  unreadOnly = false,
+} = {}) => {
+  const query = new URLSearchParams({
+    page,
+    limit,
+    unreadOnly,
+  }).toString();
 
-const fetchNotifications = async (params = {}) => {
-  try {
-    const query = new URLSearchParams(params).toString();
-    const url = query
-      ? `${API_BASE_URL}/notifications?${query}`
-      : `${API_BASE_URL}/notifications`;
+  const response = await fetch(
+    `${API_BASE_URL}/notifications?${query}`,
+    {
+      headers: getAuthHeaders(),
+    }
+  );
 
-    const response = await fetch(url, {
-      headers: getAuthHeaders()
-    });
-    return await handleResponse(response);
-  } catch (error) {
-    console.error('Error fetching notifications:', error);
-    throw error;
-  }
+  return await handleResponse(response);
 };
 
 const markNotificationRead = async (id) => {
@@ -1552,13 +1535,32 @@ const markAllNotificationsRead = async () => {
   }
 };
 
-export {
-  fetchNotifications,
-  markNotificationRead,
-  markAllNotificationsRead,
+const deleteNotification = async (id) => {
+  try {
+    const response = await fetch(`${API_BASE_URL}/notifications/${id}`, {
+      method: 'DELETE',
+      headers: getAuthHeaders(),
+    });
+    return await handleResponse(response);
+  } catch (error) {
+    console.error('Error deleting notification:', error);
+    throw error;
+  }
 };
 
-export const createTestNotification = async (payload = {}) => {
+const deleteAllNotifications = async () => {
+  try {
+    const response = await fetch(`${API_BASE_URL}/notifications`, {
+      method: 'DELETE',
+      headers: getAuthHeaders(),
+    });
+    return await handleResponse(response);
+  } catch (error) {
+    console.error('Error deleting all notifications:', error);
+    throw error;
+  }
+};
+const createTestNotification = async (payload = {}) => {
   try {
     const response = await fetch(`${API_BASE_URL}/notifications/test`, {
       method: 'POST',
@@ -1576,6 +1578,15 @@ export const createTestNotification = async (payload = {}) => {
     throw error;
   }
 };
+export {
+  fetchNotifications,
+  markNotificationRead,
+  markAllNotificationsRead,
+  deleteNotification,
+  deleteAllNotifications,
+  createTestNotification
+};
+
 
 // Customer Rates APIs
 export const uploadCustomerRates = async (accountId, trunk, file) => {

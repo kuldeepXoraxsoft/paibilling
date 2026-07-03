@@ -1,34 +1,7 @@
 const { literal } = require('sequelize');
+const { getCountryFromNumber } = require('./countryUtils');
 
-/* ============================================================
-   reportHelper.js — SQL literals and JS helpers for CDR reports
-   ============================================================
-   CDR table key facts (confirmed from live data):
-   
-   starttime  → Unix milliseconds stored as bigint/text
-   feetime    → Billed call duration in SECONDS (integer):
-                  0  = unanswered / failed call
-                 >0  = answered call, value is duration in seconds
-   
-   calleee164 → Destination number with VoIP routing PREFIX that
-                must be stripped before country-code lookup:
-                  "4004#NNNN"  → strip 5 chars  (4-digit trunk + #)
-                  "2004#NNNN"  → strip 5 chars
-                  "2006NNNN"   → strip 4 chars  (4-digit trunk, no #)
-                  "1004#NNNN"  → strip 5 chars
-                  "2011#NNNN"  → strip 5 chars
-                  "apexccNNNN" → strip 6 chars  (text prefix)
-                  "arptelNNNN" → strip 6 chars  (text prefix)
-                  plain number → strip 0 chars
-   
-   Timestamps are always built in UTC (formatTime uses Date.UTC),
-   so all to_timestamp() calls use AT TIME ZONE 'UTC' to match.
-   Division uses 1000.0 (float) to avoid bigint integer truncation.
-   ============================================================ */
 
-// ---------------------------------------------------------------------------
-// Internal — normalise authentication values from various storage formats
-// ---------------------------------------------------------------------------
 const normalizeAuthValues = (value) => {
   if (Array.isArray(value)) {
     return [...new Set(value.map((v) => String(v || '').trim()).filter(Boolean))];
@@ -173,31 +146,6 @@ const stripCallePrefix = (number) => {
 
   // Plain E.164 number — no prefix
   return s;
-};
-
-// ---------------------------------------------------------------------------
-// getCountryFromNumber — look up country name from a calleee164 value
-// ---------------------------------------------------------------------------
-/**
- * @param {string}  number       - raw calleee164 value
- * @param {Array}   countryCodes - [{code, country_name}] sorted longest-first
- * @param {boolean} skipPrefix   - true → strip VoIP prefix first
- * @returns {string} country name, or 'Unknown'
- */
-const getCountryFromNumber = (number, countryCodes, skipPrefix = false) => {
-  if (!number) return 'Unknown';
-
-  let cleaned = skipPrefix
-    ? stripCallePrefix(String(number))
-    : String(number).replace(/^(\+|00)/, '');
-
-  // Sort longest code first (caller should pass pre-sorted, but guard here)
-  const sorted = [...countryCodes].sort((a, b) => b.code.length - a.code.length);
-
-  for (const cc of sorted) {
-    if (cleaned.startsWith(cc.code)) return cc.country_name;
-  }
-  return 'Unknown';
 };
 
 // ===========================================================================

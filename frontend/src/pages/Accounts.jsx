@@ -50,7 +50,6 @@ import {
   createCustomer,
   updateCustomer,
   deleteCustomer,
-  fetchCDRStats,
   fetchUsers,
 } from "../utils/api";
 import { useAuth } from "../context/AuthContext";
@@ -282,28 +281,7 @@ const Accounts = () => {
 
   useEffect(() => { loadCustomers(); }, [loadCustomers]);
 
-  // ── CDR stats ─────────────────────────────────────────────────────────────
-  const calculateCustomerStats = useCallback(async (customer) => {
-    const { id: accountId, customerCode, vendorCode } = customer ?? {};
-    setCdrStats(DEFAULT_CDR_STATS);
-    if (!accountId && !customerCode && !vendorCode) return;
-    try {
-      const stats = await fetchCDRStats({ accountId, customerCode, vendorCode });
-      setCdrStats({
-        totalCalls:    Number(stats?.totalCalls    ?? 0),
-        totalDuration: Number(stats?.totalDuration ?? 0),
-        totalRevenue:  Number(stats?.totalRevenue  ?? 0),
-        totalTax:      Number(stats?.totalTax      ?? 0),
-        answeredCalls: Number(stats?.answeredCalls ?? 0),
-      });
-    } catch {
-      setCdrStats(DEFAULT_CDR_STATS);
-    }
-  }, []);
-
-  useEffect(() => {
-    if (selectedCustomer) calculateCustomerStats(selectedCustomer);
-  }, [selectedCustomer, calculateCustomerStats]);
+ 
 
   // ── handlers ──────────────────────────────────────────────────────────────
   const handleClearFilters = useCallback(() => {
@@ -627,7 +605,6 @@ const Accounts = () => {
           onSuccess={loadCustomers}
           selectedCustomer={selectedCustomer}
           mode={accountModalMode}
-          cdrStats={cdrStats}
           users={accountOwners}
           currentUser={user}
         />

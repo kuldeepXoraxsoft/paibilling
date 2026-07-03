@@ -17,7 +17,11 @@ class NotificationRetentionService {
     // Runs every day at 01:20 server time.
     cron.schedule('20 1 * * *', async () => {
       await this.runCleanup();
-    });
+    },
+    {
+      timezone: 'UTC',
+    }
+  );
 
     // Run once shortly after startup.
     setTimeout(() => {

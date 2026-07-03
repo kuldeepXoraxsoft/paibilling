@@ -269,6 +269,7 @@ const DocumentRow = ({
             colorScheme="blue"
             onClick={onView}
             title="View"
+            isDisabled={documentBusy}
           />
         )}
         {!isPending && onDownload && (
@@ -379,13 +380,13 @@ const CreateAccountModal = ({
   isOpen,
   onClose,
   selectedCustomer,
-  cdrStats,
+  // cdrStats,
   onSuccess,
   users = [],
   currentUser = null,
   mode = "create",
 }) => {
-  const isAdmin = currentUser?.role === "admin"; 
+  const isAdmin = currentUser?.role === "admin";
   const [loading, setLoading] = useState(false);
   const toast = useNotify();
   const isViewMode = mode === "view";
@@ -441,7 +442,6 @@ const CreateAccountModal = ({
       city: "",
       state: "",
       postalCode: "",
-      // FIX: store country_name and countryCode separately — never conflate them
       country: "", // human-readable name  e.g. "United States"
       countryCode: "", // ISO code             e.g. "US"
       // Directional billing dates
@@ -457,7 +457,8 @@ const CreateAccountModal = ({
       sendInvoiceEmail: true,
       lateFeeEnabled: true,
       documents: [],
-      trunks: [],
+      customerTrunks: [],
+      vendorTrunks: [],
     }),
     [],
   );
@@ -796,19 +797,26 @@ const CreateAccountModal = ({
     }
   };
 
-  const buildBillingDateDefaults = (billingCycle, referenceDateStr, accountRole) => {
-  const lastBillingDate = getInitialLastBillingDate(billingCycle, referenceDateStr);
-  const nextBillingDate = lastBillingDate
-    ? calculateNextBillingDate(lastBillingDate, billingCycle)
-    : "";
+  const buildBillingDateDefaults = (
+    billingCycle,
+    referenceDateStr,
+    accountRole,
+  ) => {
+    const lastBillingDate = getInitialLastBillingDate(
+      billingCycle,
+      referenceDateStr,
+    );
+    const nextBillingDate = lastBillingDate
+      ? calculateNextBillingDate(lastBillingDate, billingCycle)
+      : "";
 
-  return {
-    lastbillingdate: lastBillingDate || "",
-    nextbillingdate: nextBillingDate || "",
-    customerLastBillingDate: lastBillingDate || "",
-    customerNextBillingDate: nextBillingDate || "",
+    return {
+      lastbillingdate: lastBillingDate || "",
+      nextbillingdate: nextBillingDate || "",
+      customerLastBillingDate: lastBillingDate || "",
+      customerNextBillingDate: nextBillingDate || "",
+    };
   };
-};
 
   // ── Reset on open / customer change ─────────────────────────────────────────
   useEffect(() => {
@@ -820,9 +828,7 @@ const CreateAccountModal = ({
         ...initialFormData,
         ...selectedCustomer,
       });
-      const normalizedCreditLimit = Number(
-        merged.originalCreditLimit  ?? 0,
-      );
+      const normalizedCreditLimit = Number(merged.originalCreditLimit ?? 0);
 
       // FIX: Resolve the stored country name and code clearly
       // API may return `country` as ISO code OR as a name — normalise here.
@@ -851,7 +857,8 @@ const CreateAccountModal = ({
         ),
         nocEmails: normalizeListToInput(merged.nocEmails || merged.nocEmail),
         documents: normalizeDocuments(merged.documents),
-        trunks: normalizeTrunks(merged.trunks || []),
+        customerTrunks: normalizeTrunks(merged.customerTrunks || []),
+        vendorTrunks: normalizeTrunks(merged.vendorTrunks || []),
         billingStartDate:
           merged.billingStartDate || initialFormData.billingStartDate,
         lastbillingdate: merged.lastbillingdate || "",
@@ -870,12 +877,10 @@ const CreateAccountModal = ({
         accountId: `ACC${Math.floor(1000 + Math.random() * 9000)}`,
         customerCode: `C_${Math.floor(10000 + Math.random() * 90000)}`,
       };
-        accountOwner: !isAdmin && currentUser?.id ? String(currentUser.id) : initialFormData.accountOwner,  
-
-      createDraftBaselineRef.current = {
-        ...baseFormData,
-        documents: [],
-      };
+      if (!isAdmin && currentUser?.id) {
+  baseFormData.accountOwner = String(currentUser.id);
+}
+createDraftBaselineRef.current = { ...baseFormData, documents: [] };
 
       const draft = loadAccountDraft();
       const draftData =
@@ -900,7 +905,8 @@ const CreateAccountModal = ({
           ),
           nocEmails: normalizeListToInput(merged.nocEmails || merged.nocEmail),
           documents: [],
-          trunks: normalizeTrunks(merged.trunks || []),
+          customerTrunks: normalizeTrunks(merged.customerTrunks || []),
+          vendorTrunks: normalizeTrunks(merged.vendorTrunks || []),
         });
         setCountrySearchTerm(String(merged.country || ""));
         toast({
@@ -931,27 +937,23 @@ const CreateAccountModal = ({
 
   // ── Next billing date auto-calc ──────────────────────────────────────────────
   useEffect(() => {
-   const {
-  lastbillingdate,
-  customerLastBillingDate,
-  billingCycle,
-} = formData;
-if (!billingCycle) return;
+    const { lastbillingdate, customerLastBillingDate, billingCycle } = formData;
+    if (!billingCycle) return;
 
-const computeNext = (lastDate) =>
-  lastDate ? calculateNextBillingDate(lastDate, billingCycle) || "" : "";
+    const computeNext = (lastDate) =>
+      lastDate ? calculateNextBillingDate(lastDate, billingCycle) || "" : "";
 
-const updates = {};
-const nextMain = computeNext(lastbillingdate);
-if (nextMain && nextMain !== formData.nextbillingdate)
-  updates.nextbillingdate = nextMain;
+    const updates = {};
+    const nextMain = computeNext(lastbillingdate);
+    if (nextMain && nextMain !== formData.nextbillingdate)
+      updates.nextbillingdate = nextMain;
 
-const nextCustomer = computeNext(customerLastBillingDate);
-if (nextCustomer && nextCustomer !== formData.customerNextBillingDate)
-  updates.customerNextBillingDate = nextCustomer;
+    const nextCustomer = computeNext(customerLastBillingDate);
+    if (nextCustomer && nextCustomer !== formData.customerNextBillingDate)
+      updates.customerNextBillingDate = nextCustomer;
 
-if (Object.keys(updates).length > 0)
-  setFormData((fd) => ({ ...fd, ...updates }));
+    if (Object.keys(updates).length > 0)
+      setFormData((fd) => ({ ...fd, ...updates }));
   }, [
     formData.lastbillingdate,
     formData.customerLastBillingDate,
@@ -959,7 +961,6 @@ if (Object.keys(updates).length > 0)
     formData.billingCycle,
   ]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  
   const handleCountryInputChange = useCallback((e) => {
     const raw = typeof e === "string" ? e : (e?.target?.value ?? "");
     setCountrySearchTerm(raw);
@@ -1122,25 +1123,47 @@ if (Object.keys(updates).length > 0)
     }
   };
 
-  const handleAddTrunk = () => {
+  const handleAddCustomerTrunk = () => {
     setFormData((fd) => ({
       ...fd,
-      trunks: [...(fd.trunks || []), { name: "", prefix: "" }],
+      customerTrunks: [...(fd.customerTrunks || []), { name: "", prefix: "" }],
     }));
   };
 
-  const handleUpdateTrunk = (index, key, value) => {
+  const handleUpdateCustomerTrunk = (index, key, value) => {
     setFormData((fd) => {
-      const next = Array.isArray(fd.trunks) ? [...fd.trunks] : [];
+      const next = Array.isArray(fd.customerTrunks) ? [...fd.customerTrunks] : [];
       next[index] = { ...(next[index] || {}), [key]: value };
-      return { ...fd, trunks: next };
+      return { ...fd, customerTrunks: next };
     });
   };
 
-  const handleRemoveTrunk = (index) => {
+  const handleRemoveCustomerTrunk = (index) => {
     setFormData((fd) => ({
       ...fd,
-      trunks: (fd.trunks || []).filter((_, i) => i !== index),
+      customerTrunks: (fd.customerTrunks || []).filter((_, i) => i !== index),
+    }));
+  };
+
+  const handleAddVendorTrunk = () => {
+    setFormData((fd) => ({
+      ...fd,
+      vendorTrunks: [...(fd.vendorTrunks || []), { name: "", prefix: "" }],
+    }));
+  };
+
+  const handleUpdateVendorTrunk = (index, key, value) => {
+    setFormData((fd) => {
+      const next = Array.isArray(fd.vendorTrunks) ? [...fd.vendorTrunks] : [];
+      next[index] = { ...(next[index] || {}), [key]: value };
+      return { ...fd, vendorTrunks: next };
+    });
+  };
+
+  const handleRemoveVendorTrunk = (index) => {
+    setFormData((fd) => ({
+      ...fd,
+      vendorTrunks: (fd.vendorTrunks || []).filter((_, i) => i !== index),
     }));
   };
 
@@ -1162,6 +1185,8 @@ if (Object.keys(updates).length > 0)
       description: "Match by custom field",
     },
   ];
+    const trunkColumns = formData.accountRole === "both" ? 2 : 1;
+
 
   // ── Validation ───────────────────────────────────────────────────────────────
   const validateForm = () => {
@@ -1287,7 +1312,8 @@ if (Object.keys(updates).length > 0)
           formData.vendorauthenticationValue,
         ),
         documents: normalizeDocuments(formData.documents),
-        trunks: normalizeTrunks(formData.trunks),
+        customerTrunks: normalizeTrunks(formData.customerTrunks),
+        vendorTrunks: normalizeTrunks(formData.vendorTrunks),
         lastbillingdate: formData.lastbillingdate || null,
         nextbillingdate: formData.nextbillingdate || null,
         billingClass: String(formData.billingClass || "").trim(),
@@ -1513,7 +1539,7 @@ if (Object.keys(updates).length > 0)
                 ? "View Account Details"
                 : selectedCustomer
                   ? "Edit Account"
-                  : "Account Creation"}
+                  : "Create Account"}
               {formData.accountName ? ` — ${formData.accountName}` : ""}
             </Heading>
             {selectedCustomer && (
@@ -1544,7 +1570,6 @@ if (Object.keys(updates).length > 0)
                 <Tab>Account Information</Tab>
                 <Tab>Billing &amp; Authentication</Tab>
                 <Tab>Documents</Tab>
-                {selectedCustomer && <Tab>Usage Statistics</Tab>}
               </TabList>
 
               <Box
@@ -1568,7 +1593,14 @@ if (Object.keys(updates).length > 0)
                           spacing={4}
                         >
                           <FormControl isRequired>
-                            <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Account Role</FormLabel>
+                            <FormLabel
+                              fontSize="xs"
+                              fontWeight="600"
+                              color="gray.500"
+                              mb={2}
+                            >
+                              Account Role
+                            </FormLabel>
                             <Select
                               value={formData.accountRole}
                               onChange={(e) =>
@@ -1588,7 +1620,14 @@ if (Object.keys(updates).length > 0)
                           </FormControl>
 
                           <FormControl>
-                            <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Billing Type</FormLabel>
+                            <FormLabel
+                              fontSize="xs"
+                              fontWeight="600"
+                              color="gray.500"
+                              mb={2}
+                            >
+                              Billing Type
+                            </FormLabel>
                             <Select
                               value={formData.billingType}
                               onChange={(e) =>
@@ -1601,7 +1640,9 @@ if (Object.keys(updates).length > 0)
                                       originalCreditLimit: 0,
                                     };
                                   }
-                                  const syncedLimit = Number(fd.originalCreditLimit ?? 0,);
+                                  const syncedLimit = Number(
+                                    fd.originalCreditLimit ?? 0,
+                                  );
                                   return {
                                     ...fd,
                                     billingType,
@@ -1621,7 +1662,14 @@ if (Object.keys(updates).length > 0)
                           </FormControl>
 
                           <FormControl isRequired>
-                            <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Account Name</FormLabel>
+                            <FormLabel
+                              fontSize="xs"
+                              fontWeight="600"
+                              color="gray.500"
+                              mb={2}
+                            >
+                              Account Name
+                            </FormLabel>
                             <Input
                               value={formData.accountName}
                               onChange={(e) =>
@@ -1636,7 +1684,14 @@ if (Object.keys(updates).length > 0)
                           </FormControl>
 
                           <FormControl>
-                            <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Contact Person</FormLabel>
+                            <FormLabel
+                              fontSize="xs"
+                              fontWeight="600"
+                              color="gray.500"
+                              mb={2}
+                            >
+                              Contact Person
+                            </FormLabel>
                             <Input
                               value={formData.contactPerson}
                               onChange={(e) =>
@@ -1651,7 +1706,14 @@ if (Object.keys(updates).length > 0)
                           </FormControl>
 
                           <FormControl>
-                            <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Contact Person Email</FormLabel>
+                            <FormLabel
+                              fontSize="xs"
+                              fontWeight="600"
+                              color="gray.500"
+                              mb={2}
+                            >
+                              Contact Person Email
+                            </FormLabel>
                             <Input
                               value={formData.contactPersonEmail}
                               onChange={(e) =>
@@ -1666,7 +1728,14 @@ if (Object.keys(updates).length > 0)
                           </FormControl>
 
                           <FormControl>
-                            <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Contact Person Phone</FormLabel>
+                            <FormLabel
+                              fontSize="xs"
+                              fontWeight="600"
+                              color="gray.500"
+                              mb={2}
+                            >
+                              Contact Person Phone
+                            </FormLabel>
                             <Input
                               value={formData.contactPersonPhone}
                               onChange={(e) =>
@@ -1681,42 +1750,64 @@ if (Object.keys(updates).length > 0)
                           </FormControl>
 
                           <FormControl>
-  <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Account Owner</FormLabel>
-  {users.length > 0 ? (
-    <Select
-      placeholder={isAdmin ? "Select owner" : undefined}
-      value={formData.accountOwner || ""}
-      onChange={(e) =>
-        setFormData((fd) => ({ ...fd, accountOwner: e.target.value }))
-      }
-      isDisabled={isViewMode || !isAdmin}
-    >
-      {users.map((u) => (
-        <option key={u.id} value={String(u.id)}>
-          {u.first_name} {u.last_name}
-          {isAdmin ? ` (${u.role})` : ""}
-        </option>
-      ))}
-    </Select>
-  ) : (
-    <Input
-      value={formData.accountOwner}
-      onChange={(e) =>
-        setFormData((fd) => ({ ...fd, accountOwner: e.target.value }))
-      }
-      placeholder="Sales Rep Name"
-      isDisabled={isViewMode || !isAdmin}
-    />
-  )}
-  {!isAdmin && (
-    <Box fontSize="xs" color="gray.500" mt={1}>
-      Assigned to you automatically
-    </Box>
-  )}
-</FormControl>
+                            <FormLabel
+                              fontSize="xs"
+                              fontWeight="600"
+                              color="gray.500"
+                              mb={2}
+                            >
+                              Account Owner
+                            </FormLabel>
+                            {users.length > 0 ? (
+                              <Select
+                                placeholder={
+                                  isAdmin ? "Select owner" : undefined
+                                }
+                                value={formData.accountOwner || ""}
+                                onChange={(e) =>
+                                  setFormData((fd) => ({
+                                    ...fd,
+                                    accountOwner: e.target.value,
+                                  }))
+                                }
+                                isDisabled={isViewMode || !isAdmin}
+                              >
+                                {users.map((u) => (
+                                  <option key={u.id} value={String(u.id)}>
+                                    {u.first_name} {u.last_name}
+                                    {isAdmin ? ` (${u.role})` : ""}
+                                  </option>
+                                ))}
+                              </Select>
+                            ) : (
+                              <Input
+                                value={formData.accountOwner}
+                                onChange={(e) =>
+                                  setFormData((fd) => ({
+                                    ...fd,
+                                    accountOwner: e.target.value,
+                                  }))
+                                }
+                                placeholder="Sales Rep Name"
+                                isDisabled={isViewMode || !isAdmin}
+                              />
+                            )}
+                            {!isAdmin && (
+                              <Box fontSize="xs" color="gray.500" mt={1}>
+                                Assigned to you automatically
+                              </Box>
+                            )}
+                          </FormControl>
 
                           <FormControl isRequired>
-                            <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Account Email</FormLabel>
+                            <FormLabel
+                              fontSize="xs"
+                              fontWeight="600"
+                              color="gray.500"
+                              mb={2}
+                            >
+                              Account Email
+                            </FormLabel>
                             <Input
                               type="email"
                               value={formData.email}
@@ -1741,7 +1832,14 @@ if (Object.keys(updates).length > 0)
                         </Heading>
                         <SimpleGrid columns={{ base: 1, md: 2 }} spacing={4}>
                           <FormControl>
-                            <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Rates Emails</FormLabel>
+                            <FormLabel
+                              fontSize="xs"
+                              fontWeight="600"
+                              color="gray.500"
+                              mb={2}
+                            >
+                              Rates Emails
+                            </FormLabel>
                             <Input
                               value={formData.ratesEmails}
                               onChange={(e) =>
@@ -1794,7 +1892,14 @@ if (Object.keys(updates).length > 0)
                           </FormControl>
 
                           <FormControl>
-                            <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Billing Emails</FormLabel>
+                            <FormLabel
+                              fontSize="xs"
+                              fontWeight="600"
+                              color="gray.500"
+                              mb={2}
+                            >
+                              Billing Emails
+                            </FormLabel>
                             <Input
                               value={formData.billingEmails}
                               onChange={(e) =>
@@ -1815,7 +1920,14 @@ if (Object.keys(updates).length > 0)
                           </FormControl>
 
                           <FormControl>
-                            <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Dispute Emails</FormLabel>
+                            <FormLabel
+                              fontSize="xs"
+                              fontWeight="600"
+                              color="gray.500"
+                              mb={2}
+                            >
+                              Dispute Emails
+                            </FormLabel>
                             <Input
                               value={formData.disputeEmails}
                               onChange={(e) =>
@@ -1836,7 +1948,14 @@ if (Object.keys(updates).length > 0)
                           </FormControl>
 
                           <FormControl>
-                            <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>NOC Emails</FormLabel>
+                            <FormLabel
+                              fontSize="xs"
+                              fontWeight="600"
+                              color="gray.500"
+                              mb={2}
+                            >
+                              NOC Emails
+                            </FormLabel>
                             <Input
                               value={formData.nocEmails}
                               onChange={(e) =>
@@ -1857,7 +1976,14 @@ if (Object.keys(updates).length > 0)
                           </FormControl>
 
                           <FormControl>
-                            <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>SOA Email</FormLabel>
+                            <FormLabel
+                              fontSize="xs"
+                              fontWeight="600"
+                              color="gray.500"
+                              mb={2}
+                            >
+                              SOA Email
+                            </FormLabel>
                             <Input
                               type="email"
                               value={formData.soaEmail}
@@ -1876,7 +2002,14 @@ if (Object.keys(updates).length > 0)
                           </FormControl>
 
                           <FormControl>
-                            <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Primary Phone</FormLabel>
+                            <FormLabel
+                              fontSize="xs"
+                              fontWeight="600"
+                              color="gray.500"
+                              mb={2}
+                            >
+                              Primary Phone
+                            </FormLabel>
                             <Input
                               value={formData.phone}
                               onChange={(e) =>
@@ -1899,7 +2032,14 @@ if (Object.keys(updates).length > 0)
                           Account Status
                         </Heading>
                         <FormControl isRequired>
-                          <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Account Status</FormLabel>
+                          <FormLabel
+                            fontSize="xs"
+                            fontWeight="600"
+                            color="gray.500"
+                            mb={2}
+                          >
+                            Account Status
+                          </FormLabel>
                           <Select
                             value={formData.accountStatus}
                             onChange={(e) =>
@@ -1928,7 +2068,14 @@ if (Object.keys(updates).length > 0)
                         </Heading>
                         <VStack spacing={3}>
                           <FormControl>
-                            <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Address Line 1</FormLabel>
+                            <FormLabel
+                              fontSize="xs"
+                              fontWeight="600"
+                              color="gray.500"
+                              mb={2}
+                            >
+                              Address Line 1
+                            </FormLabel>
                             <Input
                               value={formData.addressLine1}
                               onChange={(e) =>
@@ -1942,7 +2089,14 @@ if (Object.keys(updates).length > 0)
                             />
                           </FormControl>
                           <FormControl>
-                            <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Address Line 2</FormLabel>
+                            <FormLabel
+                              fontSize="xs"
+                              fontWeight="600"
+                              color="gray.500"
+                              mb={2}
+                            >
+                              Address Line 2
+                            </FormLabel>
                             <Input
                               value={formData.addressLine2}
                               onChange={(e) =>
@@ -1956,7 +2110,14 @@ if (Object.keys(updates).length > 0)
                             />
                           </FormControl>
                           <FormControl>
-                            <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Address Line 3</FormLabel>
+                            <FormLabel
+                              fontSize="xs"
+                              fontWeight="600"
+                              color="gray.500"
+                              mb={2}
+                            >
+                              Address Line 3
+                            </FormLabel>
                             <Input
                               value={formData.addressLine3}
                               onChange={(e) =>
@@ -1972,7 +2133,14 @@ if (Object.keys(updates).length > 0)
 
                           <SimpleGrid columns={2} spacing={4} w="full">
                             <FormControl>
-                              <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>City</FormLabel>
+                              <FormLabel
+                                fontSize="xs"
+                                fontWeight="600"
+                                color="gray.500"
+                                mb={2}
+                              >
+                                City
+                              </FormLabel>
                               <Input
                                 value={formData.city}
                                 onChange={(e) =>
@@ -1986,7 +2154,14 @@ if (Object.keys(updates).length > 0)
                               />
                             </FormControl>
                             <FormControl>
-                              <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>State / Province</FormLabel>
+                              <FormLabel
+                                fontSize="xs"
+                                fontWeight="600"
+                                color="gray.500"
+                                mb={2}
+                              >
+                                State / Province
+                              </FormLabel>
                               <Input
                                 value={formData.state}
                                 onChange={(e) =>
@@ -2000,7 +2175,14 @@ if (Object.keys(updates).length > 0)
                               />
                             </FormControl>
                             <FormControl>
-                              <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Postal Code</FormLabel>
+                              <FormLabel
+                                fontSize="xs"
+                                fontWeight="600"
+                                color="gray.500"
+                                mb={2}
+                              >
+                                Postal Code
+                              </FormLabel>
                               <Input
                                 value={formData.postalCode}
                                 onChange={(e) =>
@@ -2029,7 +2211,14 @@ if (Object.keys(updates).length > 0)
                                 the display / search conflict that broke the original.
                             */}
                             <FormControl isRequired>
-                              <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Country</FormLabel>
+                              <FormLabel
+                                fontSize="xs"
+                                fontWeight="600"
+                                color="gray.500"
+                                mb={2}
+                              >
+                                Country
+                              </FormLabel>
                               <SearchSelect
                                 // The confirmed selection label (from formData)
                                 data={savedCountryLabel}
@@ -2064,7 +2253,14 @@ if (Object.keys(updates).length > 0)
                         </Heading>
                         <SimpleGrid columns={2} spacing={4}>
                           <FormControl>
-                            <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Timezone</FormLabel>
+                            <FormLabel
+                              fontSize="xs"
+                              fontWeight="600"
+                              color="gray.500"
+                              mb={2}
+                            >
+                              Timezone
+                            </FormLabel>
                             <Select
                               value={formData.timezone}
                               onChange={(e) =>
@@ -2092,7 +2288,14 @@ if (Object.keys(updates).length > 0)
                             </Select>
                           </FormControl>
                           <FormControl>
-                            <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Preferred Language</FormLabel>
+                            <FormLabel
+                              fontSize="xs"
+                              fontWeight="600"
+                              color="gray.500"
+                              mb={2}
+                            >
+                              Preferred Language
+                            </FormLabel>
                             <Select
                               value={formData.languages}
                               onChange={(e) =>
@@ -2131,7 +2334,14 @@ if (Object.keys(updates).length > 0)
                         </Heading>
                         <SimpleGrid columns={2} spacing={4}>
                           <FormControl>
-                            <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Currency</FormLabel>
+                            <FormLabel
+                              fontSize="xs"
+                              fontWeight="600"
+                              color="gray.500"
+                              mb={2}
+                            >
+                              Currency
+                            </FormLabel>
                             <Select
                               value={formData.currency}
                               onChange={(e) =>
@@ -2209,7 +2419,14 @@ if (Object.keys(updates).length > 0)
                       </Heading>
                       <SimpleGrid columns={3} spacing={4}>
                         <FormControl>
-                          <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Billing Class</FormLabel>
+                          <FormLabel
+                            fontSize="xs"
+                            fontWeight="600"
+                            color="gray.500"
+                            mb={2}
+                          >
+                            Billing Class
+                          </FormLabel>
                           <Select
                             placeholder="Select class"
                             value={formData.billingClass}
@@ -2230,7 +2447,14 @@ if (Object.keys(updates).length > 0)
                         </FormControl>
 
                         <FormControl>
-                          <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Billing Timezone</FormLabel>
+                          <FormLabel
+                            fontSize="xs"
+                            fontWeight="600"
+                            color="gray.500"
+                            mb={2}
+                          >
+                            Billing Timezone
+                          </FormLabel>
                           <Select value={formData.billingTimezone} isDisabled>
                             {["UTC", "EST", "PST", "IST", "GMT"].map((tz) => (
                               <option key={tz} value={tz}>
@@ -2241,7 +2465,14 @@ if (Object.keys(updates).length > 0)
                         </FormControl>
 
                         <FormControl isRequired>
-                          <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Billing Start Date</FormLabel>
+                          <FormLabel
+                            fontSize="xs"
+                            fontWeight="600"
+                            color="gray.500"
+                            mb={2}
+                          >
+                            Billing Start Date
+                          </FormLabel>
                           <Input
                             type="date"
                             value={formData.billingStartDate}
@@ -2265,7 +2496,14 @@ if (Object.keys(updates).length > 0)
                         </FormControl>
 
                         <FormControl isRequired>
-                          <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Billing Cycle</FormLabel>
+                          <FormLabel
+                            fontSize="xs"
+                            fontWeight="600"
+                            color="gray.500"
+                            mb={2}
+                          >
+                            Billing Cycle
+                          </FormLabel>
                           <Select
                             value={formData.billingCycle}
                             onChange={(e) => {
@@ -2297,7 +2535,14 @@ if (Object.keys(updates).length > 0)
 
                         {selectedCustomer && (
                           <FormControl>
-                            <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Last Billing Date</FormLabel>
+                            <FormLabel
+                              fontSize="xs"
+                              fontWeight="600"
+                              color="gray.500"
+                              mb={2}
+                            >
+                              Last Billing Date
+                            </FormLabel>
                             <Input
                               type="date"
                               value={formData.lastbillingdate || ""}
@@ -2313,7 +2558,14 @@ if (Object.keys(updates).length > 0)
                         )}
                         {formData.billingType === "postpaid" && (
                           <FormControl isDisabled={isViewMode}>
-                            <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Credit Limit ($)</FormLabel>
+                            <FormLabel
+                              fontSize="xs"
+                              fontWeight="600"
+                              color="gray.500"
+                              mb={2}
+                            >
+                              Credit Limit ($)
+                            </FormLabel>
                             <NumberInput
                               value={formData.originalCreditLimit}
                               onChange={(v) => {
@@ -2325,7 +2577,6 @@ if (Object.keys(updates).length > 0)
                                   )
                                     ? nextLimit
                                     : 0,
-                                  
                                 }));
                               }}
                               min={0}
@@ -2336,9 +2587,10 @@ if (Object.keys(updates).length > 0)
                                 <NumberDecrementStepper />
                               </NumberInputStepper>
                             </NumberInput>
-<FormHelperText>
-  Maximum credit cap for postpaid. Balance can go negative up to this amount.
-</FormHelperText>
+                            <FormHelperText>
+                              Maximum credit cap for postpaid. Balance can go
+                              negative up to this amount.
+                            </FormHelperText>
                           </FormControl>
                         )}
                       </SimpleGrid>
@@ -2352,7 +2604,14 @@ if (Object.keys(updates).length > 0)
                           formData.accountRole === "both") && (
                           <SimpleGrid columns={2} spacing={4}>
                             <FormControl>
-                              <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Customer Last Billing Date</FormLabel>
+                              <FormLabel
+                                fontSize="xs"
+                                fontWeight="600"
+                                color="gray.500"
+                                mb={2}
+                              >
+                                Customer Last Billing Date
+                              </FormLabel>
                               <Input
                                 type="date"
                                 value={formData.customerLastBillingDate || ""}
@@ -2367,7 +2626,14 @@ if (Object.keys(updates).length > 0)
                             </FormControl>
 
                             <FormControl>
-                              <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Customer Next Billing Date</FormLabel>
+                              <FormLabel
+                                fontSize="xs"
+                                fontWeight="600"
+                                color="gray.500"
+                                mb={2}
+                              >
+                                Customer Next Billing Date
+                              </FormLabel>
                               <Input
                                 type="date"
                                 value={formData.customerNextBillingDate || ""}
@@ -2391,7 +2657,14 @@ if (Object.keys(updates).length > 0)
                             <Box>
                               <VStack align="stretch" spacing={4}>
                                 <FormControl>
-                                  <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Customer Code</FormLabel>
+                                  <FormLabel
+                                    fontSize="xs"
+                                    fontWeight="600"
+                                    color="gray.500"
+                                    mb={2}
+                                  >
+                                    Customer Code
+                                  </FormLabel>
                                   <Input
                                     value={formData.customerCode}
                                     onChange={(e) =>
@@ -2408,7 +2681,14 @@ if (Object.keys(updates).length > 0)
                                 </FormControl>
 
                                 <FormControl isRequired>
-                                  <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Auth Type</FormLabel>
+                                  <FormLabel
+                                    fontSize="xs"
+                                    fontWeight="600"
+                                    color="gray.500"
+                                    mb={2}
+                                  >
+                                    Auth Type
+                                  </FormLabel>
                                   <Select
                                     value={formData.customerauthenticationType}
                                     onChange={(e) =>
@@ -2440,7 +2720,14 @@ if (Object.keys(updates).length > 0)
                                 </FormControl>
 
                                 <FormControl isRequired>
-                                  <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Auth Value</FormLabel>
+                                  <FormLabel
+                                    fontSize="xs"
+                                    fontWeight="600"
+                                    color="gray.500"
+                                    mb={2}
+                                  >
+                                    Auth Value
+                                  </FormLabel>
                                   <Input
                                     value={
                                       Array.isArray(
@@ -2486,7 +2773,14 @@ if (Object.keys(updates).length > 0)
                             <Box>
                               <VStack align="stretch" spacing={4}>
                                 <FormControl>
-                                  <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Vendor Code</FormLabel>
+                                  <FormLabel
+                                    fontSize="xs"
+                                    fontWeight="600"
+                                    color="gray.500"
+                                    mb={2}
+                                  >
+                                    Vendor Code
+                                  </FormLabel>
                                   <Input
                                     value={formData.vendorCode}
                                     onChange={(e) =>
@@ -2497,13 +2791,18 @@ if (Object.keys(updates).length > 0)
                                     }
                                     placeholder="P_XXXXX"
                                     isDisabled={isViewMode}
-                                    // bg="white"
-                                    // _dark={{ bg: "gray.800" }}
                                   />
                                 </FormControl>
 
                                 <FormControl isRequired>
-                                  <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Auth Type</FormLabel>
+                                  <FormLabel
+                                    fontSize="xs"
+                                    fontWeight="600"
+                                    color="gray.500"
+                                    mb={2}
+                                  >
+                                    Auth Type
+                                  </FormLabel>
                                   <Select
                                     value={formData.vendorauthenticationType}
                                     onChange={(e) =>
@@ -2533,7 +2832,14 @@ if (Object.keys(updates).length > 0)
                                 </FormControl>
 
                                 <FormControl isRequired>
-                                  <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Auth Value</FormLabel>
+                                  <FormLabel
+                                    fontSize="xs"
+                                    fontWeight="600"
+                                    color="gray.500"
+                                    mb={2}
+                                  >
+                                    Auth Value
+                                  </FormLabel>
                                   <Input
                                     value={
                                       Array.isArray(
@@ -2569,8 +2875,10 @@ if (Object.keys(updates).length > 0)
                             </Box>
                           )}
                         </SimpleGrid>
-
-                        {/* ── TRUNKS SECTION ── */}
+                      </Box>
+                      {/* ── CUSTOMER TRUNKS SECTION ── */}
+                      <SimpleGrid columns={{ base: 1, xl: trunkColumns }} spacing={6}>
+                        {( formData.accountRole === "customer" || formData.accountRole === "both") && (
                         <Box
                           borderWidth="1px"
                           borderRadius="lg"
@@ -2593,14 +2901,14 @@ if (Object.keys(updates).length > 0)
                                 boxSize={4}
                               />
                               <Text fontWeight="semibold" fontSize="sm">
-                                Trunks
+                                 Customer Trunks
                               </Text>
                               <Badge
                                 colorScheme="gray"
                                 fontSize="xs"
                                 borderRadius="full"
                               >
-                                {(formData.trunks || []).length}
+                                {(formData.customerTrunks || []).length}
                               </Badge>
                             </HStack>
                             {!isViewMode && (
@@ -2609,7 +2917,7 @@ if (Object.keys(updates).length > 0)
                                 leftIcon={<FiPlus size={12} />}
                                 colorScheme="blue"
                                 variant="ghost"
-                                onClick={handleAddTrunk}
+                                onClick={handleAddCustomerTrunk}
                               >
                                 Add Trunk
                               </Button>
@@ -2617,7 +2925,7 @@ if (Object.keys(updates).length > 0)
                           </HStack>
 
                           {/* Column labels */}
-                          {(formData.trunks || []).length > 0 && (
+                          {(formData.customerTrunks || []).length > 0 && (
                             <HStack
                               px={4}
                               py={2}
@@ -2656,7 +2964,7 @@ if (Object.keys(updates).length > 0)
                             spacing={0}
                             divider={<Divider />}
                           >
-                            {(formData.trunks || []).length === 0 ? (
+                            {(formData.customerTrunks || []).length === 0 ? (
                               <VStack py={8} spacing={2} color="gray.400">
                                 {/* <Icon as={FiServer} boxSize={6} /> */}
                                 {/* <Text fontSize="sm">No trunks configured</Text> */}
@@ -2665,15 +2973,15 @@ if (Object.keys(updates).length > 0)
                                     size="sm"
                                     leftIcon={<FiPlus size={12} />}
                                     variant="outline"
-                                    onClick={handleAddTrunk}
+                                    onClick={handleAddCustomerTrunk}
                                     colorScheme={"blue"}
                                   >
-                                    Add your first trunk
+                                    Add your first customer trunk
                                   </Button>
                                 )}
                               </VStack>
                             ) : (
-                              (formData.trunks || []).map((t, idx) => (
+                              (formData.customerTrunks || []).map((t, idx) => (
                                 <HStack
                                   key={idx}
                                   px={4}
@@ -2688,13 +2996,13 @@ if (Object.keys(updates).length > 0)
                                   <Input
                                     value={t.name || ""}
                                     onChange={(e) =>
-                                      handleUpdateTrunk(
+                                      handleUpdateCustomerTrunk(
                                         idx,
                                         "name",
                                         e.target.value,
                                       )
                                     }
-                                    placeholder="e.g. NCLI or #23578"
+                                    placeholder="e.g. NCLI"
                                     isDisabled={isViewMode}
                                     size="sm"
                                     variant="filled"
@@ -2703,7 +3011,7 @@ if (Object.keys(updates).length > 0)
                                   <Input
                                     value={t.prefix || ""}
                                     onChange={(e) =>
-                                      handleUpdateTrunk(
+                                      handleUpdateCustomerTrunk(
                                         idx,
                                         "prefix",
                                         e.target.value,
@@ -2722,15 +3030,177 @@ if (Object.keys(updates).length > 0)
                                       icon={<FiTrash2 size={13} />}
                                       variant="ghost"
                                       colorScheme="red"
-                                      onClick={() => handleRemoveTrunk(idx)}
+                                      onClick={() => handleRemoveCustomerTrunk(idx)}
                                     />
                                   )}
                                 </HStack>
                               ))
                             )}
                           </VStack>
-                        </Box>
-                      </Box>
+                        </Box>)}
+
+                        {/* ── VENDOR TRUNKS SECTION ── */}
+                        {(formData.accountRole === "vendor" || formData.accountRole === "both") && (
+                        <Box
+                          borderWidth="1px"
+                          borderRadius="lg"
+                          overflow="hidden"
+                        >
+                          {/* Header row */}
+                          <HStack
+                            px={4}
+                            py={3}
+                            bg="gray.50"
+                            borderBottomWidth="1px"
+                            borderColor="gray.200"
+                            _dark={{ bg: "gray.750", borderColor: "gray.600" }}
+                            justify="space-between"
+                          >
+                            <HStack spacing={2}>
+                              <Icon
+                                as={FiServer}
+                                color="gray.500"
+                                boxSize={4}
+                              />
+                              <Text fontWeight="semibold" fontSize="sm">
+                               Vendor Trunks
+                              </Text>
+                              <Badge
+                                colorScheme="gray"
+                                fontSize="xs"
+                                borderRadius="full"
+                              >
+                                {(formData.vendorTrunks || []).length}
+                              </Badge>
+                            </HStack>
+                            {!isViewMode && (
+                              <Button
+                                size="xs"
+                                leftIcon={<FiPlus size={12} />}
+                                colorScheme="blue"
+                                variant="ghost"
+                                onClick={handleAddVendorTrunk}
+                              >
+                                Add Trunk
+                              </Button>
+                            )}
+                          </HStack>
+
+                          {/* Column labels */}
+                          {(formData.vendorTrunks || []).length > 0 && (
+                            <HStack
+                              px={4}
+                              py={2}
+                              bg="gray.25"
+                              borderBottomWidth="1px"
+                              borderColor="gray.100"
+                              _dark={{
+                                bg: "gray.800",
+                                borderColor: "gray.700",
+                              }}
+                              spacing={2}
+                            >
+                              <Text
+                                fontSize="xs"
+                                fontWeight="medium"
+                                color="gray.500"
+                                flex={1}
+                              >
+                                NAME
+                              </Text>
+                              <Text
+                                fontSize="xs"
+                                fontWeight="medium"
+                                color="gray.500"
+                                flex={1}
+                              >
+                                PREFIX
+                              </Text>
+                              {!isViewMode && <Box w="32px" />}
+                            </HStack>
+                          )}
+
+                          {/* Trunk rows */}
+                          <VStack
+                            align="stretch"
+                            spacing={0}
+                            divider={<Divider />}
+                          >
+                            {(formData.vendorTrunks || []).length === 0 ? (
+                              <VStack py={8} spacing={2} color="gray.400">
+                                {/* <Icon as={FiServer} boxSize={6} /> */}
+                                {/* <Text fontSize="sm">No trunks configured</Text> */}
+                                {!isViewMode && (
+                                  <Button
+                                    size="sm"
+                                    leftIcon={<FiPlus size={12} />}
+                                    variant="outline"
+                                    onClick={handleAddVendorTrunk}
+                                    colorScheme={"blue"}
+                                  >
+                                    Add your first vendor trunk
+                                  </Button>
+                                )}
+                              </VStack>
+                            ) : (
+                              (formData.vendorTrunks || []).map((t, idx) => (
+                                <HStack
+                                  key={idx}
+                                  px={4}
+                                  py={2}
+                                  spacing={2}
+                                  _hover={{
+                                    bg: "gray.50",
+                                    _dark: { bg: "gray.750" },
+                                  }}
+                                  transition="background 0.15s"
+                                >
+                                  <Input
+                                    value={t.name || ""}
+                                    onChange={(e) =>
+                                      handleUpdateVendorTrunk(
+                                        idx,
+                                        "name",
+                                        e.target.value,
+                                      )
+                                    }
+                                    placeholder="e.g. NCLI"
+                                    isDisabled={isViewMode}
+                                    size="sm"
+                                    variant="filled"
+                                    flex={1}
+                                  />
+                                  <Input
+                                    value={t.prefix || ""}
+                                    onChange={(e) =>
+                                      handleUpdateVendorTrunk(
+                                        idx,
+                                        "prefix",
+                                        e.target.value,
+                                      )
+                                    }
+                                    placeholder="e.g. 100256"
+                                    isDisabled={isViewMode}
+                                    size="sm"
+                                    variant="filled"
+                                    flex={1}
+                                  />
+                                  {!isViewMode && (
+                                    <IconButton
+                                      size="sm"
+                                      aria-label="Remove trunk"
+                                      icon={<FiTrash2 size={13} />}
+                                      variant="ghost"
+                                      colorScheme="red"
+                                      onClick={() => handleRemoveVendorTrunk(idx)}
+                                    />
+                                  )}
+                                </HStack>
+                              ))
+                            )}
+                          </VStack>
+                        </Box>)}
+                        </SimpleGrid>
                     </VStack>
                   </TabPanel>
 
@@ -3046,84 +3516,6 @@ if (Object.keys(updates).length > 0)
                   </TabPanel>
 
                   {/* ── Tab 4: Usage Statistics ── */}
-                  {selectedCustomer && cdrStats && (
-                    <TabPanel>
-                      <VStack spacing={4} align="stretch">
-                        <Heading size="sm" mb={2}>
-                          Account Usage Statistics
-                        </Heading>
-                        <SimpleGrid columns={3} spacing={4}>
-                          {[
-                            {
-                              label: "Total Calls",
-                              color: "blue",
-                              sub: "All time",
-                              fmt: () => cdrStats.totalCalls,
-                            },
-                            {
-                              label: "Total Revenue",
-                              color: "green",
-                              sub: "Generated",
-                              fmt: () =>
-                                `$${(cdrStats.totalRevenue || 0).toFixed(2)}`,
-                            },
-                            {
-                              label: "Success Rate",
-                              color: "purple",
-                              sub: "Answered calls",
-                              fmt: () =>
-                                cdrStats.totalCalls > 0
-                                  ? `${((cdrStats.answeredCalls / cdrStats.totalCalls) * 100).toFixed(1)}%`
-                                  : "0.0%",
-                            },
-                            {
-                              label: "Total Duration",
-                              color: "orange",
-                              sub: "Call time",
-                              fmt: () =>
-                                `${Math.floor((cdrStats.totalDuration || 0) / 3600)}h ${Math.floor(((cdrStats.totalDuration || 0) % 3600) / 60)}m`,
-                            },
-                            {
-                              label: "Total Tax",
-                              color: "red",
-                              sub: "Collected",
-                              fmt: () =>
-                                `$${(cdrStats.totalTax || 0).toFixed(2)}`,
-                            },
-                            {
-                              label: "Avg Call Duration",
-                              color: "teal",
-                              sub: "Per call",
-                              fmt: () =>
-                                `${cdrStats.totalCalls > 0 ? Math.floor(cdrStats.totalDuration / cdrStats.totalCalls) : 0}s`,
-                            },
-                          ].map(({ label, color, sub, fmt }) => (
-                            <Box
-                              key={label}
-                              p={4}
-                              bg={`${color}.50`}
-                              borderRadius="md"
-                              textAlign="center"
-                            >
-                              <Text
-                                fontSize="sm"
-                                color={`${color}.600`}
-                                fontWeight="medium"
-                              >
-                                {label}
-                              </Text>
-                              <Text fontSize="2xl" fontWeight="bold">
-                                {fmt()}
-                              </Text>
-                              <Text fontSize="xs" color="gray.600">
-                                {sub}
-                              </Text>
-                            </Box>
-                          ))}
-                        </SimpleGrid>
-                      </VStack>
-                    </TabPanel>
-                  )}
                 </TabPanels>
               </Box>
             </Tabs>
@@ -3132,63 +3524,86 @@ if (Object.keys(updates).length > 0)
 
         {/* Footer */}
         <ModalFooter
-          borderBottomRadius="8px"
-          position="sticky"
-          bottom={0}
-          bg="white"
-          borderTop="1px"
-          borderColor="gray.200"
-          py={4}
+  position="sticky"
+  bottom={0}
+  bg={useColorModeValue("white", "gray.800")}
+  borderTopWidth="1px"
+  borderRadius={"lg"}
+  borderColor="gray.200"
+  py={4}
+  px={6}
+>
+  <Flex
+    w="100%"
+    justify="space-between"
+    align="center"
+    flexWrap="wrap"
+    gap={4}
+  >
+   <VStack align="start" spacing={0}>
+  <Text fontWeight="semibold" fontSize="sm">
+    {formData.accountName}
+  </Text>
+
+  <Text fontSize="xs" color="gray.500">
+    {selectedCustomer
+      ? `Last updated ${new Date(
+          selectedCustomer.updatedAt
+        ).toLocaleDateString()}`
+      : "New account"}
+  </Text>
+</VStack>
+
+    <HStack spacing={3}>
+      {showDraftActions && (
+        <>
+          <Button
+            size="sm"
+            variant="link"
+            colorScheme="red"
+            onClick={handleClearDraft}
+            isDisabled={loading}
+          >
+            Clear Draft
+          </Button>
+
+          <Button
+            size="sm"
+            variant="outline"
+            colorScheme="green"
+            onClick={handleSaveDraft}
+            isDisabled={loading}
+          >
+            Save Draft
+          </Button>
+        </>
+      )}
+
+      <Button
+        size="sm"
+        variant="outline"
+        onClick={onClose}
+        isDisabled={loading}
+      >
+        {isViewMode ? "Close" : "Cancel"}
+      </Button>
+
+      {!isViewMode && (
+        <Button
+          size="sm"
+          colorScheme="blue"
+          leftIcon={<FiUser />}
+          onClick={handleSave}
+          isLoading={loading}
         >
-          <HStack spacing={3} width="100%" justify="space-between">
-            <Box>
-              {selectedCustomer && (
-                <Text fontSize="sm" color="gray.600">
-                  Last updated:{" "}
-                  {new Date(selectedCustomer.updatedAt).toLocaleDateString()}
-                </Text>
-              )}
-            </Box>
-            <HStack>
-              {showDraftActions && (
-                <>
-                  <Button
-                    size={"sm"}
-                    variant="ghost"
-                    colorScheme="red"
-                    onClick={handleClearDraft}
-                    isDisabled={loading}
-                  >
-                    Clear Draft
-                  </Button>
-                  <Button
-                    size={"sm"}
-                    variant="ghost"
-                    colorScheme="green"
-                    onClick={handleSaveDraft}
-                    isDisabled={loading}
-                  >
-                    Save Draft
-                  </Button>
-                </>
-              )}
-              <Button size={"sm"} variant="outline" onClick={onClose} isDisabled={loading}>
-                {isViewMode ? "Close" : "Cancel"}
-              </Button>
-              {!isViewMode && (
-                <Button
-                  colorScheme="blue"
-                  size={"sm"}
-                  onClick={handleSave}
-                  isLoading={loading}
-                  leftIcon={<FiUser />}
-                >
-                  {selectedCustomer ? "Update Account" : "Create Account"}
-                </Button>
-              )}
-            </HStack>
-          </HStack>
-        </ModalFooter>
+          {selectedCustomer
+            ? "Update Account"
+            : "Create Account"}
+        </Button>
+      )}
+    </HStack>
+  </Flex>
+</ModalFooter>
       </ModalContent>
     </Modal>
   );

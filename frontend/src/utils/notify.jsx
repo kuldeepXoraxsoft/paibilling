@@ -1,5 +1,6 @@
 import { useCallback } from 'react';
-import { useToast, Box, Text, HStack, Button } from '@chakra-ui/react';
+import { useToast, Box, Text, HStack, Button, IconButton } from '@chakra-ui/react';
+import { CloseIcon } from '@chakra-ui/icons';
 
 export default function useNotify() {
   const toast = useToast();
@@ -22,10 +23,10 @@ export default function useNotify() {
       isClosable = typeof opts.isClosable === 'boolean' ? opts.isClosable : true;
     }
     const bgMap = {
-      success: 'green.50',
-      error: 'red.50',
-      warning: 'yellow.50',
-      info: 'gray.50',
+      success: 'green.100',
+      error: 'red.100',
+      warning: 'yellow.100',
+      info: 'gray.100',
     };
     const borderMap = {
       success: 'green.100',
@@ -47,7 +48,7 @@ export default function useNotify() {
     };
 
     toast({
-      position: 'top-right',
+      position: 'bottom-left',
       duration,
       isClosable,
       render: ({ onClose }) => (
@@ -75,9 +76,14 @@ export default function useNotify() {
               )}
             </Box>
             {isClosable && (
-              <Button size="xs" variant="ghost" onClick={onClose} ml={3}>
-                Close
-              </Button>
+              <IconButton
+                aria-label="Close notification"
+                icon={<CloseIcon />}
+                color={descColor[status] || descColor.info}
+                size="xs"
+                variant="ghost"
+                onClick={onClose}
+              />
             )}
           </HStack>
         </Box>
@@ -85,3 +91,4 @@ export default function useNotify() {
     });
   }, [toast]);
 }
+            

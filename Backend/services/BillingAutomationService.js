@@ -100,7 +100,7 @@ class BillingAutomationService {
     // First, ensure all accounts have a nextbillingdate
     await this.initializeMissingDates();
 
-    const today = moment().format('YYYY-MM-DD');
+    const today = moment.utc().format('YYYY-MM-DD');
     const accounts = await Account.findAll({
       where: {
         active: true,

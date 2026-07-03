@@ -223,8 +223,8 @@ const RecordPaymentModal = ({
                <Alert status="info" bg="blue.50" borderWidth="1px" borderStyle="solid" borderColor="blue.300" borderRadius="lg" fontSize="sm">
                   <AlertIcon color="blue.400" />
                   {isPostpaidCustomer
-                    ? `Available funds remaining: $${availableFunds.toFixed(4)}`
-                    : `Available balance: $${availableFunds.toFixed(4)}`}
+                    ? `Available funds remaining: $ ${availableFunds.toFixed(4)}`
+                    : `Available balance: $ ${availableFunds.toFixed(4)}`}
                 </Alert>
               )}
 
@@ -251,8 +251,7 @@ const RecordPaymentModal = ({
                 >
                   {customerInvoices.map((inv) => (
                     <option key={inv.id} value={inv.id}>
-                      {inv.invoiceNumber} - Bal: $
-                      {parseFloat(inv.balanceAmount).toFixed(4)} ({inv.status})
+                      {inv.invoiceNumber} - Bal: $ {parseFloat(inv.balanceAmount).toFixed(4)} ({inv.status})
                     </option>
                   ))}
                 </Select>

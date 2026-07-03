@@ -47,6 +47,7 @@ import {
   FiX,
 } from "react-icons/fi";
 import { fetchInvoiceItems } from "../../../utils/api";
+import DataTable from "../../DataTable";
 
 const formatUtcDate = (value, options) => {
   if (!value) return "N/A";
@@ -106,6 +107,50 @@ const ViewInvoiceModal = ({
     );
   });
 
+  const columns = [
+    {
+      header: "Trunk",
+      key: "trunk",
+    },
+    {
+      header: "Country Code",
+      key: "prefix",
+    },
+    {
+      header: "Destination",
+      key: "destination",
+    },
+    {
+      header: "Compt calls",
+      key: "completedCalls",
+      isNumeric: true,
+    },
+    {
+      header: "Duration (Sec)",
+      key: "duration",
+      isNumeric: true,
+      render: (_, row) => row.duration?.toFixed(2),
+    },
+    {
+      header: "Duration (Min)",
+      key: "duration",
+      isNumeric: true,
+      render: (_, row) => (row.duration / 60)?.toFixed(2),
+    },
+    {
+      header: "Rate / Min",
+      key: "unitPrice",
+      isNumeric: true,
+      render: (_, row) => `$ ${parseFloat(row.unitPrice || 0).toFixed(4)}`,
+    },
+   {
+  header: "Amount",
+  key: "amount",
+  isNumeric: true,
+  render: (_, row) => `$ ${parseFloat(row.amount || 0).toFixed(4)}`,
+}
+  ];
+
   return (
     <Modal isOpen={isOpen} onClose={onClose} size="6xl">
       <ModalOverlay />
@@ -133,247 +178,69 @@ const ViewInvoiceModal = ({
         </ModalHeader>
         <ModalCloseButton color={"white"} />
 
-        <ModalBody overflowY="auto" mb={4}>
+        <ModalBody px={2} overflowY="auto" mb={2}>
           <VStack spacing={3} align="stretch">
-            {/* Top Section: Customer Info & Summary */}
-            {/* <Grid templateColumns={{ base: "1fr", lg: "2fr 1fr" }} gap={3}>
-              <Card variant="outline">
-                <CardBody>
-                  <SimpleGrid columns={2} spacing={6}>
-                    <Box>
-                      <Text fontSize="sm" color="gray.600" mb={1}>
-                        Bill To
-                      </Text>
-                      <Text fontSize="md" fontWeight="bold">
-                        {selectedInvoice.customerName}
-                      </Text>
-                      <Text color="gray.600">
-                        {selectedInvoice.customerGatewayId}
-                      </Text>
-                      <HStack spacing={2}>
-                        <Icon as={FiMail} color="red.600" />
-                        <Text color="gray.800">
-                          {selectedInvoice.customerEmail}
-                        </Text>
-                      </HStack>
+            <Grid
+              templateColumns={{
+                base: "1fr 1fr", // 2 items per row on mobile
+                md: "repeat(4, 1fr)", // all 4 items in one row on laptop
+              }}
+              gap={2}
+              alignItems="center"
+            >
+              <InputGroup size="sm">
+                <InputLeftElement
+                  borderLeftRadius="full"
+                  bg="gray.100"
+                  pointerEvents="none"
+                >
+                  <FiSearch color="gray" />
+                </InputLeftElement>
+                <Input
+                  pl={10}
+                  placeholder="Search Destination...."
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                />
+              </InputGroup>
 
-                      <HStack spacing={2}>
-                        <Icon as={FiPhone} color="blue.500" />
-                        <Text color="black">
-                          {selectedInvoice.customerPhone}
-                        </Text>
-                      </HStack>
-                    </Box>
-                    <Box>
-                      <Text fontSize="sm" color="gray.600" mb={1}>
-                        Invoice Details
-                      </Text>
-                      <VStack align="start" spacing={1}>
-                        <Text>
-                          <strong>Invoice No. : </strong>{" "}
-                          {selectedInvoice.invoiceNumber}
-                        </Text>
-                        <Text>
-                          <strong>Generated: </strong>{" "}
-                          {formatUtcDate(selectedInvoice.invoiceDate, {
-                            year: "numeric",
-                            month: "long",
-                            day: "2-digit",
-                          })}
-                        </Text>
-                        <Text>
-                          <strong>Due Date:</strong>{" "}
-                          {formatUtcDate(selectedInvoice.dueDate, {
-                            year: "numeric",
-                            month: "long",
-                            day: "2-digit",
-                          })}
-                        </Text>
-                        <Text color={"blue.800"}>
-                          <strong>Period:</strong>{" "}
-                          {formatUtcDate(selectedInvoice.billingPeriodStart, {
-                            month: "short",
-                            day: "2-digit",
-                          })}{" "}
-                          -{" "}
-                          {formatUtcDate(selectedInvoice.billingPeriodEnd, {
-                            year: "numeric",
-                            month: "short",
-                            day: "2-digit",
-                          })}
-                        </Text>
-                      </VStack>
-                    </Box>
-                  </SimpleGrid>
-                </CardBody>
-              </Card>
+              <Button
+                borderRadius="12px"
+                size="sm"
+                leftIcon={<FiCreditCard />}
+                colorScheme="blue"
+                onClick={() => onRecordPayment(selectedInvoice)}
+                isDisabled={selectedInvoice.status === "paid"}
+              >
+                Record Payment
+              </Button>
 
-              <Card variant="outline" bg="blue.50">
-                <CardBody>
-                  <Heading
-                    size="xs"
-                    mb={3}
-                    textTransform="uppercase"
-                    color="blue.700"
-                  >
-                    Invoice Summary
-                  </Heading>
-                  <VStack spacing={2} align="stretch">
-                    <Flex justify="space-between" fontSize="sm">
-                      <Text color="gray.600">Subtotal</Text>
-                      <Text fontWeight="semibold">
-                        ${parseFloat(selectedInvoice.subtotal || 0).toFixed(2)}
-                      </Text>
-                    </Flex>
-                    <Divider borderColor="blue.200" />
-                    <Flex justify="space-between">
-                      <Text fontWeight="bold">Total</Text>
-                      <Text fontWeight="bold" color="green.600">
-                        $
-                        {parseFloat(selectedInvoice.totalAmount || 0).toFixed(
-                          2,
-                        )}
-                      </Text>
-                    </Flex>
-                    <Flex justify="space-between" fontSize="sm">
-                      <Text color="gray.600">Balance Due</Text>
-                      <Text fontWeight="bold" color="red.600">
-                        $
-                        {parseFloat(selectedInvoice.balanceAmount || 0).toFixed(
-                          2,
-                        )}
-                      </Text>
-                    </Flex>
-                  </VStack>
-                </CardBody>
-              </Card>
-            </Grid> */}
+              <Button
+                borderRadius="12px"
+                size="sm"
+                leftIcon={<FiMail />}
+                colorScheme="green"
+                onClick={() => onSendEmail(selectedInvoice)}
+              >
+                Send on Mail
+              </Button>
 
-            {/* Quick Actions - Moved to top of Table section */}
-            <Card variant="outline">
-              <CardHeader pb={2} pt={3} mb={2}>
-                <HStack justify="space-between">
-                  <Heading size="sm">Call Details & Actions</Heading>
-                  <HStack spacing={2}>
-                    <InputGroup size="sm" w="200px" borderRadius={"12px"}>
-                      <InputLeftElement borderLeftRadius={"full"} bg={"gray.100"} pointerEvents="none">
-                        <FiSearch color="gray" />
-                      </InputLeftElement>
-                      <Input
-                        pl={10}
-                        placeholder="Search Destination...."
-                        value={searchTerm}
-                        onChange={(e) => setSearchTerm(e.target.value)}
-                      />
-                    </InputGroup>
-                    <Button
-                      borderRadius="12px"
-                      size="sm"
-                      leftIcon={<FiCreditCard />}
-                      colorScheme="blue"
-                      onClick={() => onRecordPayment(selectedInvoice)}
-                      isDisabled={selectedInvoice.status === "paid"}
-                    >
-                      Record Payment
-                    </Button>
-
-                    <Button
-                      borderRadius="12px"
-                      size="sm"
-                      leftIcon={<FiMail />}
-                      colorScheme="green"
-                      onClick={() => onSendEmail(selectedInvoice)}
-                    >
-                      Send on Mail
-                    </Button>
-                    <Button
-                      borderRadius="12px"
-                      size="sm"
-                      leftIcon={<FiDownload />}
-                      variant="outline"
-                      onClick={() => onDownload(selectedInvoice)}
-                    >
-                      Download PDF
-                    </Button>
-                  </HStack>
-                </HStack>
-              </CardHeader>
-              <CardBody p={0}>
-                {/* Table with fixed height and sticky header */}
-                <Box maxH="300px" overflowY="auto">
-                  {isLoading ? (
-                    <Center p={10}>
-                      <VStack spacing={4}>
-                        <Spinner size="xl" color="blue.500" thickness="4px" />
-                        <Text color="gray.500">Loading call details...</Text>
-                      </VStack>
-                    </Center>
-                  ) : filteredItems && filteredItems.length > 0 ? (
-                    <Table variant="simple" size="sm">
-                      <Thead
-                        position="sticky"
-                        top={0}
-                        bg="gray.200"
-                        zIndex={1}
-                        boxShadow="sm"
-                        h={"30px"}
-                      >
-                        <Tr>
-                          <Th isNumeric color={"black"}>
-                            Trunk
-                          </Th>
-                          <Th isNumeric color={"black"}>
-                             Country Code
-                          </Th>
-                          <Th color={"black"}>Destination</Th>
-                          <Th color={"black"} isNumeric>
-                            Calls
-                          </Th>
-                          <Th color={"black"} isNumeric>
-                            Duration(Sec)
-                          </Th>
-                          <Th color={"black"} isNumeric>
-                            Duration(Min)
-                          </Th>
-                          <Th color={"black"} isNumeric>
-                            Rate / Min
-                          </Th>
-                          <Th color={"black"} isNumeric>
-                            Amount
-                          </Th>
-                        </Tr>
-                      </Thead>
-                      <Tbody>
-                        {filteredItems.map((item, index) => (
-                          <Tr key={index} _hover={{ bg: "gray.50" }}>
-                            <Td textAlign={"center"}>{item.trunk || "-"}</Td>
-                            <Td textAlign={"center"}>{item.prefix || "-"}</Td>
-                            <Td textAlign={"center"}>{item.destination || "-"}</Td>
-                            <Td textAlign={"center"} isNumeric>{item.totalCalls}</Td>
-                            <Td textAlign={"center"} isNumeric>
-                              {item.duration.toFixed(2)} sec
-                            </Td>
-                            <Td textAlign={"center"} isNumeric>
-                              {(item.duration / 60).toFixed(2)} min
-                            </Td>
-                            <Td color={"blue"} isNumeric>
-                              $ {parseFloat(item.unitPrice).toFixed(4)}
-                            </Td>
-                            <Td color={"green"} isNumeric>
-                              $ {parseFloat(item.amount).toFixed(4)}
-                            </Td>
-                          </Tr>
-                        ))}
-                      </Tbody>
-                    </Table>
-                  ) : (
-                    <Center p={10}>
-                      <Text color="gray.500">No call details found for this invoice.</Text>
-                    </Center>
-                  )}
-                </Box>
-              </CardBody>
-            </Card>
+              <Button
+                borderRadius="12px"
+                size="sm"
+                leftIcon={<FiDownload />}
+                variant="outline"
+                onClick={() => onDownload(selectedInvoice)}
+              >
+                Download PDF
+              </Button>
+            </Grid>
+            <DataTable
+              columns={columns}
+              data={filteredItems}
+              isLoading={isLoading}
+              emptyMessage="No call details found for this invoice."
+            />
           </VStack>
         </ModalBody>
       </ModalContent>

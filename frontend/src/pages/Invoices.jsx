@@ -620,7 +620,7 @@ const Invoices = () => {
   const handleAutoGenerateInvoices = useCallback(async () => {
     setBulkOperationInProgress(true);
     const toastId = chakraToast({
-      position:   "top-right",
+      position:   "bottom-left",
       duration:   null,
       isClosable: false,
       render:     () => (
@@ -782,7 +782,7 @@ const Invoices = () => {
       closeConfirm();
 
       const toastId = chakraToast({
-        position:   "top-right",
+        position:   "bottom-left",
         duration:   null,
         isClosable: false,
         render:     () => (
@@ -815,7 +815,7 @@ const Invoices = () => {
       onConfirm:   async () => {
         setBulkOperationInProgress(true);
         const toastId = chakraToast({
-          position:   "top-right",
+          position:   "bottom-left",
           duration:   null,
           isClosable: false,
           render:     () => (
@@ -865,9 +865,7 @@ const Invoices = () => {
     });
   }, [selectedInvoiceIds, openConfirm, toast, loadData, chakraToast]);
 
-  const handleDownloadSelected = useCallback(() => {
-    toast({ title: "Download initiated", description: "Preparing selected invoices for download", status: "info", duration: 3000, isClosable: true });
-  }, [toast]);
+ 
 
   // ── Select-all / row select ────────────────────────────────────────────────
   const handleSelectAll = useCallback(
@@ -919,8 +917,7 @@ const Invoices = () => {
         minWidth: "180px",
         render:   (value, row) => (
           <Box>
-            <Text fontWeight="medium">{value}</Text>
-            <Text fontSize="sm" color="gray.600">{row.customerGatewayId ?? row.customerCode}</Text>
+            <Text fontSize="15px">{value}</Text>
           </Box>
         ),
       },
@@ -933,8 +930,8 @@ const Invoices = () => {
           const end   = safeParseDateValue(row.billingPeriodEnd);
           return (
             <VStack align="start" spacing={0}>
-              <Text fontSize="sm">{start ? formatInTimeZone(start, "UTC", "MMM dd") : "—"}</Text>
-              <Text fontSize="xs" color="gray.500">to {end ? formatInTimeZone(end, "UTC", "MMM dd, yyyy") : "—"}</Text>
+              <Text fontSize="15px">{start ? formatInTimeZone(start, "UTC", "MMM dd") : "—"}</Text>
+              <Text fontSize="13px" color="gray.500">to {end ? formatInTimeZone(end, "UTC", "MMM dd, yyyy") : "—"}</Text>
             </VStack>
           );
         },
@@ -945,7 +942,7 @@ const Invoices = () => {
         minWidth:  "120px",
         isNumeric: true,
         render:    (value) => (
-          <Text fontWeight="medium" color="green.700" fontSize="md" textAlign="right">
+          <Text fontWeight="medium" color="green.700" fontSize="15px" textAlign="right">
             ${parseFloat(value ?? 0).toFixed(4)}
           </Text>
         ),
@@ -1053,7 +1050,6 @@ const Invoices = () => {
                 </MenuButton>
                 <MenuList>
                   <MenuItem icon={<FiSend />}   onClick={handleSendSelectedInvoices} color="gray.600">Send Selected Invoices</MenuItem>
-                  <MenuItem icon={<FiDownload />} onClick={handleDownloadSelected}   color="gray.600">Download Selected</MenuItem>
                   <MenuItem icon={<FiTrash2 />}  onClick={handleDeleteSelected}      color="red.500">Delete Selected</MenuItem>
                 </MenuList>
               </Menu>

@@ -9,15 +9,22 @@ const H = require("../utils/reportHelper");
 const Invoice = require("../models/Invoice");
 const InvoiceItem = require("../models/InvoiceItem");
 const Payment = require("../models/Payment");
-const PaymentAllocation = require("../models/PaymentAllocation");
 const CDR = require("../models/CDR");
 const Account = require("../models/Account");
-const CountryCode = require("../models/CountryCode");
 const BillingAutomationService = require("../services/BillingAutomationService");
 const EmailService = require("../services/EmailService");
-const { getBillingClassProfile, getGlobalSettings } = require("../services/system-settings");
+const {
+  getBillingClassProfile,
+  getGlobalSettings,
+} = require("../services/system-settings");
 const { createNotification } = require("../services/notification-service");
 const { invoiceEmailQueue } = require("../queues/invoiceQueue");
+const {
+  getCountryCodes,
+  getCountryFromNumber,
+  getCountryCallingCodeFromNumber,
+  UNMAPPED_TRUNK_LABEL,
+} = require("../utils/countryUtils");
 const {
   addDays,
   calculateNextBillingDate,
@@ -27,6 +34,11 @@ const {
 } = require("../utils/CalendarBillingCalculator");
 const { buildAccountConditions } = require("../utils/buildAccountConditions");
 const logger = require("../utils/logger");
+const {
+  buildAccountTrunkMap,
+  getTrunkName,
+  stripTrunkPrefix,
+} = require("../utils/trunkUtils");
 let hasLoggedPuppeteerExecutablePath = false;
 
 /* ===================== HELPER: FORMAT TIME ===================== */
@@ -47,7 +59,12 @@ const addDaysAsDateOnly = (dateValue, days) => {
   return addDays(dateValue, days);
 };
 
-const syncInvoiceBillingDates = async (account, invoiceType, invoicePeriodEnd, transaction) => {
+const syncInvoiceBillingDates = async (
+  account,
+  invoiceType,
+  invoicePeriodEnd,
+  transaction,
+) => {
   if (!account || !invoicePeriodEnd) return;
 
   const updates = BillingAutomationService.buildStreamUpdates(
@@ -74,7 +91,11 @@ const getBillingDateSnapshot = (account) => {
   };
 };
 
-const recalculateCustomerBillingDatesAfterDelete = async (account, deletedInvoice, transaction) => {
+const recalculateCustomerBillingDatesAfterDelete = async (
+  account,
+  deletedInvoice,
+  transaction,
+) => {
   if (!account) return;
 
   const customerLookupConditions = [];
@@ -86,25 +107,41 @@ const recalculateCustomerBillingDatesAfterDelete = async (account, deletedInvoic
   // This prevents deleting an older invoice from rewinding billing dates
   // when newer invoices still exist.
   const latestRemainingInvoice = await Invoice.findOne({
-    where: customerLookupConditions.length > 0 ? { [Op.or]: customerLookupConditions } : { customerCode: account.customerCode },
-    order: [["billingPeriodEnd", "DESC"], ["createdAt", "DESC"]],
+    where:
+      customerLookupConditions.length > 0
+        ? { [Op.or]: customerLookupConditions }
+        : { customerCode: account.customerCode },
+    order: [
+      ["billingPeriodEnd", "DESC"],
+      ["createdAt", "DESC"],
+    ],
     transaction,
   });
 
   const latestRemainingInvoiceStart = latestRemainingInvoice?.billingPeriodStart
     ? addDaysAsDateOnly(latestRemainingInvoice.billingPeriodStart, 0)
     : null;
-  const deletedInvoiceEnd = addDaysAsDateOnly(deletedInvoice?.billingPeriodEnd, 0);
-  let lastBillingDate = latestRemainingInvoiceStart
-    || (deletedInvoiceEnd
-      ? calculatePrevBillingDate(deletedInvoiceEnd, account.billingCycle || 'monthly')
-      : null)
-    || getInitialLastBillingDate(account.billingCycle || 'monthly', account.billingStartDate || account.createdAt || new Date());
+  const deletedInvoiceEnd = addDaysAsDateOnly(
+    deletedInvoice?.billingPeriodEnd,
+    0,
+  );
+  let lastBillingDate =
+    latestRemainingInvoiceStart ||
+    (deletedInvoiceEnd
+      ? calculatePrevBillingDate(
+          deletedInvoiceEnd,
+          account.billingCycle || "monthly",
+        )
+      : null) ||
+    getInitialLastBillingDate(
+      account.billingCycle || "monthly",
+      account.billingStartDate || account.createdAt || new Date(),
+    );
 
   // If any invoice remains, the last billing date should be that invoice's period end.
-    if (latestRemainingInvoiceStart) {
-      lastBillingDate = latestRemainingInvoiceStart;
-    }
+  if (latestRemainingInvoiceStart) {
+    lastBillingDate = latestRemainingInvoiceStart;
+  }
 
   // Safety: deleting an invoice must never move billing cursors forward.
   const currentLast = normalizeDateOnly(account.customerLastBillingDate);
@@ -116,15 +153,23 @@ const recalculateCustomerBillingDatesAfterDelete = async (account, deletedInvoic
 
   if (!lastBillingDate) return;
 
-  const nextBillingDate = calculateNextBillingDate(lastBillingDate, account.billingCycle || 'monthly');
-    const updates = latestRemainingInvoiceStart && !wasClampedToCurrentLast
-        ? BillingAutomationService.buildStreamUpdates(account, "customer", latestRemainingInvoice?.billingPeriodEnd)
-    : {
-        customerLastBillingDate: lastBillingDate,
-        customerNextBillingDate: nextBillingDate,
-        lastbillingdate: lastBillingDate,
-        nextbillingdate: nextBillingDate,
-      };
+  const nextBillingDate = calculateNextBillingDate(
+    lastBillingDate,
+    account.billingCycle || "monthly",
+  );
+  const updates =
+    latestRemainingInvoiceStart && !wasClampedToCurrentLast
+      ? BillingAutomationService.buildStreamUpdates(
+          account,
+          "customer",
+          latestRemainingInvoice?.billingPeriodEnd,
+        )
+      : {
+          customerLastBillingDate: lastBillingDate,
+          customerNextBillingDate: nextBillingDate,
+          lastbillingdate: lastBillingDate,
+          nextbillingdate: nextBillingDate,
+        };
 
   await account.update(updates, { transaction });
 };
@@ -184,7 +229,8 @@ const deleteInvoiceWithBillingRestore = async (invoiceId) => {
         status: 409,
         body: {
           success: false,
-          error: "Unable to resolve account for this invoice. Billing dates were not updated.",
+          error:
+            "Unable to resolve account for this invoice. Billing dates were not updated.",
           invoiceRef: {
             id: invoice.id,
             customerCode: invoice.customerCode || null,
@@ -197,7 +243,11 @@ const deleteInvoiceWithBillingRestore = async (invoiceId) => {
     const billingDatesBefore = getBillingDateSnapshot(account);
 
     await invoice.destroy({ transaction });
-    await recalculateCustomerBillingDatesAfterDelete(account, invoice, transaction);
+    await recalculateCustomerBillingDatesAfterDelete(
+      account,
+      invoice,
+      transaction,
+    );
 
     let billingDatesAfter = null;
     if (account) {
@@ -225,53 +275,6 @@ const deleteInvoiceWithBillingRestore = async (invoiceId) => {
     await transaction.rollback();
     throw error;
   }
-};
-
-/* ===================== HELPER: GET COUNTRY FROM NUMBER ===================== */
-const getCountryFromNumber = (number, countryCodes) => {
-  if (!number) return "Unknown";
-
-  // remove + or 00
-  let cleaned = number.toString().replace(/^(\+|00)/, "");
-
-  // sort country codes by length (longest first)
-  const sortedCodes = [...countryCodes].sort(
-    (a, b) => b.code.length - a.code.length,
-  );
-
-  for (const cc of sortedCodes) {
-    if (cleaned.startsWith(cc.code)) {
-      return cc.country_name;
-    }
-  }
-
-  return "Unknown";
-};
-
-const getCountryCallingCodeFromNumber = (number, countryCodes) => {
-  if (!number) return "";
-
-  const cleaned = number.toString().replace(/^(\+|00)/, "");
-  const sortedCodes = [...countryCodes].sort((a, b) => b.code.length - a.code.length);
-
-  for (const cc of sortedCodes) {
-    if (cleaned.startsWith(cc.code)) {
-      return `+${cc.code}`;
-    }
-  }
-
-  return "";
-};
-
-/* ===================== HELPER: GET TRUNK NAME ===================== */
-const getTrunkName = (number) => {
-  if (!number) return "Unknown";
-  const trunkPrefix = number.toString().substring(0, 5);
-  if (trunkPrefix.startsWith("10")) return "NCLI";
-  if (trunkPrefix.startsWith("20")) return "CLI";
-  if (trunkPrefix.startsWith("30")) return "ORTP/TDM";
-  if (trunkPrefix.startsWith("40")) return "CC";
-  return "Unknown";
 };
 
 const normalizeAuthValues = (value) => {
@@ -443,24 +446,23 @@ exports.generateInvoice = async (req, res) => {
     if (!customerId || !billingPeriodStart || !billingPeriodEnd) {
       return res.status(400).json({
         success: false,
-        error: "customerId, billingPeriodStart, and billingPeriodEnd are required",
+        error:
+          "customerId, billingPeriodStart, and billingPeriodEnd are required",
       });
     }
 
     // Get account details - find by gatewayId, customerCode, or accountId
     const isNumeric = /^\d+$/.test(customerId);
     const accountWhere = {
-      [Op.or]: [
-        { gatewayId: customerId },
-        { customerCode: customerId },
-      ],
+      [Op.or]: [{ customerCode: customerId }],
     };
     if (isNumeric) accountWhere[Op.or].push({ accountId: customerId });
 
     const account = await Account.findOne({
       where: accountWhere,
+      attributes: { include: ["customerTrunks"] },
     });
-
+     logger.debug("[generateInvoice] account.customerTrunks:", account.customerTrunks);
     if (!account) {
       return res.status(404).json({
         success: false,
@@ -468,22 +470,33 @@ exports.generateInvoice = async (req, res) => {
       });
     }
 
-    
     let adjustedBillingPeriodEnd = billingPeriodEnd;
     try {
-      const accNext = normalizeDateOnly(account.customerNextBillingDate || account.nextbillingdate);
+      const accNext = normalizeDateOnly(
+        account.customerNextBillingDate || account.nextbillingdate,
+      );
       const suppliedEnd = normalizeDateOnly(adjustedBillingPeriodEnd);
       if (accNext && suppliedEnd && suppliedEnd === accNext) {
-        logger.warn(`[Billing] Adjusting billingPeriodEnd from account.nextBillingDate to previous day for account`, { accountId: account.id });
+        logger.warn(
+          `[Billing] Adjusting billingPeriodEnd from account.nextBillingDate to previous day for account`,
+          { accountId: account.id },
+        );
         adjustedBillingPeriodEnd = addDays(suppliedEnd, -1);
       }
     } catch (err) {
       // If addDays fails for any reason, continue with the original value
-      logger.warn('[Billing] Failed to apply defensive billingPeriodEnd adjustment:', err && err.message);
+      logger.warn(
+        "[Billing] Failed to apply defensive billingPeriodEnd adjustment:",
+        err && err.message,
+      );
     }
 
     const normalizedBillingPeriodStart = formatTime(billingPeriodStart);
-    const normalizedBillingPeriodEnd = formatTime(adjustedBillingPeriodEnd, 23, true);
+    const normalizedBillingPeriodEnd = formatTime(
+      adjustedBillingPeriodEnd,
+      23,
+      true,
+    );
 
     const duplicateInvoice = await Invoice.findOne({
       where: {
@@ -503,7 +516,10 @@ exports.generateInvoice = async (req, res) => {
     }
 
     // Get country codes for mapping
-    const countryCodes = await CountryCode.findAll({ raw: true });
+    const countryCodes = await getCountryCodes();
+
+    const accountTrunkMap = buildAccountTrunkMap(account);
+    logger.debug("[generateInvoice] accountTrunkMap:", accountTrunkMap);
 
     const authConditions = buildAccountConditions(account, false);
 
@@ -557,41 +573,45 @@ exports.generateInvoice = async (req, res) => {
     }
 
     // Group CDRs by destination country, prefix and trunk
+    let unresolvedTrunkCalls = 0;
     const groupedData = {};
     cdrs.forEach((cdr) => {
       let destination = "Unknown";
-      let prefix = "";
+let prefix = "";
 
-      // Clean calleee164 and remove 5-digit trunk prefix
-      const fullCalleee = cdr.calleee164
-        ? cdr.calleee164.toString().replace(/^\+/, "")
-        : "";
-      const actualCalleee =
-        fullCalleee.length > 5 ? fullCalleee.substring(5) : fullCalleee;
+const fullCalleee = cdr.calleee164
+  ? cdr.calleee164.toString().replace(/^\+/, "")
+  : "";
+const actualCalleee = stripTrunkPrefix(fullCalleee, accountTrunkMap);
+const trunkResolved = actualCalleee !== fullCalleee;
 
-      const phoneNumber = parsePhoneNumberFromString("+" + actualCalleee);
+if (!trunkResolved) {
+  // No configured trunk prefix matched this row — don't guess a
+  // country from an un-stripped number, bucket it explicitly instead.
+  destination = UNMAPPED_TRUNK_LABEL;
+  prefix = "";
+  unresolvedTrunkCalls += Number(cdr.totalCalls || 0);
+} else {
+  const phoneNumber = parsePhoneNumberFromString("+" + actualCalleee);
 
-      if (phoneNumber) {
-        destination = getCountryFromNumber(actualCalleee, countryCodes);
-        prefix = `+${phoneNumber.countryCallingCode}`;
+  if (phoneNumber) {
+    destination = getCountryFromNumber(actualCalleee, countryCodes);
+    prefix = `+${phoneNumber.countryCallingCode}`;
+    if (!destination) {
+      logger.warn("Failed to detect country for:", actualCalleee, phoneNumber);
+    }
+  } else {
+    logger.warn("libphonenumber parsing failed for:", actualCalleee);
+    destination = getCountryFromNumber(actualCalleee, countryCodes);
+    prefix =
+      getCountryCallingCodeFromNumber(actualCalleee, countryCodes) ||
+      (actualCalleee.length >= 6
+        ? `+${actualCalleee.substring(0, 3)}`
+        : actualCalleee);
+  }
+}
 
-        const national = phoneNumber.nationalNumber;
-
-        if (!destination) {
-          logger.warn(
-            "Failed to detect country for:",
-            actualCalleee,
-            phoneNumber,
-          );
-        }
-      } else {
-        logger.warn("libphonenumber parsing failed for:", actualCalleee);
-        destination = getCountryFromNumber(actualCalleee, countryCodes);
-        prefix = getCountryCallingCodeFromNumber(actualCalleee, countryCodes)
-          || (actualCalleee.length >= 6 ? `+${actualCalleee.substring(0, 3)}` : actualCalleee);
-      }
-
-      const trunk = getTrunkName(cdr.calleee164);
+      const trunk = getTrunkName(cdr.calleee164, accountTrunkMap);
       const key = `${destination}|${prefix}|${trunk}`;
 
       if (!groupedData[key]) {
@@ -638,7 +658,7 @@ exports.generateInvoice = async (req, res) => {
           quantity: item.completedCalls,
           duration: item.duration,
 
-          unitPrice: item.duration > 0 ? amount / (item.duration / 60): 0,
+          unitPrice: item.duration > 0 ? amount / (item.duration / 60) : 0,
           amount: parseFloat(amount.toFixed(4)),
           totalCalls: item.completedCalls,
           completedCalls: item.completedCalls,
@@ -715,7 +735,12 @@ exports.generateInvoice = async (req, res) => {
       );
     }
 
-    await syncInvoiceBillingDates(account, "customer", adjustedBillingPeriodEnd, transaction);
+    await syncInvoiceBillingDates(
+      account,
+      "customer",
+      adjustedBillingPeriodEnd,
+      transaction,
+    );
 
     await transaction.commit();
 
@@ -749,6 +774,9 @@ exports.generateInvoice = async (req, res) => {
       success: true,
       message: "Invoice generated successfully",
       invoice: completeInvoice,
+       ...(unresolvedTrunkCalls > 0 ? {
+        warning: `${unresolvedTrunkCalls} call(s) used an unmapped trunk prefix and were billed under "${UNMAPPED_TRUNK_LABEL}" instead of a resolved destination. Consider updating this account's customerTrunks config.`,
+       } : {}),
     });
   } catch (error) {
     await transaction.rollback();
@@ -778,10 +806,7 @@ exports.getAllInvoices = async (req, res) => {
       const isNumeric = /^\d+$/.test(customerId);
 
       const accountWhere = {
-        [Op.or]: [
-          { gatewayId: customerId },
-          { customerCode: customerId },
-        ],
+        [Op.or]: [{ gatewayId: customerId }, { customerCode: customerId }],
       };
 
       // Only add accountId to search if customerId is numeric
@@ -1041,24 +1066,31 @@ exports.sendInvoiceEmail = async (req, res) => {
   try {
     const { id } = req.params;
     if (!/^\d+$/.test(id))
-      return res.status(404).json({ success: false, error: "Invoice not found" });
+      return res
+        .status(404)
+        .json({ success: false, error: "Invoice not found" });
 
     const invoice = await Invoice.findByPk(id);
     if (!invoice)
-      return res.status(404).json({ success: false, error: "Invoice not found" });
+      return res
+        .status(404)
+        .json({ success: false, error: "Invoice not found" });
 
     const { recipients, cc } = req.body || {};
 
-    const job = await invoiceEmailQueue.add({
-      invoiceId:  Number(id),
-      recipients: Array.isArray(recipients) ? recipients : [],
-      cc:         Array.isArray(cc) ? cc : [],
-    });
+    const job = await invoiceEmailQueue.add(
+  "send-invoice-email",
+  {
+    invoiceId: Number(id),
+    recipients: Array.isArray(recipients) ? recipients : [],
+    cc: Array.isArray(cc) ? cc : [],
+  }
+);
 
     return res.status(202).json({
       success: true,
       message: "Invoice email queued for delivery",
-      jobId:   job.id,
+      jobId: job.id,
     });
   } catch (error) {
     logger.error("sendInvoiceEmail error:", error);
@@ -1072,21 +1104,32 @@ exports.bulkSendInvoiceEmails = async (req, res) => {
     const { invoiceIds } = req.body || {};
 
     if (!Array.isArray(invoiceIds) || invoiceIds.length === 0)
-      return res.status(400).json({ success: false, error: "invoiceIds array is required" });
+      return res
+        .status(400)
+        .json({ success: false, error: "invoiceIds array is required" });
 
-    const validIds = invoiceIds.filter((id) => /^\d+$/.test(String(id))).map(Number);
+    const validIds = invoiceIds
+      .filter((id) => /^\d+$/.test(String(id)))
+      .map(Number);
     if (validIds.length === 0)
-      return res.status(400).json({ success: false, error: "No valid invoice IDs provided" });
+      return res
+        .status(400)
+        .json({ success: false, error: "No valid invoice IDs provided" });
 
     const jobs = await invoiceEmailQueue.addBulk(
-      validIds.map((id) => ({ data: { invoiceId: id } })),
-    );
+  validIds.map((id) => ({
+    name: "send-invoice-email",
+    data: {
+      invoiceId: id,
+    },
+  }))
+);
 
     return res.status(202).json({
-      success:  true,
-      message:  `${jobs.length} invoice email${jobs.length !== 1 ? "s" : ""} queued for delivery`,
-      jobIds:   jobs.map((j) => j.id),
-      queued:   jobs.length,
+      success: true,
+      message: `${jobs.length} invoice email${jobs.length !== 1 ? "s" : ""} queued for delivery`,
+      jobIds: jobs.map((j) => j.id),
+      queued: jobs.length,
     });
   } catch (error) {
     logger.error("bulkSendInvoiceEmails error:", error);
@@ -1099,14 +1142,15 @@ exports.getEmailJobStatus = async (req, res) => {
   try {
     const { jobId } = req.params;
     const job = await invoiceEmailQueue.getJob(jobId);
-    if (!job) return res.status(404).json({ success: false, error: "Job not found" });
+    if (!job)
+      return res.status(404).json({ success: false, error: "Job not found" });
 
     const state = await job.getState();
     return res.json({
-      success:   true,
-      jobId:     job.id,
-      state,                         // waiting | active | completed | failed
-      result:    job.returnvalue,
+      success: true,
+      jobId: job.id,
+      state, // waiting | active | completed | failed
+      result: job.returnvalue,
       failedReason: job.failedReason,
     });
   } catch (error) {
@@ -1119,7 +1163,9 @@ exports.getEmailJobsStatus = async (req, res) => {
   try {
     const { jobIds } = req.body || {};
     if (!Array.isArray(jobIds) || jobIds.length === 0) {
-      return res.status(400).json({ success: false, error: "jobIds array is required" });
+      return res
+        .status(400)
+        .json({ success: false, error: "jobIds array is required" });
     }
 
     const jobs = await Promise.all(
@@ -1181,18 +1227,20 @@ const generateInvoicePDFBuffer = async (invoice) => {
     }
 
     // Format dates for the template
-    const formattedInvoiceDate = moment(
-      parseInt(invoiceData.invoiceDate),
-    ).utc().format("DD-MM-YYYY");
-    const formattedDueDate = moment(parseInt(invoiceData.dueDate)).utc().format(
-      "DD-MM-YYYY",
-    );
+    const formattedInvoiceDate = moment(parseInt(invoiceData.invoiceDate))
+      .utc()
+      .format("DD-MM-YYYY");
+    const formattedDueDate = moment(parseInt(invoiceData.dueDate))
+      .utc()
+      .format("DD-MM-YYYY");
     const formattedPeriodStart = moment(
       parseInt(invoiceData.billingPeriodStart),
-    ).utc().format("DD MMM");
-    const formattedPeriodEnd = moment(
-      parseInt(invoiceData.billingPeriodEnd),
-    ).utc().format("DD MMM YYYY");
+    )
+      .utc()
+      .format("DD MMM");
+    const formattedPeriodEnd = moment(parseInt(invoiceData.billingPeriodEnd))
+      .utc()
+      .format("DD MMM YYYY");
 
     const accountForInvoice = await resolveInvoiceAccount(invoice);
     const billingClassTag = String(accountForInvoice?.billingClass || "")
@@ -1203,15 +1251,19 @@ const generateInvoicePDFBuffer = async (invoice) => {
     }
     const billingProfile = await getBillingClassProfile(billingClassTag);
     if (!billingProfile) {
-      throw new Error(`Billing class profile not configured for tag: ${billingClassTag}`);
+      throw new Error(
+        `Billing class profile not configured for tag: ${billingClassTag}`,
+      );
     }
 
     const fromCompanyName = escapeHtml(
       billingProfile.companyName || "Cyvora LLC",
     );
-    const fromAddressHtml = (Array.isArray(billingProfile.addressLines)
-      ? billingProfile.addressLines
-      : [])
+    const fromAddressHtml = (
+      Array.isArray(billingProfile.addressLines)
+        ? billingProfile.addressLines
+        : []
+    )
       .filter(Boolean)
       .map((line) => escapeHtml(line))
       .join("<br>");
@@ -1228,7 +1280,9 @@ const generateInvoicePDFBuffer = async (invoice) => {
     const accountCurrency = escapeHtml(paymentInfo.accountCurrency || "USD");
     // Footer text is hardcoded server-side. Inject the system billing email into the message.
     const globalSettings = await getGlobalSettings();
-    const billingEmailRaw = String(globalSettings.billingSmtpEmail || "").trim();
+    const billingEmailRaw = String(
+      globalSettings.billingSmtpEmail || "",
+    ).trim();
     const billingEmail = escapeHtml(billingEmailRaw);
     const footerText = billingEmail
       ? `Thank you for your business. For billing enquiries, email ${billingEmail}.`
@@ -1524,8 +1578,8 @@ const generateInvoicePDFBuffer = async (invoice) => {
                 <div class="address-content">
                   <strong>${fromCompanyName}</strong><br>
                   ${fromAddressHtml}
-                  ${fromEmail ? `<br>Email: ${fromEmail}` : ''}
-                  ${fromPhone ? `<br>Phone: ${fromPhone}` : ''}
+                  ${fromEmail ? `<br>Email: ${fromEmail}` : ""}
+                  ${fromPhone ? `<br>Phone: ${fromPhone}` : ""}
                 </div>
               </div>
               <div class="address-box">
@@ -1843,7 +1897,8 @@ exports.updateInvoice = async (req, res) => {
       await transaction.rollback();
       return res.status(400).json({
         success: false,
-        error: "Manual invoice status updates are disabled. Status is updated by send-email and payment events.",
+        error:
+          "Manual invoice status updates are disabled. Status is updated by send-email and payment events.",
       });
     }
 
@@ -1908,7 +1963,9 @@ exports.deleteInvoice = async (req, res) => {
 
 exports.deleteInvoices = async (req, res) => {
   try {
-    const invoiceIds = Array.isArray(req.body?.invoiceIds) ? req.body.invoiceIds : [];
+    const invoiceIds = Array.isArray(req.body?.invoiceIds)
+      ? req.body.invoiceIds
+      : [];
     if (invoiceIds.length === 0) {
       return res.status(400).json({
         success: false,
@@ -1920,18 +1977,27 @@ exports.deleteInvoices = async (req, res) => {
       where: {
         id: { [Op.in]: invoiceIds },
       },
-      order: [["billingPeriodEnd", "DESC"], ["createdAt", "DESC"]],
+      order: [
+        ["billingPeriodEnd", "DESC"],
+        ["createdAt", "DESC"],
+      ],
     });
 
-    const invoiceMap = new Map(invoices.map((invoice) => [String(invoice.id), invoice]));
+    const invoiceMap = new Map(
+      invoices.map((invoice) => [String(invoice.id), invoice]),
+    );
     const sortedInvoiceIds = [...invoiceIds]
       .map((value) => String(value))
       .sort((leftId, rightId) => {
         const leftInvoice = invoiceMap.get(leftId);
         const rightInvoice = invoiceMap.get(rightId);
 
-        const leftEnd = leftInvoice?.billingPeriodEnd ? addDaysAsDateOnly(leftInvoice.billingPeriodEnd, 0) : null;
-        const rightEnd = rightInvoice?.billingPeriodEnd ? addDaysAsDateOnly(rightInvoice.billingPeriodEnd, 0) : null;
+        const leftEnd = leftInvoice?.billingPeriodEnd
+          ? addDaysAsDateOnly(leftInvoice.billingPeriodEnd, 0)
+          : null;
+        const rightEnd = rightInvoice?.billingPeriodEnd
+          ? addDaysAsDateOnly(rightInvoice.billingPeriodEnd, 0)
+          : null;
 
         if (leftEnd && rightEnd && leftEnd !== rightEnd) {
           return rightEnd.localeCompare(leftEnd);
@@ -1939,8 +2005,12 @@ exports.deleteInvoices = async (req, res) => {
         if (leftEnd && !rightEnd) return -1;
         if (!leftEnd && rightEnd) return 1;
 
-        const leftCreated = leftInvoice?.createdAt ? new Date(leftInvoice.createdAt).getTime() : 0;
-        const rightCreated = rightInvoice?.createdAt ? new Date(rightInvoice.createdAt).getTime() : 0;
+        const leftCreated = leftInvoice?.createdAt
+          ? new Date(leftInvoice.createdAt).getTime()
+          : 0;
+        const rightCreated = rightInvoice?.createdAt
+          ? new Date(rightInvoice.createdAt).getTime()
+          : 0;
         if (leftCreated !== rightCreated) {
           return rightCreated - leftCreated;
         }
@@ -1959,7 +2029,7 @@ exports.deleteInvoices = async (req, res) => {
 
     return res.status(200).json({
       success: true,
-      message: `Deleted ${succeeded} invoice${succeeded !== 1 ? 's' : ''}`,
+      message: `Deleted ${succeeded} invoice${succeeded !== 1 ? "s" : ""}`,
       results,
       summary: {
         requested: invoiceIds.length,
@@ -1979,83 +2049,83 @@ exports.deleteInvoices = async (req, res) => {
 /* ===================== GET ALL PAYMENTS ===================== */
 exports.getAllPayments = async (req, res) => {
   try {
-   const {
-  page = 1,
-  limit = 50,
-  search = "",
-  paymentDirection,
-  paymentMethod,
-  accountId,
-  startDate,
-  endDate,
-} = req.query;
+    const {
+      page = 1,
+      limit = 50,
+      search = "",
+      paymentDirection,
+      paymentMethod,
+      accountId,
+      startDate,
+      endDate,
+    } = req.query;
 
-const parsedLimit = parseInt(limit);
-const offset = (page - 1) * parsedLimit;
+    const parsedLimit = parseInt(limit);
+    const offset = (page - 1) * parsedLimit;
 
-const where = {};
+    const where = {};
 
-if (accountId) {
-  where.accountId = accountId;
-}
+    if (accountId) {
+      where.accountId = accountId;
+    }
 
-if (paymentDirection) {
-  where.paymentDirection = paymentDirection;
-}
+    if (paymentDirection) {
+      where.paymentDirection = paymentDirection;
+    }
 
-if (paymentMethod) {
-  where.paymentMethod = paymentMethod;
-}
+    if (paymentMethod) {
+      where.paymentMethod = paymentMethod;
+    }
 
-if (startDate && endDate) {
-  const startTs = new Date(`${startDate}T00:00:00`).getTime();
-  const endTs = new Date(`${endDate}T23:59:59.999`).getTime();
+    if (startDate && endDate) {
+      const startTs = new Date(`${startDate}T00:00:00`).getTime();
+      const endTs = new Date(`${endDate}T23:59:59.999`).getTime();
 
-  where.paymentDate = {
-    [Op.between]: [startTs, endTs],
-  };
-} else if (startDate) {
-  where.paymentDate = {
-    [Op.gte]: new Date(`${startDate}T00:00:00`).getTime(),
-  };
-} else if (endDate) {
-  where.paymentDate = {
-    [Op.lte]: new Date(`${endDate}T23:59:59.999`).getTime(),
-  };
-}
+      where.paymentDate = {
+        [Op.between]: [startTs, endTs],
+      };
+    } else if (startDate) {
+      where.paymentDate = {
+        [Op.gte]: new Date(`${startDate}T00:00:00`).getTime(),
+      };
+    } else if (endDate) {
+      where.paymentDate = {
+        [Op.lte]: new Date(`${endDate}T23:59:59.999`).getTime(),
+      };
+    }
 
-if (search?.trim()) {
-  where[Op.or] = [
-    {
-      paymentNumber: {
-        [Op.iLike]: `%${search.trim()}%`,
-      },
-    },
-    {
-      AccountName: {
-        [Op.iLike]: `%${search.trim()}%`,
-      },
-    },
-    {
-      transactionId: {
-        [Op.iLike]: `%${search.trim()}%`,
-      },
-    },
-    {
-      referenceNumber: {
-        [Op.iLike]: `%${search.trim()}%`,
-      },
-    },
-  ];
-}
+    if (search?.trim()) {
+      where[Op.or] = [
+        {
+          paymentNumber: {
+            [Op.iLike]: `%${search.trim()}%`,
+          },
+        },
+        {
+          AccountName: {
+            [Op.iLike]: `%${search.trim()}%`,
+          },
+        },
+        {
+          transactionId: {
+            [Op.iLike]: `%${search.trim()}%`,
+          },
+        },
+        {
+          referenceNumber: {
+            [Op.iLike]: `%${search.trim()}%`,
+          },
+        },
+      ];
+    }
 
-const { count, rows } = await Payment.findAndCountAll({
-  where,
-  order: [["paymentDate", "DESC"]],
-  distinct: true,
-  limit: parsedLimit,
-  offset,
-});
+    const { count, rows } = await Payment.findAndCountAll({
+      where,
+      order: [["paymentDate", "DESC"]],
+      distinct: true,
+      limit: parsedLimit,
+      offset,
+    });
 
     return res.json({
       success: true,
@@ -2257,7 +2327,9 @@ exports.getLiteInvoices = async (req, res) => {
     }
 
     const shouldIncludePaid = ["true", "1", "yes"].includes(
-      String(includePaid || "").trim().toLowerCase(),
+      String(includePaid || "")
+        .trim()
+        .toLowerCase(),
     );
 
     // Default behavior for payment dropdown: show all invoices except paid.
@@ -2313,12 +2385,10 @@ exports.getVendorUsage = async (req, res) => {
     const { vendorCode, periods } = req.body;
 
     if (!vendorCode || !periods || !Array.isArray(periods)) {
-      return res
-        .status(400)
-        .json({
-          success: false,
-          error: "vendorCode and periods (array) are required",
-        });
+      return res.status(400).json({
+        success: false,
+        error: "vendorCode and periods (array) are required",
+      });
     }
 
     const isNumeric = /^\d+$/.test(vendorCode);
@@ -2343,12 +2413,10 @@ exports.getVendorUsage = async (req, res) => {
     );
 
     if (authConditions.length === 0) {
-      return res
-        .status(400)
-        .json({
-          success: false,
-          error: "Unable to build authentication conditions for this vendor",
-        });
+      return res.status(400).json({
+        success: false,
+        error: "Unable to build authentication conditions for this vendor",
+      });
     }
 
     const results = [];
@@ -2361,13 +2429,12 @@ exports.getVendorUsage = async (req, res) => {
         [Op.or]: authConditions,
       };
 
-     
       const usage = await CDR.findOne({
         attributes: [
           [fn("COUNT", col("*")), "totalCalls"],
           [fn("SUM", H.completedCall), "completedCalls"],
           [fn("SUM", H.durationSec), "duration"],
-        
+
           [fn("SUM", H.cost), "totalAmount"],
         ],
         where: cdrWhere,
@@ -2382,7 +2449,7 @@ exports.getVendorUsage = async (req, res) => {
       results.push({
         id: `usage_${startDate}_${endDate}`,
         invoiceNumber: "USAGE-ONLY",
-        invoiceType: "vendor", 
+        invoiceType: "vendor",
         customerName: vendor.accountName,
         customerCode: vendor.vendorCode,
         customerEmail: vendor.email,
@@ -2451,14 +2518,19 @@ exports.recordPayment = async (req, res) => {
     } = req.body;
 
     // ── Validation ────────────────────────────────────────────────────────
-    if (!customerId || amount === undefined || amount === null || !paymentMethod) {
+    if (
+      !customerId ||
+      amount === undefined ||
+      amount === null ||
+      !paymentMethod
+    ) {
       await transaction.rollback();
       return res.status(400).json({
         success: false,
         error: "customerId, amount, and paymentMethod are required",
       });
     }
-    
+
     const normalizedAmount = Number(amount);
     if (!Number.isFinite(normalizedAmount) || normalizedAmount <= 0) {
       await transaction.rollback();
@@ -2489,14 +2561,13 @@ exports.recordPayment = async (req, res) => {
     }
 
     // ── Resolve account ───────────────────────────────────────────────────
-   // FIX — simpler and correct
-const customer = await Account.findOne({
-  where: {
-    accountId: customerId,
-  },
-  transaction,
-});
-  
+    const customer = await Account.findOne({
+      where: {
+        accountId: customerId,
+      },
+      transaction,
+    });
+
     if (!customer) {
       await transaction.rollback();
       return res.status(404).json({
@@ -2521,36 +2592,39 @@ const customer = await Account.findOne({
     const paymentNumber = await generatePaymentNumber();
     const receiptNumber = `RCP-${paymentNumber.split("-").slice(1).join("-")}`;
 
-   const payment = await Payment.create(
-  {
-    paymentNumber,
-    receiptNumber,
-    AccountName: customer.accountName,
-    accountId: String(customer.accountId), // store the account's actual ID as string
-    partyType: "customer",
-    paymentDirection: normalizedDirection,
-    amount: parseFloat(normalizedAmount),
-    paymentDate: formatTime(normalizedTopupDate),
-    paymentMethod,
-    transactionId: String(paymentReference).trim(),
-    referenceNumber: String(paymentReference).trim(),
-    allocatedAmount: 0,
-    unappliedAmount: parseFloat(normalizedAmount),
-    notes: notes
-      ? `${normalizedDirection === "inbound" ? "Inbound" : "Outbound"} Payment - ${notes}`
-      : `${normalizedDirection === "inbound" ? "Inbound" : "Outbound"} Payment`,
-    recordedBy: req.user?.id || null,
-    recordedDate: Date.now(),
-  },
-  { transaction },
-);
+    const payment = await Payment.create(
+      {
+        paymentNumber,
+        receiptNumber,
+        AccountName: customer.accountName,
+        accountId: String(customer.accountId), // store the account's actual ID as string
+        partyType: "customer",
+        paymentDirection: normalizedDirection,
+        amount: parseFloat(normalizedAmount),
+        paymentDate: formatTime(normalizedTopupDate),
+        paymentMethod,
+        transactionId: String(paymentReference).trim(),
+        referenceNumber: String(paymentReference).trim(),
+        allocatedAmount: 0,
+        unappliedAmount: parseFloat(normalizedAmount),
+        notes: notes
+          ? `${normalizedDirection === "inbound" ? "Inbound" : "Outbound"} Payment - ${notes}`
+          : `${normalizedDirection === "inbound" ? "Inbound" : "Outbound"} Payment`,
+        recordedBy: req.user?.id || null,
+        recordedDate: Date.now(),
+      },
+      { transaction },
+    );
     await transaction.commit();
 
     const completePayment = await Payment.findByPk(payment.id);
 
     createNotification({
-      title: normalizedDirection === "inbound" ? "Payment received" : "Payment sent",
-      message: `${completePayment.paymentNumber} ${normalizedDirection === "inbound" ? "received from" : "sent to"} ${completePayment.AcccountName}.`,
+      title:
+        normalizedDirection === "inbound" ? "Payment received" : "Payment sent",
+      message: `${completePayment.paymentNumber} ${
+        normalizedDirection === "inbound" ? "received from" : "sent to"
+      } ${completePayment.AccountName}.`,
       type: "success",
       category: "payment_received",
       metadata: {
@@ -2564,9 +2638,10 @@ const customer = await Account.findOne({
     return res.json({
       success: true,
       message: `Payment recorded successfully`,
-      newBalance: normalizedDirection === "inbound"
-        ? parseFloat(newBalance.toFixed(2))
-        : parseFloat(Number(customer.balance).toFixed(2)),
+      newBalance:
+        normalizedDirection === "inbound"
+          ? parseFloat(newBalance.toFixed(2))
+          : parseFloat(Number(customer.balance).toFixed(2)),
       payment: completePayment,
     });
   } catch (error) {
@@ -2579,14 +2654,16 @@ const customer = await Account.findOne({
   }
 };
 
-
 /* ===================== INVOICE PAYMENT (Customer Invoice) =================*/
 exports.invoicePayment = async (req, res) => {
   const transaction = await sequelize.transaction();
   try {
     const { customerId, invoiceAllocations = [] } = req.body;
     await transaction.commit();
-    return res.json({ success: true, message: "Invoice paid from account balance" });
+    return res.json({
+      success: true,
+      message: "Invoice paid from account balance",
+    });
   } catch (error) {
     await transaction.rollback();
     return res.status(500).json({ success: false, error: error.message });

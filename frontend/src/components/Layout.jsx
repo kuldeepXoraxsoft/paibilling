@@ -49,9 +49,10 @@ import {
   FiMoreHorizontal,
   FiX,
 } from "react-icons/fi";
-import { markAllNotificationsRead, markNotificationRead } from "../utils/api";
+import { deleteNotification, deleteAllNotifications } from "../utils/api";
 import { NotificationsProvider, useNotifications } from "../context/NotificationsContext";
 import { formatNotificationTime } from "../utils/notificationTime";
+import NotificationsList from "./NotificationList";
 
 // ─── Shared nav item definitions ─────────────────────────────────────────────
 
@@ -159,9 +160,9 @@ const SidebarContent = ({ onClose }) => {
   const userRole = user?.role?.trim().toLowerCase();
   const filteredNavItems = filterNavItems(userRole);
 
-  const loadNotifications = useCallback(async () => {
-    try { await refresh(); } catch (e) { console.error("Failed to refresh notifications", e); }
-  }, [refresh]);
+  // const loadNotifications = useCallback(async () => {
+  //   try { await refresh(); } catch (e) { console.error("Failed to refresh notifications", e); }
+  // }, [refresh]);
 
   React.useEffect(() => {
     filteredNavItems.forEach((item) => {
@@ -275,14 +276,22 @@ const SidebarContent = ({ onClose }) => {
                   )}
                 </Box>
               </MenuButton>
-              <Portal>
+              {/* <Portal>
                 <MenuList bg="white" color="gray.800" minW="340px" maxW="340px" boxShadow="2xl" p={0} zIndex="tooltip" overflow="hidden" borderRadius="xl">
                   <Flex align="center" justify="space-between" px={4} py={2}>
                     <Text fontWeight={600} color="gray.600" fontSize="md">Notifications</Text>
-                    <Button leftIcon={<FiCheckCircle />} size="sm" variant="outline" colorScheme="green" fontSize="xs"
+                    { unreadCount > 0 && (
+                      <Button leftIcon={<FiCheckCircle />} size="sm"
+                        fontSize="12px"
+                        fontWeight="400"
+                        color="green.500"
+                        variant="outline"
+                        height="30px"
+                  px={3}
+                  _hover={{ bg: "gray.50" }}
                       onClick={async () => { await markAllNotificationsRead(); await loadNotifications(); }}>
                       Mark all as read
-                    </Button>
+                    </Button>)}
                   </Flex>
                   <Box minH="300px" maxH="300px" overflowY="auto"
                     sx={{ scrollbarWidth: "thin", scrollbarColor: "#CBD5E0 transparent", "&::-webkit-scrollbar": { width: "4px" }, "&::-webkit-scrollbar-thumb": { background: "#CBD5E0", borderRadius: "4px" } }}>
@@ -311,7 +320,22 @@ const SidebarContent = ({ onClose }) => {
                     ))}
                   </Box>
                 </MenuList>
-              </Portal>
+              </Portal> */}
+              <Portal>
+  <MenuList
+    bg="white"
+    color="gray.800"
+    minW="340px"
+    maxW="340px"
+    boxShadow="2xl"
+    p={0}
+    zIndex="tooltip"
+    overflow="hidden"
+    borderRadius="xl"
+  >
+    <NotificationsList maxH="300px" compact={false} />
+  </MenuList>
+</Portal>
             </Menu>
             <Icon as={FiLogOut} color="red.600" cursor="pointer" _hover={{ color: "red.400" }} onClick={onLogoutOpen} />
           </Flex>
@@ -520,68 +544,9 @@ const MobileBottomNav = () => {
             )}
 
             <Divider mx={4} my={3} />
-
-            {/* ── Notifications ── */}
-            <Flex justify="space-between" align="center" px={4} mb={2}>
-              <HStack spacing={2}>
-                <Icon as={FiBell} color="blue.500" boxSize={4} />
-                <Text fontWeight="700" fontSize="sm" color="gray.700">Notifications</Text>
-                {unreadCount > 0 && (
-                  <Badge colorScheme="red" borderRadius="full" fontSize="10px" px={1.5}>{unreadCount > 9 ? "9+" : unreadCount}</Badge>
-                )}
-              </HStack>
-              {unreadCount > 0 && (
-                <Button size="xs" leftIcon={<FiCheckCircle />} colorScheme="green" variant="outline"
-                  onClick={async () => { await markAllNotificationsRead(); await loadNotifications(); }}>
-                  Mark all read
-                </Button>
-              )}
-            </Flex>
-
-            <Box mx={4} borderRadius="xl" border="1px solid" borderColor="gray.100" overflow="hidden" mb={3}
-              maxH="220px" overflowY="auto"
-              sx={{ scrollbarWidth: "thin", scrollbarColor: "#CBD5E0 transparent", "&::-webkit-scrollbar": { width: "3px" }, "&::-webkit-scrollbar-thumb": { background: "#CBD5E0", borderRadius: "4px" } }}>
-              {loadingNotifications && <Flex justify="center" py={5}><Spinner size="sm" color="blue.400" /></Flex>}
-              {!loadingNotifications && notifications.length === 0 && (
-                <VStack py={6} spacing={1}>
-                  <Icon as={FiBellOff} color="gray.300" boxSize={4} />
-                  <Text fontSize="xs" color="gray.400">You're all caught up</Text>
-                </VStack>
-              )}
-              {!loadingNotifications && notifications.map((n) => (
-                <Flex
-                  key={n.id}
-                  align="flex-start"
-                  gap={2.5}
-                  px={3}
-                  py={2.5}
-                  borderBottom="1px solid"
-                  borderColor="gray.50"
-                  bg={n.isRead ? "white" : "blue.50"}
-                  cursor="pointer"
-                  transition="background 0.15s"
-                  _hover={{ bg: n.isRead ? "gray.50" : "blue.100" }}
-                  _last={{ borderBottom: "none" }}
-                  onClick={async () => { if (!n.isRead) { await markNotificationRead(n.id); await loadNotifications(); } }}
-                >
-                  <Box mt="5px" minW="6px" h="6px" borderRadius="full" bg={n.isRead ? "transparent" : "blue.500"} flexShrink={0} />
-                  <Flex w="30px" h="30px" borderRadius="lg" flexShrink={0}
-                    bg={n.type === "payment" ? "green.50" : n.type === "alert" ? "red.50" : n.type === "invoice" ? "orange.50" : "blue.50"}
-                    align="center" justify="center">
-                    <Icon
-                      as={n.type === "payment" ? FiCreditCard : n.type === "alert" ? FiAlertTriangle : n.type === "invoice" ? FiFileText : FiBell}
-                      boxSize={3.5}
-                      color={n.type === "payment" ? "green.600" : n.type === "alert" ? "red.600" : n.type === "invoice" ? "orange.500" : "blue.600"}
-                    />
-                  </Flex>
-                  <Box flex={1} minW={0}>
-                    <Text fontSize="12px" fontWeight={n.isRead ? "400" : "600"} color="gray.800" noOfLines={1}>{n.title}</Text>
-                    <Text fontSize="11px" color="gray.500" noOfLines={2} lineHeight="1.4">{n.message}</Text>
-                    <Text fontSize="10px" color="gray.400" mt="2px">{formatNotificationTime(n.createdAt)}</Text>
-                  </Box>
-                </Flex>
-              ))}
-            </Box>
+            <Box mx={4} mb={3}>
+  <NotificationsList maxH="220px" compact={true} />
+</Box>
 
             <Divider mx={4} mb={3} />
 

@@ -1,19 +1,4 @@
-/**
- * CalendarBillingCalculator.js
- * =============================
- * Industry-grade calendar-aware billing cycle calculator.
- * 
- * Implements billing cycles that respect calendar boundaries:
- * - Monthly: 1st → last day of each calendar month (28/29/30/31 days)
- * - Weekly: Monday → Sunday (ISO week)
- * - Biweekly: 1-15 and 16-EOM (creates 2 invoices per month)
- * - Quarterly: Q1/Q2/Q3/Q4 calendar quarters
- * - Annual: Jan 1 → Dec 31
- * - Daily: Each calendar day
- * 
- * All methods are pure functions operating on 'YYYY-MM-DD' date strings
- * to maintain consistency across timezone boundaries.
- */
+
 
 const moment = require('moment');
 

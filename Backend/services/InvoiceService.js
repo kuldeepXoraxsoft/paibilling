@@ -11,14 +11,18 @@ const Invoice = require('../models/Invoice');
 const InvoiceItem = require('../models/InvoiceItem');
 const Account = require('../models/Account');
 const CDR = require('../models/CDR');
-const CountryCode = require('../models/CountryCode');
 const billingConfig = require('../config/Billingconfig');
 const H = require('../utils/reportHelper');
 const { parsePhoneNumberFromString } = require('libphonenumber-js');
 const { buildBillingUpdates } = require('../utils/CalendarBillingCalculator');
 const { buildAccountConditions } = require('../utils/buildAccountConditions');
+const { buildAccountTrunkMap, getTrunkName, stripTrunkPrefix } = require('../utils/trunkUtils');
+const {
+  getCountryCodes,
+  getCountryFromNumber,
+  getCountryCallingCodeFromNumber,
+} = require('../utils/countryUtils');
 const logger = require('../utils/logger');
-
 /* ===================== HELPER: FORMAT TIME ===================== */
 const formatTime = (date, hour = 0, isEnd = false) => {
   if (!date) return null;
@@ -31,53 +35,6 @@ const formatTime = (date, hour = 0, isEnd = false) => {
   
   d.setUTCHours(hour, isEnd ? 59 : 0, isEnd ? 59 : 0, isEnd ? 999 : 0);
   return d.getTime().toString();
-};
-
-/* ===================== HELPER: GET COUNTRY FROM NUMBER ===================== */
-const getCountryFromNumber = (number, countryCodes) => {
-  if (!number) return 'Unknown';
-
-  // remove + or 00
-  let cleaned = number.toString().replace(/^(\+|00)/, '');
-
-  // sort country codes by length (longest first)
-  const sortedCodes = [...countryCodes].sort(
-    (a, b) => b.code.length - a.code.length
-  );
-
-  for (const cc of sortedCodes) {
-    if (cleaned.startsWith(cc.code)) {
-      return cc.country_name;
-    }
-  }
-
-  return 'Unknown';
-};
-
-const getCountryCallingCodeFromNumber = (number, countryCodes) => {
-  if (!number) return '';
-
-  const cleaned = number.toString().replace(/^(\+|00)/, '');
-  const sortedCodes = [...countryCodes].sort((a, b) => b.code.length - a.code.length);
-
-  for (const cc of sortedCodes) {
-    if (cleaned.startsWith(cc.code)) {
-      return `+${cc.code}`;
-    }
-  }
-
-  return '';
-};
-
-/* ===================== HELPER: GET TRUNK NAME ===================== */
-const getTrunkName = (number) => {
-  if (!number) return 'Unknown';
-  const trunkPrefix = number.toString().substring(0, 5);
-  if (trunkPrefix.startsWith('10')) return 'NCLI';
-  if (trunkPrefix.startsWith('20')) return 'CLI';
-  if (trunkPrefix.startsWith('30')) return 'ORTP/TDM';
-  if (trunkPrefix.startsWith('40')) return 'CC';
-  return 'Unknown';
 };
 
 const resolveInvoiceAccount = async (invoice, transaction = null) => {
@@ -206,7 +163,7 @@ class InvoiceService {
   try {
     const isVendor = invoiceType === 'vendor';
     const account = await this.findCustomer(customerId, isVendor);
-    const countryCodes = await CountryCode.findAll({ raw: true });
+    const countryCodes = await getCountryCodes();
 
     const normalizedBillingPeriodStart = formatTime(billingPeriodStart);
     const normalizedBillingPeriodEnd = formatTime(billingPeriodEnd, 23, true);
@@ -225,6 +182,7 @@ class InvoiceService {
     }
 
     const authConditions = buildAccountConditions(account, isVendor);
+    const accountTrunkMap = buildAccountTrunkMap(account, isVendor);
 
     if (authConditions.length === 0) {
       throw new Error(`Unable to build authentication conditions for this ${isVendor ? 'vendor' : 'customer'}`);
@@ -269,7 +227,7 @@ class InvoiceService {
       let prefix = '';
 
       const fullCalleee = cdr.calleee164 ? cdr.calleee164.toString().replace(/^\+/, '') : '';
-      const actualCalleee = fullCalleee.length > 5 ? fullCalleee.substring(5) : fullCalleee;
+      const actualCalleee = stripTrunkPrefix(fullCalleee, accountTrunkMap);
 
       const phoneNumber = parsePhoneNumberFromString('+' + actualCalleee);
 
@@ -282,7 +240,7 @@ class InvoiceService {
           || (actualCalleee.length >= 6 ? `+${actualCalleee.substring(0, 3)}` : actualCalleee);
       }
 
-      const trunk = getTrunkName(cdr.calleee164);
+      const trunk = getTrunkName(cdr.calleee164, accountTrunkMap);
       const key = `${destination}|${prefix}|${trunk}`;
 
       if (!groupedData[key]) {

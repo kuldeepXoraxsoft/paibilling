@@ -32,12 +32,14 @@ import {
   fetchPayments,
   fetchReportAccounts,
   exportReport,
+  fetchUsers,
 } from "../utils/api";
 import { format } from "date-fns";
 
 const Payments = () => {
   const [payments, setPayments] = useState([]);
   const [customers, setCustomers] = useState([]);
+  const [accountOwners, setAccountOwners] = useState([]);
   const [searchTerm, setSearchTerm] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [paymentDirectionFilter, setPaymentDirectionFilter] = useState("");
@@ -82,6 +84,7 @@ const Payments = () => {
 
   useEffect(() => {
     loadCustomers();
+    loadUsers();
   }, []);
 
   useEffect(() => {
@@ -108,6 +111,23 @@ const Payments = () => {
       setCustomers(customersData.success ? customersData.customers : []);
     } catch (error) {
       console.error("Error loading customers:", error);
+    }
+  };
+
+  const loadUsers = async () => {
+    try {
+      const usersData = await fetchUsers();
+      if (Array.isArray(usersData)) setAccountOwners(usersData);
+      console.log("Loaded users:", usersData);
+    } catch (error) {
+      console.error("Error loading users:", error);
+      toast({
+        title: "Error loading users",
+        description: error.message,
+        status: "error",
+        duration: 2000,
+        isClosable: true,
+      });
     }
   };
 
@@ -251,28 +271,7 @@ const Payments = () => {
       key: "amount",
       type: "currency",
       isNumeric: true,
-      render: (value) => (
-        <Text
-          fontWeight="medium"
-          color={parseFloat(value) > 0 ? "green.500" : "black"}
-        >
-          ${parseFloat(value).toFixed(4)}
-        </Text>
-      ),
-    },
-    {
-      header: "Credit Note",
-      key: "creditNoteAmount",
-      type: "currency",
-      isNumeric: true,
-      render: (value) => (
-        <Text
-          fontWeight="medium"
-          color={Number(value || 0) > 0 ? "orange.500" : "gray.500"}
-        >
-          ${Number(value || 0).toFixed(4)}
-        </Text>
-      ),
+      render: (_, row) => `$ ${parseFloat(row.amount || 0).toFixed(4)}`,
     },
     {
       header: "Method",
@@ -280,69 +279,21 @@ const Payments = () => {
       render: (value) => (
         <Badge
           borderRadius="full"
-          px="8px"
-          py="2px"
           mt={2}
           display="inline-flex"
           alignItems="center"
           gap={1}
+          colorScheme="white"
           fontWeight="500"
-          fontSize="11px"
+          fontSize="13px"
           textTransform="capitalize"
         >
           {value?.replace("_", " ")}
         </Badge>
       ),
     },
-    {
-      header: "Allocated",
-      key: "allocatedAmount",
-      type: "currency",
-      isNumeric: true,
-    },
-    {
-      header: "Unapplied",
-      key: "unappliedAmount",
-      render: (value) => (
-        <Text
-          fontWeight="medium"
-          color={parseFloat(value) > 0 ? "orange.500" : "green.500"}
-        >
-          ${parseFloat(value).toFixed(4)}
-        </Text>
-      ),
-      isNumeric: true,
-    },
-    {
-      header: "Invoices No.",
-      key: "allocations",
-      render: (allocations) => (
-        <VStack align="start" spacing={1}>
-          {allocations && allocations.length > 0 ? (
-            allocations.map((alloc, idx) => (
-              <Badge
-                key={idx}
-                borderRadius="full"
-                px="8px"
-                py="2px"
-                mt={2}
-                display="inline-flex"
-                alignItems="center"
-                gap={1}
-                fontWeight="500"
-                fontSize="11px"
-              >
-                {alloc.invoice?.invoiceNumber || alloc.invoiceNumber}
-              </Badge>
-            ))
-          ) : (
-            <Text fontSize="xs" color="gray.400">
-              No allocation
-            </Text>
-          )}
-        </VStack>
-      ),
-    },
+    
+    
    
   ];
 
@@ -503,6 +454,7 @@ const Payments = () => {
           isOpen={isViewModalOpen}
           onClose={() => setIsViewModalOpen(false)}
           payment={selectedPayment}
+          recordedByUsers={accountOwners}
         />
       </VStack>
     </Box>

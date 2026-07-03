@@ -7,23 +7,31 @@ const CDR = sequelize.define('CDR', {
     primaryKey: true,
     defaultValue: () => `cdr_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`
   },
-
+   //caller details
   callere164: DataTypes.STRING,
   calleraccesse164: DataTypes.STRING,
+
+   // callee details
   calleee164: DataTypes.STRING,
   calleeaccesse164: DataTypes.STRING,
+
+   // caller details
   callerip: DataTypes.STRING,
   callercodec: DataTypes.STRING,
   callergatewayid: DataTypes.STRING,
   callerproductid: DataTypes.STRING,
   callertogatewaye164: DataTypes.STRING,
   callertype: DataTypes.STRING,
+
+   // callee details
   calleeip: DataTypes.STRING,
   calleecodec: DataTypes.STRING,
   calleegatewayid: DataTypes.STRING,
   calleeproductid: DataTypes.STRING,
   calleetogatewaye164: DataTypes.STRING,
   calleetype: DataTypes.STRING,
+
+   // billing and call details
   billingmode: DataTypes.STRING,
   calllevel: DataTypes.STRING,
   agentfeetime: DataTypes.STRING,
@@ -40,6 +48,8 @@ const CDR = sequelize.define('CDR', {
   suitefeetime: DataTypes.STRING,
   incomefee: DataTypes.STRING,
   incometax: DataTypes.STRING,
+
+   // account and customer details
   customeraccount: DataTypes.STRING,
   customername: DataTypes.STRING,
   calleeareacode: DataTypes.STRING,
@@ -60,8 +70,7 @@ const CDR = sequelize.define('CDR', {
   billingtype: DataTypes.STRING,
   cdrlevel: DataTypes.STRING,
   agentcdr_id: DataTypes.STRING,
-  source_file: DataTypes.STRING
-
+  source_file: DataTypes.STRING,
 }, {
   tableName: 'cdrs',
   timestamps: true

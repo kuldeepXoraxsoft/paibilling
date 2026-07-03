@@ -13,7 +13,7 @@ initializeSentry();
 const root = ReactDOM.createRoot(document.getElementById('root'));
 root.render(
   // <Sentry.ErrorBoundary fallback={<h1>frontend me kuch galat hai</h1>}>
-    <ChakraProvider theme={theme} toastOptions={{ defaultOptions: { position: 'top-right' } }}>
+    <ChakraProvider theme={theme} toastOptions={{ defaultOptions: { position: 'bottom-left' } }}>
       <AuthProvider>
         <App />
       </AuthProvider>

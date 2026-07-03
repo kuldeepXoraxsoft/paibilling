@@ -69,11 +69,18 @@ const Account = sequelize.define('Account', {
     defaultValue: [],
     comment: 'Array of IP addresses or custom field values for vendor authentication'
   },
+  
+  // Trunk/Prefix Mappings (NEW - from JSX)
+  customerTrunks: {
+  type: DataTypes.JSONB,
+  defaultValue: [],
+  comment: 'Customer trunks/prefix mappings: [{ name: string, prefix: string }]'
+  },
 
-  trunks: {
-    type: DataTypes.JSONB,
-    defaultValue: [],
-    comment: 'User-defined trunks/prefix mappings: [{ name: string, prefix: string }]'
+  vendorTrunks: {
+  type: DataTypes.JSONB,
+  defaultValue: [],
+  comment: 'Vendor trunks/prefix mappings: [{ name: string, prefix: string }]'
   },
   
   // Basic Account Information

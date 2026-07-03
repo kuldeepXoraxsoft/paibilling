@@ -43,17 +43,9 @@ module.exports = {
   ],
 
   // Scheduler Settings
-  scheduler: {
-    monthlyBillingEnabled: true,
-    monthlyBillingSchedule: '0 2 1 * *', // 1st of month at 2 AM
-    
+  scheduler: {    
     overdueCheckEnabled: true,
     overdueCheckSchedule: '0 1 * * *', // Daily at 1 AM
-    
-    paymentRemindersEnabled: true,
-    paymentRemindersSchedule: '0 9 * * *', // Daily at 9 AM
-    
-    agingReportEnabled: true,
-    agingReportSchedule: '0 8 * * 1' // Mondays at 8 AM
+ 
   },
 };

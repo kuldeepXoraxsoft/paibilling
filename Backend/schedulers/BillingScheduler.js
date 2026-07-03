@@ -22,7 +22,11 @@ class BillingScheduler {
         logger.error('--- Daily Billing Automation Failed ---');
         logger.error(error);
       }
-    });
+    },
+    {
+      timezone: 'UTC',
+    }
+  );
 
     if (billingConfig.scheduler?.overdueCheckEnabled) {
       cron.schedule(billingConfig.scheduler.overdueCheckSchedule, async () => {
@@ -35,7 +39,11 @@ class BillingScheduler {
           logger.error('--- Overdue Invoice Status Sync Failed ---');
           logger.error(error);
         }
-      });
+      },
+      {
+        timezone: 'UTC',
+      }
+    );
 
       logger.info(`Billing overdue status sync initialized: ${billingConfig.scheduler.overdueCheckSchedule}`);
     }
