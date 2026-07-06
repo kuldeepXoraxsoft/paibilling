@@ -401,12 +401,7 @@ async function main() {
     }
 
     const tableStart = Date.now();
-    const result = await fetchAndInsertTable(pool, config.sourceId, tableName, lastFlowno, {
-      // When ignoring checkpoints we still want the fetcher to save the NEW
-      // checkpoint at the end so the live poller resumes correctly afterward.
-      updateCheckpoint: true,
-      includeIncomplete: true,
-    });
+   const result = await fetchAndInsertTable(pool, config.sourceId, tableName, lastFlowno, Infinity);
 
     if (!result) {
       logger.warn(`[backfill] ${tableName}: table not found — skipping`);
@@ -415,10 +410,10 @@ async function main() {
     }
 
     const elapsed = ((Date.now() - tableStart) / 1000).toFixed(1);
-    logger.warn(
-      `[backfill] ${tableName}: fetched=${result.fetched} inserted=${result.inserted} ` +
-      `maxFlowno=${result.maxFlowno} ${checkpointNote} (${elapsed}s)`
-    );
+logger.warn(
+  `[backfill] ${tableName}: fetched=${result.fetched} inserted=${result.inserted} ` +
+  `cursor=${result.highestCompletedFlowno} ${checkpointNote} (${elapsed}s)`
+);
 
     grandFetched  += result.fetched;
     grandInserted += result.inserted;
