@@ -10,6 +10,7 @@ const { normalizeStoredPath, toStoredRelativePath } = require('../config/storage
 const H = require('../utils/reportHelper');
 const EmailService = require('../services/EmailService');
 const BillingAutomationService = require('../services/BillingAutomationService');
+const { exposureService } = require("../controllers/ExposureController"); 
 const {
   addDays,
   calculateNextBillingDate,
@@ -571,7 +572,15 @@ exports.createVendorInvoice = async (req, res) => {
       },
       { transaction },
     );
+    // ── Update vendor exposure inside the same transaction as invoice creation ──
+    await exposureService.onVendorInvoiceCreated(
+      account.accountId,
+      normalizedGrandTotal,
+      { t: transaction, referenceId: String(invoice.id) }
+    );
+
     await transaction.commit();
+
 
     let disputeEmailSent = false;
     if (shouldRaiseDispute) {
@@ -1040,6 +1049,24 @@ exports.updateVendorInvoiceStatus = async (req, res) => {
     if (paymentDate) invoice.paymentDate = paymentDate;
 
     await invoice.save({ transaction });
+
+    // ── Resolve the account so exposure is keyed by accountId, not vendorCode ──
+    const vendorAccount = await resolveVendorAccount(
+      { vendorId: invoice.vendorId, vendorCode: invoice.vendorCode },
+      transaction,
+    );
+    if (!vendorAccount) {
+      await transaction.rollback();
+      return res.status(404).json({ message: 'Vendor account not found for exposure update' });
+    }
+
+    // ── Update vendor payment exposure inside the same transaction as marking paid ──
+    await exposureService.onVendorPaymentSent(
+      vendorAccount.accountId,
+      payableAmount,
+      { t: transaction, referenceId: String(invoice.id) }
+    );
+
     await transaction.commit();
 
     return res.status(200).json({
@@ -1077,6 +1104,9 @@ exports.deleteVendorInvoice = async (req, res) => {
     );
     const billingDatesBefore = getBillingDateSnapshot(account);
 
+    const wasPaid = invoice.status === 'paid';
+    const paidExposureAmount = parseFloat((Number(invoice.grandTotal || 0) - Number(invoice.creditNoteAmount || 0)).toFixed(4));
+
     await Payment.destroy({
       where: {
         vendorInvoiceId: invoice.id,
@@ -1092,6 +1122,23 @@ exports.deleteVendorInvoice = async (req, res) => {
     }
 
     await invoice.destroy({ transaction });
+
+    if (account && wasPaid && paidExposureAmount > 0) {
+      await exposureService.onVendorPaymentReversed(
+        account.accountId,
+        paidExposureAmount,
+        { t: transaction, referenceId: String(invoice.id) }
+      );
+    }
+
+    if (account) {
+      await exposureService.onVendorInvoiceReversed(
+        account.accountId,
+        Number(invoice.grandTotal || 0),
+        { t: transaction, referenceId: String(invoice.id) }
+      );
+    }
+
     await transaction.commit();
 
    res.status(200).json({

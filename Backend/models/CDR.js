@@ -71,6 +71,26 @@ const CDR = sequelize.define('CDR', {
   cdrlevel: DataTypes.STRING,
   agentcdr_id: DataTypes.STRING,
   source_file: DataTypes.STRING,
+  isAggregated: {
+    type: DataTypes.BOOLEAN,
+    defaultValue: false,
+    allowNull: false
+  },
+  aggregatedAt: {
+    type: DataTypes.DATE,
+    allowNull: true
+  },
+  customerExposureProcessed: {
+  type: DataTypes.BOOLEAN,
+  allowNull: false,
+  defaultValue: false,
+},
+
+vendorExposureProcessed: {
+  type: DataTypes.BOOLEAN,
+  allowNull: false,
+  defaultValue: false,
+},
 }, {
   tableName: 'cdrs',
   timestamps: true

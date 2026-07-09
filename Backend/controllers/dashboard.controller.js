@@ -9,13 +9,7 @@ const { getCountryCodes, getCountryFromNumber } = require('../utils/countryUtils
 const { buildGlobalTrunkMap, getTrunkName, stripTrunkPrefix } = require('../utils/trunkUtils');
 const logger  = require('../utils/logger');
 
-/* ─── FORMAT TIME ────────────────────────────────────────────────────────────
- *
- * FIX Bug 2: use setUTCHours instead of setHours.
- * setHours uses the server's local timezone. If the server is in IST (UTC+5:30),
- * setHours(0) gives 00:00 IST = 18:30 UTC the day before — wrong.
- * setUTCHours(0) always gives 00:00 UTC regardless of server timezone.
- */
+
 const formatTime = (date, hour, isEnd = false) => {
   if (!date) return null;
   const d = new Date(date);
@@ -43,6 +37,9 @@ const getDateRange = (range, startDate, endDate) => {
       case 'today':
         startMs = moment.utc().startOf('day').valueOf();
         break;
+      case 'yesterday':
+        startMs = moment.utc().subtract(1, 'days').startOf('day').valueOf();
+        break;
       case 'week':
         startMs = moment.utc().subtract(7, 'days').startOf('day').valueOf();
         break;
@@ -52,9 +49,7 @@ const getDateRange = (range, startDate, endDate) => {
       case 'monthly':
         startMs = moment.utc().subtract(30, 'days').startOf('day').valueOf();
         break;
-      case '3month':
-        startMs = moment.utc().subtract(90, 'days').startOf('day').valueOf();
-        break;
+      
       default:
         startMs = moment.utc().startOf('day').valueOf();
     }

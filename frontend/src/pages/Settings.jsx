@@ -60,6 +60,7 @@ import {
   FiMail,
   FiPlus,
   FiGlobe,
+  FiPhone,
 } from "react-icons/fi";
 import {
   createTestNotification,
@@ -217,7 +218,7 @@ const ToggleRow = ({ label, isChecked, onChange }) => (
     borderBottomWidth="0.5px"
     borderColor="gray.100"
   >
-    <Text fontSize="13px" color="gray.700">
+    <Text fontSize="14px" color="gray.700">
       {label}
     </Text>
     <Switch
@@ -334,16 +335,6 @@ const EmailProfileCard = ({
               {description}
             </Text>
           </Box>
-          <Badge
-            
-            colorScheme="blue"
-            borderRadius={"full"}
-            variant="subtle"
-            fontWeight={500}
-            px={2}
-          >
-            SMTP
-          </Badge>
         </HStack>
 
         <Grid templateColumns={{ base: "1fr", md: "1fr 1fr" }} gap={4}>
@@ -604,36 +595,23 @@ const TabNav = ({ active, onChange, tabs = DEFAULT_TABS }) => (
           display="flex"
           alignItems="center"
           gap={2}
-          fontSize="13px"
+          fontSize="15px"
           fontWeight={isActive ? "600" : "500"}
-          color={isActive ? "blue.500" : "gray.500"}
+          color={isActive ? "blue.500" : "gray.600"}
           borderBottomWidth="2px"
           borderBottomColor={isActive ? "blue.300" : "transparent"}
           bg="transparent"
           cursor="pointer"
           whiteSpace="nowrap"
           transition="all 0.15s"
-          _hover={{ color: "gray.700" }}
-          mb="-0.5px"
-        >
-          <Icon size={13} />
+          _hover={{ color: "blue.600" }}
+          >
+          <Icon size={15} />
           {label}
         </Box>
       );
     })}
   </HStack>
-  // <Tab>
-  //   <TabList>
-  //     {tabs.map(({ id, label, icon: Icon }) => {
-  //       return (
-  //         <Tab key={id} onClick={() => onChange(id)}>
-  //           <Icon size={13} />
-  //           {label}
-  //         </Tab>
-  //       );
-  //     })}
-  //   </TabList>
-  // </Tab>
 );
 
 // ─── GeneralTab ───────────────────────────────────────────────────────────────
@@ -851,7 +829,7 @@ const DataRetentionTab = ({
       <Card {...CARD_PROPS}>
         <CardBody px={5} py={5}>
           <SectionHeader>Retention Policy</SectionHeader>
-          <HStack spacing={5} align="stretch">
+          <Flex direction={{ base: "column", lg: "row" }} gap={5} align="flex-start">
             {/* Retention field */}
             <FormControl isInvalid={Boolean(retentionError)}>
               <FormLabel {...FORM_LABEL_PROPS}>
@@ -1057,7 +1035,7 @@ const DataRetentionTab = ({
                 poll tick
               </Text>
             </FormControl>
-          </HStack>
+          </Flex>
         </CardBody>
       </Card>
 
@@ -1487,10 +1465,10 @@ const CountryCodesTab = ({ loadNotifications }) => {
       <Card {...CARD_PROPS}>
         <CardBody px={5} py={5}>
           <SectionHeader>Bulk Upload via CSV</SectionHeader>
-          <Text fontSize="11px" color="gray.500" mb={4}>
+          {/* <Text fontSize="11px" color="gray.500" mb={4}>
             Accepted formats: with header <code>code,country_name</code> or
             headerless (col 1 = code, col 2 = name).
-          </Text>
+          </Text> */}
           <VStack spacing={4} align="stretch">
            <FormControl>
   <FormLabel {...FORM_LABEL_PROPS}>CSV File</FormLabel>
@@ -1781,7 +1759,7 @@ const NotificationsTab = ({ settings, updateSetting }) => {
       {/* Notification event toggles */}
       <Card {...CARD_PROPS}>
         <CardBody px={5} py={5}>
-          <SectionHeader>Event Triggers</SectionHeader>
+          <SectionHeader>Notification Events</SectionHeader>
           <Box>
             {NOTIFY_TOGGLES.map(({ key, label }) => (
               <ToggleRow
@@ -1808,7 +1786,7 @@ const NotificationsTab = ({ settings, updateSetting }) => {
             <Box>
               <SectionHeader>Live Inbox</SectionHeader>
               {unreadCount > 0 && (
-                <Text fontSize="11px" color="gray.400" mt={1}>
+                <Text fontSize="12px" color="gray.500" mt={1}>
                   {unreadCount} unread
                 </Text>
               )}
@@ -1817,7 +1795,7 @@ const NotificationsTab = ({ settings, updateSetting }) => {
               <Button
                 size="sm"
                 onClick={handleCreateTestNotification}
-                fontSize="12px"
+                fontSize="13px"
                 fontWeight="400"
                 color="gray.600"
                 borderWidth="0.5px"
@@ -1826,7 +1804,7 @@ const NotificationsTab = ({ settings, updateSetting }) => {
                 borderRadius="8px"
                 height="30px"
                 px={3}
-                _hover={{ bg: "gray.50" }}
+                _hover={{ bg: "blue.50" }}
                 boxShadow="none"
               >
                 Send test
@@ -1835,13 +1813,13 @@ const NotificationsTab = ({ settings, updateSetting }) => {
                 <Button
                   size="sm"
                   onClick={handleMarkAllRead}
-                  fontSize="12px"
+                  fontSize="13px"
                   fontWeight="400"
                   color="green.500"
                   variant="outline"
                   height="30px"
                   px={3}
-                  _hover={{ bg: "gray.50" }}
+                  _hover={{ bg: "blue.50" }}
                 >
                   Mark all read
                 </Button>
@@ -1966,10 +1944,10 @@ const EmailSettingsTab = ({ settings, updateSetting }) => {
             gap={3}
           >
             <Box>
-              <Text fontSize="13px" fontWeight="500" color="gray.700" mb="2px">
+              <Text fontSize="15px" fontWeight="500" color="gray.700" mb="2px">
                 Use same SMTP settings for all profiles
               </Text>
-              <Text fontSize="11px" color="gray.400">
+              <Text fontSize="13px" color="gray.500">
                 When enabled, saving any email card copies that SMTP
                 configuration to billing, reports, rates, and management.
               </Text>
@@ -2548,25 +2526,37 @@ const BillingSettingsTab = () => {
         </CardBody>
       </Card>
 
-      
-       {profiles.length === 0 ? (
-  <Text textAlign="center" fontSize="13px" color="gray.500">
-    No billing classes defined yet.
-  </Text>
-) : (
-  <Grid templateColumns={{ base: "1fr", md: "repeat(2, 1fr)" }} gap={4}>
-    {profiles.map((p) => (
-      <Box key={p.tag}>
-        <BillingProfileCard profile={p} profiles={profiles} onSaved={loadProfiles} />
-      </Box>
-    ))}
-  </Grid>
-)}
+      {loadingProfiles ? (
+        <Box py={12} textAlign="center">
+          <Spinner size="sm" color="blue.400" />
+        </Box>
+      ) : profiles.length === 0 ? (
+        <Text textAlign="center" fontSize="13px" color="gray.500">
+          No billing classes defined yet.
+        </Text>
+      ) : (
+        <Grid templateColumns={{ base: "1fr", md: "repeat(2, 1fr)" }} gap={4}>
+          {profiles.map((p) => (
+            <Box key={p.tag}>
+              <BillingProfileCard profile={p} profiles={profiles} onSaved={loadProfiles} />
+            </Box>
+          ))}
+        </Grid>
+      )}
     </VStack>
   );
 };
 
 // ─── Settings (root) ──────────────────────────────────────────────────────────
+
+const TabLoadingFallback = () => (
+  <Box py={20} textAlign="center">
+    <Spinner size="md" color="blue.400" thickness="2px" />
+    <Text mt={3} fontSize="13px" color="gray.400">
+      Loading settings…
+    </Text>
+  </Box>
+);
 
 const Settings = () => {
   const notify = useNotify();
@@ -2806,19 +2796,6 @@ const Settings = () => {
     }
   };
 
-  const noopLoadNotifications = useCallback(async () => {}, []);
-
-  if (loading) {
-    return (
-      <Box py={20} textAlign="center">
-        <Spinner size="md" color="blue.400" thickness="2px" />
-        <Text mt={3} fontSize="13px" color="gray.400">
-          Loading settings…
-        </Text>
-      </Box>
-    );
-  }
-
   return (
     <VStack spacing={0} align="stretch">
       <PageNavBar
@@ -2850,64 +2827,86 @@ const Settings = () => {
           </HStack>
         }
       />
-      
+
       <TabNav active={activeTab} onChange={handleTabChange} tabs={buildTabsFromSections(sections)} />
-     
+
       <Box>
         {/* General — always mounted */}
         <Box display={activeTab === "general" ? "block" : "none"}>
-          <GeneralTab settings={settings} updateSetting={updateSetting} />
+          {loading ? (
+            <TabLoadingFallback />
+          ) : (
+            <GeneralTab settings={settings} updateSetting={updateSetting} />
+          )}
         </Box>
 
         {/* Data Retention — lazy mount on first visit */}
         {visitedTabs.has("retention") && (
           <Box display={activeTab === "retention" ? "block" : "none"}>
-            <DataRetentionTab
-              settings={settings}
-              retentionDisplay={retentionDisplay}
-              setRetentionDisplay={setRetentionDisplay}
-              retentionError={retentionError}
-              setRetentionError={setRetentionError}
-              pollingDisplay={pollingDisplay}
-              setPollingDisplay={setPollingDisplay}
-              pollingError={pollingError}
-              setPollingError={setPollingError}
-              updateSetting={updateSetting}
-              setIsDirty={setIsDirty}
-              loadNotifications={refreshNotifications}
-            />
+            {loading ? (
+              <TabLoadingFallback />
+            ) : (
+              <DataRetentionTab
+                settings={settings}
+                retentionDisplay={retentionDisplay}
+                setRetentionDisplay={setRetentionDisplay}
+                retentionError={retentionError}
+                setRetentionError={setRetentionError}
+                pollingDisplay={pollingDisplay}
+                setPollingDisplay={setPollingDisplay}
+                pollingError={pollingError}
+                setPollingError={setPollingError}
+                updateSetting={updateSetting}
+                setIsDirty={setIsDirty}
+                loadNotifications={refreshNotifications}
+              />
+            )}
           </Box>
         )}
 
-        {/* Country Codes — lazy mount on first visit */}
+        {/* Billing Settings — lazy mount on first visit */}
         {visitedTabs.has("billing") && (
           <Box display={activeTab === "billing" ? "block" : "none"}>
-            <BillingSettingsTab />
+            {loading ? <TabLoadingFallback /> : <BillingSettingsTab />}
           </Box>
         )}
 
         {/* Country Codes — lazy mount on first visit */}
         {visitedTabs.has("codes") && (
           <Box display={activeTab === "codes" ? "block" : "none"}>
-            <CountryCodesTab loadNotifications={refreshNotifications} />
+            {loading ? (
+              <TabLoadingFallback />
+            ) : (
+              <CountryCodesTab loadNotifications={refreshNotifications} />
+            )}
           </Box>
         )}
 
         {/* Notifications — lazy mount on first visit */}
         {visitedTabs.has("notifs") && (
           <Box display={activeTab === "notifs" ? "block" : "none"}>
-            <NotificationsTab
-              settings={settings}
-              updateSetting={updateSetting}
-            />
+            {loading ? (
+              <TabLoadingFallback />
+            ) : (
+              <NotificationsTab
+                settings={settings}
+                updateSetting={updateSetting}
+              />
+            )}
           </Box>
         )}
+
+        {/* System Emails — lazy mount on first visit */}
         {visitedTabs.has("email") && (
           <Box display={activeTab === "email" ? "block" : "none"}>
-            <EmailSettingsTab
-              settings={settings}
-              updateSetting={updateSetting}
-            />
+            {loading ? (
+              <TabLoadingFallback />
+            ) : (
+              <EmailSettingsTab
+                settings={settings}
+                updateSetting={updateSetting}
+              />
+            )}
           </Box>
         )}
       </Box>

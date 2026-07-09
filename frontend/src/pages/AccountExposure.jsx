@@ -6,46 +6,55 @@ import {
   Card,
   CardBody,
   Flex,
-  Spinner,
   Menu,
   MenuButton,
   MenuList,
   MenuItem,
-  Divider,
   Text,
   VStack,
+  Drawer,
+  DrawerBody,
+  DrawerHeader,
+  DrawerOverlay,
+  DrawerContent,
+  DrawerCloseButton,
+  Tabs,
+  TabList,
+  TabPanels,
+  Tab,
+  TabPanel,
 } from "@chakra-ui/react";
-import { ChevronDownIcon, DownloadIcon } from "@chakra-ui/icons";
-// import {FiFileMinus, FiFile} from "react-icons/fi";
+import { ChevronDownIcon, DownloadIcon, SearchIcon } from "@chakra-ui/icons";
 import { FaFileExcel, FaFileCsv } from "react-icons/fa";
 import { MemoizedSelect as Select } from "../components/memoizedinput/memoizedinput";
 import useNotify from "../utils/notify";
-import { SearchIcon } from "@chakra-ui/icons";
-import DateRangePicker from "../components/formats/DateRangepicker";
 import PageNavBar from "../components/PageNavBar";
-import { fetchAllAccountExposure, fetchUsers } from "../utils/api";
 import DataTable from "../components/DataTable";
 import { useAuth } from "../context/AuthContext";
-import { exportAccountExposure } from "../utils/api";
-
+import {
+  fetchExposureAuditTrail,
+  fetchExposureHistory,
+  fetchAllAccountExposure,
+  fetchUsers,
+  exportAccountExposure,
+} from "../utils/api";
+import { FiClock } from "react-icons/fi";
 const formatAmount = (amount) =>
   Number(amount || 0).toLocaleString("en-US", {
     minimumFractionDigits: 4,
     maximumFractionDigits: 4,
   });
 
-const parseDateString = (value) => {
-  if (!value) return null;
-  const parsed = new Date(`${value}T00:00:00`);
-  return Number.isNaN(parsed.getTime()) ? null : parsed;
+const formatSnapshotDate = (value) => {
+  if (!value) return "-";
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? String(value) : d.toLocaleDateString();
 };
 
-const formatDateToYMD = (date) => {
-  if (!date) return "";
-  const y = date.getFullYear();
-  const m = `${date.getMonth() + 1}`.padStart(2, "0");
-  const d = `${date.getDate()}`.padStart(2, "0");
-  return `${y}-${m}-${d}`;
+const formatDateTime = (value) => {
+  if (!value) return "-";
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? String(value) : d.toLocaleString();
 };
 
 const accountRoleLabel = {
@@ -53,41 +62,163 @@ const accountRoleLabel = {
   vendor: "Vendor",
   both: "Bilateral",
 };
-const COLUMNS = [
+
+const HISTORY_RANGE_OPTIONS = [
+  { value: "7", label: "Last 7 days" },
+  { value: "30", label: "Last 30 days" },
+  { value: "90", label: "Last 90 days" },
+];
+
+// ── Drawer tables use DataTable too, but are small in-memory lists (≤500
+// rows), so they're rendered client-side — no serverPagination prop.
+const AUDIT_COLUMNS = [
+  {
+    key: "eventType",
+    header: "Event",
+    render: (value) => (
+      <Text fontSize="12px" fontWeight="500" color="gray.700">
+        {value}
+      </Text>
+    ),
+  },
+  {
+    key: "deltaAr",
+    header: "Δ Acc. Receivable ",
+    isNumeric: true,
+    render: (value) => (
+      <Text fontSize="12px" textAlign="right" fontVariantNumeric="tabular-nums">
+        {formatAmount(value)}
+      </Text>
+    ),
+  },
+  {
+    key: "deltaAp",
+    header: "Δ Acc Payavble",
+    isNumeric: true,
+    render: (value) => (
+      <Text fontSize="12px" textAlign="right" fontVariantNumeric="tabular-nums">
+        {formatAmount(value)}
+      </Text>
+    ),
+  },
+  {
+    key: "createdAt",
+    header: "Date",
+    render: (value) => (
+      <Text fontSize="12px" color="gray.500">
+        {formatDateTime(value)}
+      </Text>
+    ),
+  },
+];
+
+const HISTORY_COLUMNS = [
+  {
+    key: "snapshotDate",
+    header: "Date",
+    render: (value) => (
+      <Text fontSize="12px" color="gray.700">
+        {formatSnapshotDate(value)}
+      </Text>
+    ),
+  },
+  {
+    key: "arExposure",
+    header: "AR",
+    isNumeric: true,
+    render: (value) => (
+      <Text fontSize="12px" textAlign="right" fontVariantNumeric="tabular-nums">
+        {formatAmount(value)}
+      </Text>
+    ),
+  },
+  {
+    key: "apExposure",
+    header: "AP",
+    isNumeric: true,
+    render: (value) => (
+      <Text fontSize="12px" textAlign="right" fontVariantNumeric="tabular-nums">
+        {formatAmount(value)}
+      </Text>
+    ),
+  },
+  {
+    key: "unbilledCustomerUsage",
+    header: "Unbilled (Cust)",
+    isNumeric: true,
+    render: (value) => (
+      <Text fontSize="12px" textAlign="right" color="gray.500" fontVariantNumeric="tabular-nums">
+        {formatAmount(value)}
+      </Text>
+    ),
+  },
+  {
+    key: "unbilledVendorUsage",
+    header: "Unbilled (Vend)",
+    isNumeric: true,
+    render: (value) => (
+      <Text fontSize="12px" textAlign="right" color="gray.500" fontVariantNumeric="tabular-nums">
+        {formatAmount(value)}
+      </Text>
+    ),
+  },
+  {
+    key: "netExposure",
+    header: "Net",
+    isNumeric: true,
+    render: (value) => (
+      <Text
+        fontSize="12px"
+        textAlign="right"
+        fontWeight="600"
+        fontVariantNumeric="tabular-nums"
+        color={value > 0 ? "green.700" : value < 0 ? "red.600" : "gray.500"}
+      >
+        {formatAmount(value)}
+      </Text>
+    ),
+  },
+];
+
+// Main list COLUMNS depends on openAuditTrail (component-scoped), so it's
+// built via a factory and memoized inside the component.
+const buildColumns = (openAuditTrail) => [
   {
     key: "accountName",
     header: "Account",
     minWidth: "250px",
-    render: (value, row) => (
-        <Text fontWeight="500" fontSize="14px" color="gray.800">
-          {value}
-        </Text>
+    render: (value) => (
+      <Text fontWeight="500" fontSize="14px" color="gray.800">
+        {value}
+      </Text>
     ),
   },
   {
     key: "accountRole",
     header: "Role",
-    render: (value, row) => ( <Badge
-          borderRadius="full"
-          px="8px"
-          py="2px"
-          fontWeight="500"
-          fontSize="13px"
-          colorScheme={
-            row.accountRole === "customer"
-              ? "green"
-              : row.accountRole === "vendor"
+    render: (value, row) => (
+      <Badge
+        borderRadius="full"
+        px="8px"
+        py="3px"
+        fontWeight="600"
+        fontSize="13px"
+        bg={
+          row.accountRole === "customer"
+            ? "green"
+            : row.accountRole === "vendor"
+              ? "orange"
+              : row.accountRole === "both"
                 ? "blue"
-                : row.accountRole === "both"
-                  ? "purple"
-                  : "gray"
-          }
-          textTransform="none"
-        >
-          {accountRoleLabel[row.accountRole] || "-"}
-        </Badge>),
+                : "gray"
+        }
+        color={"white"}
+        textTransform="none"
+      >
+        {accountRoleLabel[row.accountRole] || "-"}
+      </Badge>
+    ),
   },
- 
   {
     key: "netAmount",
     header: "Net Exposure",
@@ -105,7 +236,6 @@ const COLUMNS = [
         }
         fontVariantNumeric="tabular-nums"
       >
-        {" "}
         ${formatAmount(value)}
       </Text>
     ),
@@ -116,17 +246,18 @@ const COLUMNS = [
     render: (value) => {
       const map = {
         receivable: { label: "Receivable", color: "green" },
-        payable: { label: "Payable", color: "red" },
-        balanced: { label: "Balanced", color: "gray" },
+        payable: { label: "Payable", color: "orange" },
+        balanced: { label: "Balanced", color: "gray " },
       };
       const badge = map[value] || map.balanced;
       return (
         <Badge
-          colorScheme={badge.color}
+          bg={badge.color}
           fontSize="13px"
-          fontWeight="500"
+          fontWeight="600"
           px={3}
-          py="2px"
+          py="3px"
+          color="white"
           borderRadius="full"
           textTransform="none"
         >
@@ -135,6 +266,23 @@ const COLUMNS = [
       );
     },
   },
+  {
+    key: "auditAction",
+    header: "Details",
+    render: (_value, row) => (
+     <Button
+  leftIcon={<FiClock />}
+  size="xs"
+  variant="ghost"
+  colorScheme="blue"
+  onClick={() => openAuditTrail(row)}
+  isDisabled={!row.accountId}
+  title={!row.accountId ? "History unavailable" : ""}
+>
+  View History
+</Button>
+    ),
+  },
 ];
 
 const PAGE_SIZE = 10;
@@ -142,12 +290,7 @@ const PAGE_SIZE = 10;
 const AccountExposure = () => {
   const { user } = useAuth();
   const toast = useNotify();
-  const today = new Date();
-  const yesterday = new Date();
-  yesterday.setDate(today.getDate() - 1);
 
-  const [startDate, setStartDate] = useState(formatDateToYMD(yesterday));
-  const [endDate, setEndDate] = useState(formatDateToYMD(today));
   const [loading, setLoading] = useState(false);
   const [accountOwners, setAccountOwners] = useState([]);
   const [ownersLoading, setOwnersLoading] = useState(false);
@@ -155,18 +298,23 @@ const AccountExposure = () => {
   const [data, setData] = useState([]);
   const isAdmin = user?.role === "admin";
   const [exporting, setExporting] = useState(false);
-  const [pagination, setPagination] = useState({
-    total: 0,
-    page: 1,
-    totalPages: 1,
-  });
+  const [pagination, setPagination] = useState({ total: 0, page: 1, totalPages: 1 });
   const [hasCalculated, setHasCalculated] = useState(false);
+
+  // ── Drawer state (Events + Daily History) ──────────────────────────────
+  const [auditDrawerOpen, setAuditDrawerOpen] = useState(false);
+  const [auditAccount, setAuditAccount] = useState(null);
+  const [auditData, setAuditData] = useState([]);
+  const [auditLoading, setAuditLoading] = useState(false);
+  const [historyData, setHistoryData] = useState([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyDays, setHistoryDays] = useState("30");
 
   const handleExport = async (format) => {
     if (!hasCalculated || data.length === 0) {
       toast({
         title: "No data to export",
-        description: "Please calculate account exposure first.",
+        description: "Please load account exposure first.",
         status: "warning",
         duration: 3000,
         isClosable: true,
@@ -176,7 +324,7 @@ const AccountExposure = () => {
 
     setExporting(true);
     try {
-      const filename = `Account_Exposure_${startDate}_to_${endDate}`;
+      const filename = `Account_Exposure_${new Date().toISOString().slice(0, 10)}`;
 
       const dataToExport = data.map((row) => ({
         accountName: row.accountName,
@@ -189,13 +337,7 @@ const AccountExposure = () => {
               : 0,
       }));
 
-      await exportAccountExposure({
-        data: dataToExport,
-        format,
-        filename,
-        startDate,
-        endDate,
-      });
+      await exportAccountExposure({ data: dataToExport, format, filename });
 
       toast({
         title: "Export Complete",
@@ -217,28 +359,21 @@ const AccountExposure = () => {
     }
   };
 
+  // Non-admin: user identity comes straight from auth context — locked,
+  // pre-selected, never editable.
   const loadAccountOwners = useCallback(async () => {
     if (!user) return;
 
     if (user.role !== "admin") {
-      // Non-admin: set only themselves, pre-select their id
-      setAccountOwners([
-        {
-          id: user.id,
-          first_name: user.firstName,
-          last_name: user.lastName,
-        },
-      ]);
+      setAccountOwners([{ id: user.id, first_name: user.firstName, last_name: user.lastName }]);
       setSelectedOwner(String(user.id));
       return;
     }
 
     setOwnersLoading(true);
     try {
-      const data = await fetchUsers();
-      if (Array.isArray(data)) {
-        setAccountOwners(data);
-      }
+      const result = await fetchUsers();
+      if (Array.isArray(result)) setAccountOwners(result);
     } catch (error) {
       toast({
         title: "Error loading account owners",
@@ -254,42 +389,28 @@ const AccountExposure = () => {
 
   useEffect(() => {
     if (user) loadAccountOwners();
-  }, [user]);
+  }, [user, loadAccountOwners]);
 
   const ownerOptions = useMemo(() => {
     const options = accountOwners.map((u) => ({
       value: String(u.id),
       label: `${String(u.first_name).trim()} ${String(u.last_name).trim()}`,
     }));
-    return isAdmin
-      ? [{ value: "", label: "All Account Owners" }, ...options]
-      : options;
+    return isAdmin ? [{ value: "", label: "All Account Owners" }, ...options] : options;
   }, [accountOwners, isAdmin]);
 
   const fetchPage = async (pg = 1) => {
-    if (startDate && endDate && new Date(startDate) > new Date(endDate)) {
-      toast({
-        title: "Invalid date range",
-        description: "Start date cannot be after end date",
-        status: "warning",
-        duration: 3000,
-        isClosable: true,
-      });
-      return;
-    }
-
     try {
       setLoading(true);
+      // Only accountOwner/page/limit go to the backend — it resolves which
+      // accounts belong to that owner and merges live exposure itself.
       const result = await fetchAllAccountExposure({
         accountOwner: selectedOwner || undefined,
-        startDate: startDate || undefined,
-        endDate: endDate || undefined,
         page: pg,
         limit: PAGE_SIZE,
       });
 
-      if (!result?.success)
-        throw new Error(result?.error || "Failed to fetch exposure");
+      if (!result?.success) throw new Error(result?.error || "Failed to fetch exposure");
 
       setData(result.data || []);
       setPagination(result.pagination || { total: 0, page: pg, totalPages: 1 });
@@ -307,15 +428,76 @@ const AccountExposure = () => {
     }
   };
 
-  const handleCalculate = () => fetchPage(1);
-
+  const handleLoad = () => fetchPage(1);
   const handlePageChange = (pg) => fetchPage(pg);
+
+  const loadHistory = useCallback(
+    async (accountId, days) => {
+      setHistoryLoading(true);
+      try {
+        const result = await fetchExposureHistory(accountId, { days: Number(days) });
+        const rows = Array.isArray(result) ? result : (result?.data ?? []);
+        setHistoryData(rows);
+      } catch (err) {
+        toast({
+          title: "Failed to load exposure history",
+          description: err.message,
+          status: "error",
+          duration: 3000,
+          isClosable: true,
+        });
+      } finally {
+        setHistoryLoading(false);
+      }
+    },
+    [toast],
+  );
+
+  const openAuditTrail = useCallback(
+    async (row) => {
+      if (!row?.accountId) return;
+      setAuditAccount(row);
+      setAuditDrawerOpen(true);
+      setAuditData([]);
+      setHistoryData([]);
+      setAuditLoading(true);
+
+      try {
+        const result = await fetchExposureAuditTrail(row.accountId, { limit: 50 });
+        const rows = Array.isArray(result) ? result : (result?.data ?? []);
+        setAuditData(rows);
+      } catch (err) {
+        toast({
+          title: "Failed to load audit trail",
+          description: err.message,
+          status: "error",
+          duration: 3000,
+          isClosable: true,
+        });
+      } finally {
+        setAuditLoading(false);
+      }
+
+      loadHistory(row.accountId, historyDays);
+    },
+    [toast, loadHistory, historyDays],
+  );
+
+  const handleHistoryRangeChange = (e) => {
+    const days = e.target.value;
+    setHistoryDays(days);
+    if (auditAccount?.accountId) {
+      loadHistory(auditAccount.accountId, days);
+    }
+  };
+
+  const COLUMNS = useMemo(() => buildColumns(openAuditTrail), [openAuditTrail]);
 
   return (
     <Box>
       <PageNavBar
         title="Account Exposure"
-        description="CDR-based exposure summary for all accounts"
+        description="Live AR/AP exposure per account"
         mb={5}
         rightContent={
           <Menu>
@@ -331,16 +513,10 @@ const AccountExposure = () => {
               Export
             </MenuButton>
             <MenuList minW="160px">
-              <MenuItem
-                icon={<FaFileCsv />}
-                onClick={() => handleExport("csv")}
-              >
+              <MenuItem icon={<FaFileCsv />} onClick={() => handleExport("csv")}>
                 Export as CSV
               </MenuItem>
-              <MenuItem
-                icon={<FaFileExcel />}
-                onClick={() => handleExport("excel")}
-              >
+              <MenuItem icon={<FaFileExcel />} onClick={() => handleExport("excel")}>
                 Export as Excel
               </MenuItem>
             </MenuList>
@@ -348,71 +524,34 @@ const AccountExposure = () => {
         }
       />
 
-      {/* Filter Bar */}
-      <Card
-        mb={4}
-        bg="white"
-        borderWidth="0.5px"
-        borderColor="gray.200"
-        borderRadius="10px"
-        boxShadow="none"
-      >
-        <CardBody py={3} px={{base: 2, md: 4}}>
-          <Flex align="flex-end" gap={{base: 3, md: 6}} flexWrap="wrap">
+      <Card mb={4} bg="white" borderWidth="0.5px" borderColor="gray.200" borderRadius="10px" boxShadow="none">
+        <CardBody py={3} px={{ base: 2, md: 4 }}>
+          <Flex align="flex-end" gap={{ base: 3, md: 6 }} flexWrap="wrap">
             <VStack align="start" spacing={1}>
-            <Text
-              display={{ base: "none", md: "block" }}
-              fontSize="10px"
-              fontWeight="600"
-              color="gray.500"
-              textTransform="uppercase"
-              whiteSpace="nowrap"
-            >
-              Account Owners
-            </Text>
-            <Select
-              size="sm"
-              value={selectedOwner}
-              onChange={(e) => {
-                setSelectedOwner(e.target.value);
-                setSelectedAccount("all");
-              }}
-              isDisabled={ownersLoading || !isAdmin} // ← non-admin locked
-            >
-              {ownerOptions.map((o) => (
-                <option key={o.value} value={o.value}>
-                  {o.label}
-                </option>
-              ))}
-            </Select>
+              <Text
+                display={{ base: "none", md: "block" }}
+                fontSize="10px"
+                fontWeight="600"
+                color="gray.500"
+                textTransform="uppercase"
+                whiteSpace="nowrap"
+              >
+                Account Owners
+              </Text>
+              <Select
+                size="sm"
+                value={selectedOwner}
+                onChange={(e) => setSelectedOwner(e.target.value)}
+                isDisabled={ownersLoading || !isAdmin}
+              >
+                {ownerOptions.map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
+                  </option>
+                ))}
+              </Select>
             </VStack>
-            <VStack align="start" spacing={1}>
-            <Text
-              display={{ base: "none", md: "block" }}
-              fontSize="10px"
-              fontWeight="600"
-              color="gray.500"
-              textTransform="uppercase"
-              whiteSpace="nowrap"
-            >
-              Date Range
-            </Text>
 
-            <DateRangePicker
-              value={{
-                startDate: parseDateString(startDate),
-                endDate: parseDateString(endDate),
-              }}
-              onChange={(range) => {
-                setStartDate(formatDateToYMD(range?.startDate));
-                setEndDate(formatDateToYMD(range?.endDate));
-                setData([]);
-                setHasCalculated(false);
-              }}
-              placeholder="Select date range"
-              inputProps={{ minW: "150px", maxW: "300px", size: "sm", w: {base: "150px", md: "250px"} }}
-            />
-            </VStack>
             <Button
               size="sm"
               bg="blue.500"
@@ -420,24 +559,23 @@ const AccountExposure = () => {
               _hover={{ bg: "blue.600" }}
               _active={{ bg: "blue.700" }}
               leftIcon={<SearchIcon boxSize="11px" />}
-              onClick={handleCalculate}
+              onClick={handleLoad}
               isLoading={loading}
-              loadingText="Calculating..."
+              loadingText="Loading..."
               height="34px"
               px={5}
               borderRadius="8px"
               fontWeight="500"
               fontSize="13px"
               boxShadow="none"
-              isDisabled={loading || ownersLoading || (!startDate && !endDate)}
+              isDisabled={loading || ownersLoading}
             >
-              Calculate
+              Load Exposure
             </Button>
 
             {hasCalculated && !loading && (
               <Text fontSize="13px" color="gray.500">
-                {pagination.total} accounts · page {pagination.page} of{" "}
-                {pagination.totalPages}
+                {pagination.total} accounts · page {pagination.page} of {pagination.totalPages}
               </Text>
             )}
           </Flex>
@@ -446,11 +584,7 @@ const AccountExposure = () => {
 
       <DataTable
         isLoading={loading}
-        emptyMessage={
-          hasCalculated
-            ? "No accounts found for the selected date range."
-            : "Calculate account exposure to see results."
-        }
+        emptyMessage={hasCalculated ? "No accounts found." : "Click Load Exposure to see results."}
         columns={COLUMNS}
         data={data}
         serverPagination
@@ -463,6 +597,60 @@ const AccountExposure = () => {
         height={{ base: "calc(100vh - 400px)", md: "calc(100vh - 280px)" }}
         rowactions={false}
       />
+
+      <Drawer isOpen={auditDrawerOpen} placement="right" onClose={() => setAuditDrawerOpen(false)} size="lg">
+        <DrawerOverlay />
+        <DrawerContent>
+          <DrawerCloseButton />
+          <DrawerHeader fontSize="16px">{auditAccount?.accountName} ({auditAccount?.accountId})</DrawerHeader>
+          <DrawerBody p={0}>
+            <Tabs colorScheme="blue" size="sm">
+              <TabList px={4}>
+                <Tab>Events</Tab>
+                <Tab>Daily History</Tab>
+              </TabList>
+              <TabPanels>
+                {/* ── EVENTS TAB — audit ledger (invoices/payments only) ── */}
+                <TabPanel px={4}>
+                  <DataTable
+                    isLoading={auditLoading}
+                    emptyMessage="No audit events found."
+                    columns={AUDIT_COLUMNS}
+                    data={auditData}
+                    pageSize={25}
+                    striped
+                    rowactions={false}
+                    height="calc(100vh - 260px)"
+                  />
+                </TabPanel>
+
+                {/* ── DAILY HISTORY TAB — nightly snapshot trend ── */}
+                <TabPanel px={4}>
+                  <Flex justify="flex-end" mb={3}>
+                    <Select size="xs" w="140px" value={historyDays} onChange={handleHistoryRangeChange}>
+                      {HISTORY_RANGE_OPTIONS.map((o) => (
+                        <option key={o.value} value={o.value}>
+                          {o.label}
+                        </option>
+                      ))}
+                    </Select>
+                  </Flex>
+
+                  <DataTable
+                    isLoading={historyLoading}
+                    emptyMessage="No snapshot history found for this range."
+                    columns={HISTORY_COLUMNS}
+                    data={historyData}
+                    striped
+                    rowactions={false}
+                    height="calc(100vh - 300px)"
+                  />
+                </TabPanel>
+              </TabPanels>
+            </Tabs>
+          </DrawerBody>
+        </DrawerContent>
+      </Drawer>
     </Box>
   );
 };

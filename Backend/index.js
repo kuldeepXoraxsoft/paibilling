@@ -32,10 +32,20 @@ require('./models/Vendorinvoice');
 require('./models/SystemSetting');
 require('./models/Notification');
 require('./models/CustomerRate');
+require('./models/AccountExposure');
+require('./models/AccountExposureSnapshot');
+require('./models/AccountExposureAudit');
+
+// ── Worker registration ─────────────────────────────────────────────────────
+require("./workers/cdrAggregationWorker");
+require("./workers/nightlySnapshotWorker");
+const { scheduleExposureJobs } = require("./schedulers/exposureScheduler");
+scheduleExposureJobs();
 require('./workers/invoiceEmailWorker');
 
 // ── Route imports ────────────────────────────────────────────────────────────
 const accountRoutes        = require('./routes/accounts');
+const exposureRoutes      = require('./routes/exposure');
 const cdrRoutes            = require('./routes/cdr');
 const reportRoutes         = require('./routes/reports');
 const billingRoutes        = require('./routes/billing');
@@ -93,6 +103,7 @@ ensureDirSync(accountDocumentUploadDir);
 app.use('/api/auth',            authRoutes);
 app.use('/api/users',           authMiddleware, userRoutes);
 app.use('/api/accounts',        authMiddleware, accountRoutes);
+app.use('/api/exposure',        authMiddleware, exposureRoutes);
 app.use('/api/customers',       authMiddleware, accountRoutes);
 app.use('/api/customer',        authMiddleware, accountRoutes);
 app.use('/api/cdr',             authMiddleware, cdrRoutes);

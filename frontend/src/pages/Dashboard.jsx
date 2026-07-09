@@ -349,74 +349,75 @@ const Dashboard = () => {
             description="Real-time insights into CDRs, destinations and customers"
             rightContent={
               <Flex
-  w="full"
-  align="center"
-  justify={{ base: "space-between", md: "flex-end" }}
-  gap={2}
-  wrap="nowrap"
->
-  <Box
-    px={3}
-    py={2}
-    bg="gray.200"
-    borderRadius="md"
-    minW={0}
-    flex="1"
-  >
-    <Flex
-      align="center"
-      gap={3}
-      whiteSpace="nowrap"
-      overflow="hidden"
-    >
-      <Flex align="center" gap={2}>
-        <Icon as={FiCalendar} color="blue.400" />
-        <Text
-          fontSize="13px"
-          fontWeight="bold"
-          color="gray.600"
-          isTruncated
-        >
-          {formatInTimeZone(currentTime, "UTC", "MMM dd, yyyy")}
-        </Text>
-      </Flex>
+                w="full"
+                align="center"
+                justify={{ base: "space-between", md: "flex-end" }}
+                gap={2}
+                wrap="nowrap"
+              >
+                <Box
+                  px={3}
+                  py={2}
+                  bg="gray.200"
+                  borderRadius="md"
+                  minW={0}
+                  flex="1"
+                >
+                  <Flex
+                    align="center"
+                    gap={3}
+                    whiteSpace="nowrap"
+                    overflow="hidden"
+                  >
+                    <Flex align="center" gap={2}>
+                      <Icon as={FiCalendar} color="blue.400" />
+                      <Text
+                        fontSize="13px"
+                        fontWeight="bold"
+                        color="gray.600"
+                        isTruncated
+                      >
+                        {formatInTimeZone(currentTime, "UTC", "MMM dd, yyyy")}
+                      </Text>
+                    </Flex>
 
-      <Divider
-        orientation="vertical"
-        borderColor="gray.400"
-        h="20px"
-      />
+                    <Divider
+                      orientation="vertical"
+                      borderColor="gray.400"
+                      h="20px"
+                    />
 
-      <Flex align="center" gap={2}>
-        <Icon as={FiClock} color="blue.400" />
-        <Text
-          fontSize="13px"
-          fontWeight="bold"
-          color="gray.600"
-          isTruncated
-        >
-          {formatInTimeZone(currentTime, "UTC", "HH:mm:ss")} UTC
-        </Text>
-      </Flex>
-    </Flex>
-  </Box>
+                    <Flex align="center" gap={2}>
+                      <Icon as={FiClock} color="blue.400" />
+                      <Text
+                        fontSize="13px"
+                        fontWeight="bold"
+                        color="gray.600"
+                        isTruncated
+                      >
+                        {formatInTimeZone(currentTime, "UTC", "HH:mm:ss")} UTC
+                      </Text>
+                    </Flex>
+                  </Flex>
+                </Box>
 
-  <Select
-    value={timeRange}
-    onChange={(e) => setTimeRange(e.target.value)}
-    w={{ base: "110px", md: "150px" }}
-    flexShrink={0}
-    size="sm"
-    borderRadius="md"
-    border="1px solid"
-    borderColor="gray.300"
-    bg="gray.200"
-  >
-    <option value="today">Today</option>
-    <option value="week">Weekly</option>
-    <option value="biweekly">Biweekly</option>
-  </Select>
-</Flex>
+                <Select
+                  value={timeRange}
+                  onChange={(e) => setTimeRange(e.target.value)}
+                  w={{ base: "110px", md: "150px" }}
+                  flexShrink={0}
+                  size="sm"
+                  borderRadius="md"
+                  border="1px solid"
+                  borderColor="gray.300"
+                  bg="gray.200"
+                >
+                  <option value="today">Today</option>
+                  <option value="yesterday">Yesterday</option>
+                  <option value="week">Weekly</option>
+                  <option value="biweekly">Biweekly</option>
+                </Select>
+              </Flex>
             }
           />
 
@@ -896,7 +897,12 @@ const Dashboard = () => {
                             py={3}
                             _hover={{ bg: "gray.50" }}
                           >
-                            <HStack spacing={3} minW={0} flex={1} cursor="pointer">
+                            <HStack
+                              spacing={3}
+                              minW={0}
+                              flex={1}
+                              cursor="pointer"
+                            >
                               <Avatar
                                 bg="green.500"
                                 size="xs"

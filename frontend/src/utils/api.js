@@ -599,25 +599,13 @@ export const exportSOA = async (params) => {
 
 export const exportAccountExposure = async (params) => {
   try {
-    const response = await fetch(`${API_BASE_URL}/reports/export-exposure`, {
+    const blob = await fetchWithTokenRefresh(`${API_BASE_URL}/exposure/export`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...getAuthHeaders()
-      },
-      body: JSON.stringify(params)   // { data, format, filename, startDate, endDate }
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),   // { data, format, filename, startDate, endDate }
+      responseType: 'blob',
     });
 
-    if (response.status === 401) {
-      localStorage.removeItem('token');
-      localStorage.removeItem('user');
-      window.location.href = '/';
-      return;
-    }
-
-    if (!response.ok) throw new Error('Export failed');
-
-    const blob = await response.blob();
     const url  = window.URL.createObjectURL(blob);
     const a    = document.createElement('a');
     a.href     = url;
@@ -629,6 +617,136 @@ export const exportAccountExposure = async (params) => {
     return { success: true };
   } catch (error) {
     console.error('Error exporting account exposure:', error);
+    throw error;
+  }
+};
+
+export const fetchLiveExposure = async (accountId) => {
+  try {
+    return await fetchWithTokenRefresh(
+      `${API_BASE_URL}/exposure/${encodeURIComponent(accountId)}`
+    );
+  } catch (error) {
+    console.error('Error fetching live exposure:', error);
+    throw error;
+  }
+};
+
+export const fetchBulkLiveExposure = async (accountIds = []) => {
+  try {
+    return await fetchWithTokenRefresh(`${API_BASE_URL}/exposure/bulk`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ accountIds }),
+    });
+  } catch (error) {
+    console.error('Error fetching bulk live exposure:', error);
+    throw error;
+  }
+};
+
+export const fetchExposureAuditTrail = async (
+  accountId,
+  { limit = 50, offset = 0, eventType } = {}
+) => {
+  try {
+    const params = new URLSearchParams();
+    params.set('limit', String(limit));
+    params.set('offset', String(offset));
+    if (eventType) params.set('eventType', eventType);
+
+    return await fetchWithTokenRefresh(
+      `${API_BASE_URL}/exposure/${encodeURIComponent(accountId)}/audit?${params.toString()}`
+    );
+  } catch (error) {
+    console.error('Error fetching exposure audit trail:', error);
+    throw error;
+  }
+};
+
+export const fetchExposureHistory = async (accountId, { days = 30 } = {}) => {
+  try {
+    const params = new URLSearchParams();
+    params.set('days', String(days));
+
+    return await fetchWithTokenRefresh(
+      `${API_BASE_URL}/exposure/${encodeURIComponent(accountId)}/history?${params.toString()}`
+    );
+  } catch (error) {
+    console.error('Error fetching exposure history:', error);
+    throw error;
+  }
+};
+
+
+const getExposureKeysForAccount = (account = {}) =>
+  account?.accountId ? [String(account.accountId)] : [];
+
+const emptyExposureSummary = {
+  arExposure: 0,
+  apExposure: 0,
+  unbilledCustomerUsage: 0,
+  unbilledVendorUsage: 0,
+  receivableExposure: 0,
+  payableExposure: 0,
+  netExposure: 0,
+  lastUsageAggregationAt: null,
+  updatedAt: null,
+};
+
+const combineExposureSummaries = (summaries = []) => {
+  const combined = summaries.reduce(
+    (acc, item) => ({
+      arExposure: acc.arExposure + Number(item?.arExposure || 0),
+      apExposure: acc.apExposure + Number(item?.apExposure || 0),
+      unbilledCustomerUsage:
+        acc.unbilledCustomerUsage + Number(item?.unbilledCustomerUsage || 0),
+      unbilledVendorUsage:
+        acc.unbilledVendorUsage + Number(item?.unbilledVendorUsage || 0),
+      receivableExposure:
+        acc.receivableExposure + Number(item?.receivableExposure || 0),
+      payableExposure:
+        acc.payableExposure + Number(item?.payableExposure || 0),
+      netExposure: acc.netExposure + Number(item?.netExposure || 0),
+      lastUsageAggregationAt:
+        !acc.lastUsageAggregationAt ||
+        (item?.lastUsageAggregationAt &&
+          new Date(item.lastUsageAggregationAt) > new Date(acc.lastUsageAggregationAt))
+          ? item?.lastUsageAggregationAt || acc.lastUsageAggregationAt
+          : acc.lastUsageAggregationAt,
+      updatedAt:
+        !acc.updatedAt ||
+        (item?.updatedAt && new Date(item.updatedAt) > new Date(acc.updatedAt))
+          ? item?.updatedAt || acc.updatedAt
+          : acc.updatedAt,
+    }),
+    { ...emptyExposureSummary }
+  );
+
+  return {
+    ...combined,
+    arExposure: Number(combined.arExposure.toFixed(4)),
+    apExposure: Number(combined.apExposure.toFixed(4)),
+    unbilledCustomerUsage: Number(combined.unbilledCustomerUsage.toFixed(4)),
+    unbilledVendorUsage: Number(combined.unbilledVendorUsage.toFixed(4)),
+    receivableExposure: Number(combined.receivableExposure.toFixed(4)),
+    payableExposure: Number(combined.payableExposure.toFixed(4)),
+    netExposure: Number(combined.netExposure.toFixed(4)),
+  };
+};
+
+export const fetchAllAccountExposure = async ({ accountOwner, page = 1, limit = 10 } = {}) => {
+  try {
+    const params = new URLSearchParams();
+    if (accountOwner) params.set('accountOwner', accountOwner);
+    params.set('page', String(page));
+    params.set('limit', String(limit));
+
+    return await fetchWithTokenRefresh(`${API_BASE_URL}/exposure?${params.toString()}`);
+  } catch (error) {
+    console.error('Error fetching all account exposure:', error);
     throw error;
   }
 };
@@ -650,23 +768,7 @@ export const sendSOAEmail = async (params) => {
   }
 };
  
-export const fetchAllAccountExposure = async ({ accountOwner, startDate, endDate, page = 1, limit = 10 } = {}) => {
-  try {
-    const params = new URLSearchParams();
-    if (accountOwner) params.set('accountOwner', accountOwner);
-    if (startDate) params.set('startDate', startDate);
-    if (endDate)   params.set('endDate', endDate);
-    params.set('page',  String(page));
-    params.set('limit', String(limit));
 
-    return await fetchWithTokenRefresh(
-      `${API_BASE_URL}/reports/account-exposure/all?${params.toString()}`
-    );
-  } catch (error) {
-    console.error('Error fetching all account exposure:', error);
-    throw error;
-  }
-};
 
 // Billing APIs
 export const fetchInvoices = async (params = {}) => {
@@ -1694,4 +1796,3 @@ export const fetchCustomerRatesHistory = async (accountId, trunk = null) => {
     throw error;
   }
 };
-

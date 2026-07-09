@@ -1910,7 +1910,7 @@ const hasActiveFilters =
 
   const DashboardMetrics = React.memo(({ metrics, cardBg, borderColor, mutedColor }) => {
     const marginPct = metrics.totalRevenue > 0
-      ? ((metrics.totalMargin / metrics.totalRevenue) * 100).toFixed(6)
+      ? ((metrics.totalMargin / metrics.totalRevenue) * 100).toFixed(2)
       : "0.000000";
 
     return (

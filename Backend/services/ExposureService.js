@@ -1,55 +1,39 @@
-'use strict';
+"use strict";
 
-const { QueryTypes } = require('sequelize');
-const sequelize        = require('../config/db');
-const AccountExposureAudit = require('../models/AccountExposureAudit');
+const { QueryTypes }       = require("sequelize");
+const sequelize            = require("../config/db");
+const AccountExposureAudit = require("../models/AccountExposureAudit");
 
 /**
  * ExposureService
  *
- * Single source of truth for all account exposure changes.
+ * All exposure writes are a single atomic SQL upsert:
+ *   INSERT ... ON CONFLICT DO UPDATE ... RETURNING
  *
- * Design principles:
- *  1. Every write is a single atomic SQL upsert — no read-modify-write in JS.
- *  2. RETURNING gives us post-update balances in the same round trip —
- *     no second query needed for the audit log.
- *  3. lastUsageAggregationAt is updated inside the same upsert for CDR events,
- *     not in a separate UPDATE (fixes the race window in v2).
- *  4. Redis cache is write-through invalidated on every change.
- *     Cache failures are non-fatal — always falls back to DB.
- *  5. Every public method accepts an optional Sequelize transaction so callers
- *     can wrap exposure updates inside their own business transactions.
- *  6. Column names in raw SQL use lowercase (how pg driver returns them).
+ * This means:
+ *  - No read-modify-write — PostgreSQL does the arithmetic atomically
+ *  - RETURNING gives post-update balances in the same round trip
+ *  - No second query needed for the audit log
+ *  - Redis cache is invalidated on every write (non-fatal if Redis is down)
+ *  - Every public method accepts an optional Sequelize transaction `t`
+ *    so callers can wrap exposure changes inside their own business transactions
  */
 class ExposureService {
-  /**
-   * @param {import('ioredis').Redis|null} redisClient
-   */
   constructor(redisClient = null) {
-    this.redis            = redisClient;
-    this.CACHE_TTL        = 30;               // seconds
-    this.CACHE_PREFIX     = 'exposure:live:';
+    this.redis        = redisClient;
+    this.CACHE_TTL    = 30; // seconds
+    this.CACHE_PREFIX = "exposure:live:";
   }
 
   // ─────────────────────────────────────────────────────────────────────────────
-  // CORE ATOMIC UPSERT
+  // INTERNAL — single atomic upsert, returns post-update row
   // ─────────────────────────────────────────────────────────────────────────────
 
-  /**
-   * Apply signed deltas to an account's exposure row in one atomic statement.
-   * Creates the row with the delta values if it doesn't exist yet (upsert).
-   * Returns the post-update balances — no second query needed.
-   *
-   * BUG FIX vs v2: lastUsageAggregationAt is now handled here via a conditional
-   * expression so CDR aggregation doesn't need a second UPDATE statement.
-   *
-   * @param {string}  accountId
-   * @param {{ ar?, ap?, unbilledCustomer?, unbilledVendor? }} deltas
-   * @param {boolean} isCdrAggregation - when true, also sets lastUsageAggregationAt
-   * @param {object}  [t]              - Sequelize transaction
-   * @returns {{ arexposure, apexposure, unbilledcustomerusage, unbilledvendorusage }}
-   */
   async _applyDelta(accountId, deltas, isCdrAggregation = false, t = null) {
+    if (accountId === null || accountId === undefined || String(accountId).trim() === "") {
+      throw new Error("[ExposureService] accountId is required");
+    }
+
     const {
       ar               = 0,
       ap               = 0,
@@ -57,8 +41,6 @@ class ExposureService {
       unbilledVendor   = 0,
     } = deltas;
 
-    // NOTE: pg driver returns column names in lowercase regardless of the
-    // quoted identifiers used in CREATE TABLE. We rely on lowercase keys below.
     const rows = await sequelize.query(
       `INSERT INTO account_exposure
          ("accountId", "arExposure", "apExposure",
@@ -73,15 +55,15 @@ class ExposureService {
          "unbilledCustomerUsage"  = account_exposure."unbilledCustomerUsage" + :unbilledCustomer,
          "unbilledVendorUsage"    = account_exposure."unbilledVendorUsage"   + :unbilledVendor,
          "lastUsageAggregationAt" = CASE
-           WHEN :isCdrAggregation THEN NOW()
+           WHEN :isCdrAggregation::boolean THEN NOW()
            ELSE account_exposure."lastUsageAggregationAt"
          END,
-         "updatedAt"              = NOW()
+         "updatedAt" = NOW()
        RETURNING
-         "arExposure"             AS arexposure,
-         "apExposure"             AS apexposure,
-         "unbilledCustomerUsage"  AS unbilledcustomerusage,
-         "unbilledVendorUsage"    AS unbilledvendorusage`,
+         "arExposure"            AS arexposure,
+         "apExposure"            AS apexposure,
+         "unbilledCustomerUsage" AS unbilledcustomerusage,
+         "unbilledVendorUsage"   AS unbilledvendorusage`,
       {
         replacements: {
           accountId,
@@ -90,26 +72,21 @@ class ExposureService {
           unbilledCustomer,
           unbilledVendor,
           aggregationTs:    isCdrAggregation ? new Date() : null,
-          isCdrAggregation: isCdrAggregation,
+          isCdrAggregation,
         },
         type:        QueryTypes.SELECT,
         transaction: t,
       }
     );
 
-    const row = Array.isArray(rows) ? rows[0] : rows;
-    if (!row) throw new Error(`[ExposureService] Upsert returned no row for account ${accountId}`);
+    const row = rows[0];
+    if (!row) throw new Error(`[ExposureService] Upsert returned no row for ${accountId}`);
 
-    // Warn on negative unbilled — means an invoice was raised before CDRs aggregated
     if (parseFloat(row.unbilledcustomerusage) < 0) {
-      console.warn(
-        `[ExposureService] unbilledCustomerUsage negative for ${accountId}: ${row.unbilledcustomerusage}`
-      );
+      console.warn(`[ExposureService] unbilledCustomerUsage negative for ${accountId}: ${row.unbilledcustomerusage}`);
     }
     if (parseFloat(row.unbilledvendorusage) < 0) {
-      console.warn(
-        `[ExposureService] unbilledVendorUsage negative for ${accountId}: ${row.unbilledvendorusage}`
-      );
+      console.warn(`[ExposureService] unbilledVendorUsage negative for ${accountId}: ${row.unbilledvendorusage}`);
     }
 
     await this._invalidateCache(accountId);
@@ -117,121 +94,129 @@ class ExposureService {
   }
 
   // ─────────────────────────────────────────────────────────────────────────────
-  // INVOICE EVENTS
+  // CUSTOMER INVOICE
+  // AR ↑ by the billed amount (incl. tax, net of discount)
+  // unbilledCustomer ↓ by the raw usage amount that was actually accumulated
+  // during CDR aggregation (i.e. invoice.subtotal, NOT invoice.totalAmount).
+  //
+  // If tax/discount are applied at invoice time, arAmount !== usageAmount —
+  // passing only one value and reusing it for both would silently drift
+  // unbilledCustomerUsage out of sync with actual unbilled CDR revenue.
   // ─────────────────────────────────────────────────────────────────────────────
 
-  async onCustomerInvoiceCreated(accountId, amount, { t = null, referenceId = null, metadata = null } = {}) {
-    const amt = this._parse(amount, 'invoice amount');
-    const row = await this._applyDelta(accountId, { ar: amt, unbilledCustomer: -amt }, false, t);
-    await this._audit({ accountId, eventType: 'CUSTOMER_INVOICE_CREATED', referenceId, metadata,
-      deltas: { ar: amt, unbilledCustomer: -amt }, row, t });
+  async onCustomerInvoiceCreated(accountId, arAmount, { usageAmount = null, t = null, referenceId = null, metadata = null } = {}) {
+    const arAmt    = this._parse(arAmount, "invoice amount");
+    const usageAmt = usageAmount != null ? this._parse(usageAmount, "invoice usage amount") : arAmt;
+    const row = await this._applyDelta(accountId, { ar: arAmt, unbilledCustomer: -usageAmt }, false, t);
+    await this._audit({ accountId, eventType: "CUSTOMER_INVOICE_CREATED", referenceId, metadata,
+      deltas: { ar: arAmt, unbilledCustomer: -usageAmt }, row, t });
   }
 
-  async onVendorInvoiceCreated(accountId, amount, { t = null, referenceId = null, metadata = null } = {}) {
-    const amt = this._parse(amount, 'vendor invoice amount');
-    const row = await this._applyDelta(accountId, { ap: amt, unbilledVendor: -amt }, false, t);
-    await this._audit({ accountId, eventType: 'VENDOR_INVOICE_CREATED', referenceId, metadata,
-      deltas: { ap: amt, unbilledVendor: -amt }, row, t });
+  async onCustomerInvoiceReversed(accountId, arAmount, { usageAmount = null, t = null, referenceId = null, metadata = null } = {}) {
+    const arAmt    = this._parse(arAmount, "invoice reversal amount");
+    const usageAmt = usageAmount != null ? this._parse(usageAmount, "invoice reversal usage amount") : arAmt;
+    const row = await this._applyDelta(accountId, { ar: -arAmt, unbilledCustomer: usageAmt }, false, t);
+    await this._audit({ accountId, eventType: "CUSTOMER_INVOICE_REVERSED", referenceId, metadata,
+      deltas: { ar: -arAmt, unbilledCustomer: usageAmt }, row, t });
   }
 
   // ─────────────────────────────────────────────────────────────────────────────
-  // PAYMENT EVENTS
+  // VENDOR INVOICE
+  // AP ↑ by billed amount (net of credit notes) | unbilledVendor ↓ by raw usage cost
+  // Same arAmount vs usageAmount split as customer side, for the same reason.
+  // ─────────────────────────────────────────────────────────────────────────────
+
+  async onVendorInvoiceCreated(accountId, apAmount, { usageAmount = null, t = null, referenceId = null, metadata = null } = {}) {
+    const apAmt    = this._parse(apAmount, "vendor invoice amount");
+    const usageAmt = usageAmount != null ? this._parse(usageAmount, "vendor invoice usage amount") : apAmt;
+    const row = await this._applyDelta(accountId, { ap: apAmt, unbilledVendor: -usageAmt }, false, t);
+    await this._audit({ accountId, eventType: "VENDOR_INVOICE_CREATED", referenceId, metadata,
+      deltas: { ap: apAmt, unbilledVendor: -usageAmt }, row, t });
+  }
+
+  async onVendorInvoiceReversed(accountId, apAmount, { usageAmount = null, t = null, referenceId = null, metadata = null } = {}) {
+    const apAmt    = this._parse(apAmount, "vendor invoice reversal amount");
+    const usageAmt = usageAmount != null ? this._parse(usageAmount, "vendor invoice reversal usage amount") : apAmt;
+    const row = await this._applyDelta(accountId, { ap: -apAmt, unbilledVendor: usageAmt }, false, t);
+    await this._audit({ accountId, eventType: "VENDOR_INVOICE_REVERSED", referenceId, metadata,
+      deltas: { ap: -apAmt, unbilledVendor: usageAmt }, row, t });
+  }
+
+  // ─────────────────────────────────────────────────────────────────────────────
+  // CUSTOMER PAYMENT — AR ↓ (customer settled their debt)
   // ─────────────────────────────────────────────────────────────────────────────
 
   async onCustomerPaymentReceived(accountId, amount, { t = null, referenceId = null, metadata = null } = {}) {
-    const amt = this._parse(amount, 'payment amount');
+    const amt = this._parse(amount, "payment amount");
     const row = await this._applyDelta(accountId, { ar: -amt }, false, t);
-    await this._audit({ accountId, eventType: 'CUSTOMER_PAYMENT_RECEIVED', referenceId, metadata,
+    await this._audit({ accountId, eventType: "CUSTOMER_PAYMENT_RECEIVED", referenceId, metadata,
       deltas: { ar: -amt }, row, t });
   }
 
-  async onVendorPaymentSent(accountId, amount, { t = null, referenceId = null, metadata = null } = {}) {
-    const amt = this._parse(amount, 'vendor payment amount');
-    const row = await this._applyDelta(accountId, { ap: -amt }, false, t);
-    await this._audit({ accountId, eventType: 'VENDOR_PAYMENT_SENT', referenceId, metadata,
-      deltas: { ap: -amt }, row, t });
-  }
-
-  // ─────────────────────────────────────────────────────────────────────────────
-  // REVERSAL EVENTS
-  // ─────────────────────────────────────────────────────────────────────────────
-
-  async onCustomerInvoiceReversed(accountId, amount, { t = null, referenceId = null, metadata = null } = {}) {
-    const amt = this._parse(amount, 'reversal amount');
-    const row = await this._applyDelta(accountId, { ar: -amt, unbilledCustomer: amt }, false, t);
-    await this._audit({ accountId, eventType: 'CUSTOMER_INVOICE_REVERSED', referenceId, metadata,
-      deltas: { ar: -amt, unbilledCustomer: amt }, row, t });
-  }
-
-  async onVendorInvoiceReversed(accountId, amount, { t = null, referenceId = null, metadata = null } = {}) {
-    const amt = this._parse(amount, 'vendor reversal amount');
-    const row = await this._applyDelta(accountId, { ap: -amt, unbilledVendor: amt }, false, t);
-    await this._audit({ accountId, eventType: 'VENDOR_INVOICE_REVERSED', referenceId, metadata,
-      deltas: { ap: -amt, unbilledVendor: amt }, row, t });
-  }
-
   async onCustomerPaymentReversed(accountId, amount, { t = null, referenceId = null, metadata = null } = {}) {
-    const amt = this._parse(amount, 'payment reversal amount');
+    const amt = this._parse(amount, "payment reversal amount");
     const row = await this._applyDelta(accountId, { ar: amt }, false, t);
-    await this._audit({ accountId, eventType: 'CUSTOMER_PAYMENT_REVERSED', referenceId, metadata,
+    await this._audit({ accountId, eventType: "CUSTOMER_PAYMENT_REVERSED", referenceId, metadata,
       deltas: { ar: amt }, row, t });
   }
 
+  // ─────────────────────────────────────────────────────────────────────────────
+  // VENDOR PAYMENT — AP ↓ (we settled our debt to the vendor)
+  // ─────────────────────────────────────────────────────────────────────────────
+
+  async onVendorPaymentSent(accountId, amount, { t = null, referenceId = null, metadata = null } = {}) {
+    const amt = this._parse(amount, "vendor payment amount");
+    const row = await this._applyDelta(accountId, { ap: -amt }, false, t);
+    await this._audit({ accountId, eventType: "VENDOR_PAYMENT_SENT", referenceId, metadata,
+      deltas: { ap: -amt }, row, t });
+  }
+
   async onVendorPaymentReversed(accountId, amount, { t = null, referenceId = null, metadata = null } = {}) {
-    const amt = this._parse(amount, 'vendor payment reversal amount');
+    const amt = this._parse(amount, "vendor payment reversal amount");
     const row = await this._applyDelta(accountId, { ap: amt }, false, t);
-    await this._audit({ accountId, eventType: 'VENDOR_PAYMENT_REVERSED', referenceId, metadata,
+    await this._audit({ accountId, eventType: "VENDOR_PAYMENT_REVERSED", referenceId, metadata,
       deltas: { ap: amt }, row, t });
   }
 
   // ─────────────────────────────────────────────────────────────────────────────
-  // CDR AGGREGATION  (called by CdrAggregationJob inside its transaction)
+  // CDR AGGREGATION — called by CdrAggregationWorker inside its transaction
+  // unbilledCustomer ↑ | unbilledVendor ↑ | sets lastUsageAggregationAt
   // ─────────────────────────────────────────────────────────────────────────────
 
-  /**
-   * @param {string} accountId
-   * @param {{ customerRevenue: number, vendorCost: number, cdrCount: number }} payload
-   * @param {object} t - Sequelize transaction (required — called inside job transaction)
-   */
+ 
   async onCdrAggregation(accountId, { customerRevenue, vendorCost, cdrCount }, t) {
-    const rev  = parseFloat(customerRevenue) || 0;
-    const cost = parseFloat(vendorCost)      || 0;
+    const rev  = parseFloat(customerRevenue);
+    const cost = parseFloat(vendorCost);
 
-    // isCdrAggregation = true → upsert also sets lastUsageAggregationAt in same statement
-    const row = await this._applyDelta(
+    if (customerRevenue != null && !isFinite(rev)) {
+      console.warn(`[ExposureService] Non-numeric customerRevenue for ${accountId}: "${customerRevenue}" — treated as 0`);
+    }
+    if (vendorCost != null && !isFinite(cost)) {
+      console.warn(`[ExposureService] Non-numeric vendorCost for ${accountId}: "${vendorCost}" — treated as 0`);
+    }
+
+    const safeRev  = isFinite(rev)  ? rev  : 0;
+    const safeCost = isFinite(cost) ? cost : 0;
+
+    await this._applyDelta(
       accountId,
-      { unbilledCustomer: rev, unbilledVendor: cost },
-      true,
+      { unbilledCustomer: safeRev, unbilledVendor: safeCost },
+      true, // sets lastUsageAggregationAt inside the upsert
       t
     );
-
-    await this._audit({
-      accountId,
-      eventType: 'CDR_AGGREGATION',
-      referenceId: null,
-      metadata:    null,
-      deltas:      { unbilledCustomer: rev, unbilledVendor: cost },
-      cdrCount,
-      row,
-      t,
-    });
   }
 
   // ─────────────────────────────────────────────────────────────────────────────
   // READ
   // ─────────────────────────────────────────────────────────────────────────────
 
-  /**
-   * Live exposure for one account.
-   * Served from Redis cache (30s TTL) when available; falls back to DB.
-   */
   async getLiveExposure(accountId) {
     if (this.redis) {
       try {
         const hit = await this.redis.get(`${this.CACHE_PREFIX}${accountId}`);
         if (hit) return JSON.parse(hit);
       } catch (err) {
-        console.warn('[ExposureService] Cache read failed, using DB:', err.message);
+        console.warn("[ExposureService] Cache read failed, using DB:", err.message);
       }
     }
 
@@ -239,11 +224,12 @@ class ExposureService {
       `SELECT "accountId", "arExposure", "apExposure",
               "unbilledCustomerUsage", "unbilledVendorUsage",
               "lastUsageAggregationAt", "updatedAt"
-       FROM account_exposure WHERE "accountId" = :accountId`,
+       FROM account_exposure
+       WHERE "accountId" = :accountId`,
       { replacements: { accountId }, type: QueryTypes.SELECT }
     );
 
-    const row = Array.isArray(rows) ? rows[0] : rows;
+    const row = rows[0];
     if (!row) return null;
 
     const summary = this._buildSummary(row);
@@ -256,16 +242,13 @@ class ExposureService {
           JSON.stringify(summary)
         );
       } catch (err) {
-        console.warn('[ExposureService] Cache write failed:', err.message);
+        console.warn("[ExposureService] Cache write failed:", err.message);
       }
     }
 
     return summary;
   }
 
-  /**
-   * Live exposure for multiple accounts in one query (no cache — bulk reads).
-   */
   async getBulkLiveExposure(accountIds) {
     if (!accountIds?.length) return [];
 
@@ -273,25 +256,21 @@ class ExposureService {
       `SELECT "accountId", "arExposure", "apExposure",
               "unbilledCustomerUsage", "unbilledVendorUsage",
               "lastUsageAggregationAt", "updatedAt"
-       FROM account_exposure WHERE "accountId" = ANY(:accountIds)`,
+       FROM account_exposure
+       WHERE "accountId" IN (:accountIds)`,
       { replacements: { accountIds }, type: QueryTypes.SELECT }
     );
 
     return rows.map((r) => this._buildSummary(r));
   }
 
-  /**
-   * Audit trail for an account with optional event type filter.
-   * BUG FIX vs v2: null eventType no longer passed as a replacement
-   * (PostgreSQL ENUM comparison against null would error).
-   */
   async getAuditTrail(accountId, { limit = 100, offset = 0, eventType = null } = {}) {
-    const hasFilter = typeof eventType === 'string' && eventType.length > 0;
+    const hasFilter = typeof eventType === "string" && eventType.length > 0;
 
     const sql = `
       SELECT * FROM account_exposure_audit
       WHERE "accountId" = :accountId
-      ${hasFilter ? 'AND "eventType" = :eventType' : ''}
+      ${hasFilter ? 'AND "eventType" = :eventType' : ""}
       ORDER BY "createdAt" DESC
       LIMIT :limit OFFSET :offset
     `;
@@ -302,7 +281,118 @@ class ExposureService {
 
     return sequelize.query(sql, { replacements, type: QueryTypes.SELECT });
   }
+  
+  
+  /**
+   * Daily historical exposure trend for one account, from the nightly
+   * snapshot table. Used for "Daily History" view — day-over-day AR/AP/
+   * unbilled totals, without scanning the (much larger) audit ledger.
+   */
+  async getSnapshotTrend(accountId, { days = 30 } = {}) {
+    const rows = await sequelize.query(
+      `SELECT
+         "snapshotDate",
+         "arExposure"            AS arexposure,
+         "apExposure"            AS apexposure,
+         "unbilledCustomerUsage" AS unbilledcustomerusage,
+         "unbilledVendorUsage"   AS unbilledvendorusage
+       FROM account_exposure_snapshot
+       WHERE "accountId" = :accountId
+         AND "snapshotDate" >= CURRENT_DATE - :days::int
+       ORDER BY "snapshotDate" ASC`,
+      { replacements: { accountId, days }, type: QueryTypes.SELECT }
+    );
 
+    return rows.map((row) => {
+      const ar               = parseFloat(row.arexposure)            || 0;
+      const ap               = parseFloat(row.apexposure)            || 0;
+      const unbilledCustomer = parseFloat(row.unbilledcustomerusage) || 0;
+      const unbilledVendor   = parseFloat(row.unbilledvendorusage)   || 0;
+      const receivable = ar + unbilledCustomer;
+      const payable    = ap + unbilledVendor;
+
+      return {
+        snapshotDate:          row.snapshotDate,
+        arExposure:            +ar.toFixed(4),
+        apExposure:            +ap.toFixed(4),
+        unbilledCustomerUsage: +unbilledCustomer.toFixed(4),
+        unbilledVendorUsage:   +unbilledVendor.toFixed(4),
+        receivableExposure:    +receivable.toFixed(4),
+        payableExposure:       +payable.toFixed(4),
+        netExposure:           +(receivable - payable).toFixed(4),
+      };
+    });
+  }
+
+  /**
+   * Paginated account list merged with live exposure, scoped by owner
+   * server-side. Frontend only sends accountOwner/page/limit — it never
+   * needs to know or send accountIds; that mapping (owner -> accounts ->
+   * exposure) happens here in one place.
+   */
+  async getAllAccountsExposure({ accountOwner = null, page = 1, limit = 10 } = {}) {
+    const Account = require("../models/Account");
+    const User    = require("../models/User");
+
+    const where = { active: true };
+    if (accountOwner) where.accountOwner = accountOwner;
+
+    const total = await Account.count({ where });
+    const parsedPage  = Math.max(1, Number(page) || 1);
+    const parsedLimit = Math.min(100, Math.max(1, Number(limit) || 10));
+    const totalPages  = Math.max(1, Math.ceil(total / parsedLimit));
+    const offset      = (parsedPage - 1) * parsedLimit;
+
+    const accounts = await Account.findAll({
+      where,
+      attributes: ["id", "accountId", "accountName", "accountRole", "accountOwner"],
+      order: [["accountName", "ASC"]],
+      limit: parsedLimit,
+      offset,
+      raw: true,
+    });
+
+    if (accounts.length === 0) {
+      return { data: [], pagination: { total, page: parsedPage, limit: parsedLimit, totalPages } };
+    }
+
+    // Owner display names — one query, no N+1
+    const ownerIds = [...new Set(accounts.filter((a) => a.accountOwner).map((a) => a.accountOwner))];
+    const owners = ownerIds.length
+      ? await User.findAll({ where: { id: ownerIds }, attributes: ["id", "first_name", "last_name"], raw: true })
+      : [];
+    const ownerMap = {};
+    owners.forEach((o) => { ownerMap[o.id] = `${o.first_name} ${o.last_name}`; });
+
+    // Live exposure — single bulk query, keyed by canonical accountId
+    const accountIds = accounts.map((a) => String(a.accountId)).filter(Boolean);
+    const exposures = accountIds.length ? await this.getBulkLiveExposure(accountIds) : [];
+    const exposureMap = new Map(exposures.map((e) => [String(e.accountId), e]));
+
+    const data = accounts.map((a) => {
+      const exposure = exposureMap.get(String(a.accountId)) || {
+        arExposure: 0, apExposure: 0,
+        unbilledCustomerUsage: 0, unbilledVendorUsage: 0,
+        receivableExposure: 0, payableExposure: 0, netExposure: 0,
+        lastUsageAggregationAt: null, updatedAt: null,
+      };
+
+      const net = Number(exposure.netExposure || 0);
+
+      return {
+        id:           a.id,
+        accountId:    a.accountId,
+        accountName:  a.accountName,
+        accountRole:  a.accountRole,
+        ownerName:    a.accountOwner ? (ownerMap[a.accountOwner] || "") : "",
+        ...exposure,
+        netAmount:    +Math.abs(net).toFixed(4),
+        netPosition:  net > 0 ? "receivable" : net < 0 ? "payable" : "balanced",
+      };
+    });
+
+    return { data, pagination: { total, page: parsedPage, limit: parsedLimit, totalPages } };
+  }
   // ─────────────────────────────────────────────────────────────────────────────
   // PRIVATE HELPERS
   // ─────────────────────────────────────────────────────────────────────────────
@@ -315,33 +405,25 @@ class ExposureService {
     return n;
   }
 
-  /**
-   * Build the public summary object.
-   * BUG FIX vs v2: pg returns lowercase column names from raw SQL.
-   * We handle BOTH cases (Sequelize model instance vs raw query row).
-   */
   _buildSummary(row) {
-    // Support both camelCase (Sequelize model) and lowercase (raw pg)
     const ar               = parseFloat(row.arExposure            ?? row.arexposure)            || 0;
     const ap               = parseFloat(row.apExposure            ?? row.apexposure)            || 0;
     const unbilledCustomer = parseFloat(row.unbilledCustomerUsage ?? row.unbilledcustomerusage) || 0;
     const unbilledVendor   = parseFloat(row.unbilledVendorUsage   ?? row.unbilledvendorusage)   || 0;
-
-    const receivable = ar + unbilledCustomer;
-    const payable    = ap + unbilledVendor;
-    const net        = receivable - payable;
+    const receivable       = ar + unbilledCustomer;
+    const payable          = ap + unbilledVendor;
 
     return {
-      accountId:             row.accountId   ?? row.accountid,
-      arExposure:            +ar.toFixed(4),
-      apExposure:            +ap.toFixed(4),
-      unbilledCustomerUsage: +unbilledCustomer.toFixed(4),
-      unbilledVendorUsage:   +unbilledVendor.toFixed(4),
-      receivableExposure:    +receivable.toFixed(4),
-      payableExposure:       +payable.toFixed(4),
-      netExposure:           +net.toFixed(4),
-      lastUsageAggregationAt: row.lastUsageAggregationAt ?? row.lastusageaggregatedat ?? null,
-      updatedAt:             row.updatedAt ?? row.updatedat,
+      accountId:              row.accountId             ?? row.accountid,
+      arExposure:             +ar.toFixed(4),
+      apExposure:             +ap.toFixed(4),
+      unbilledCustomerUsage:  +unbilledCustomer.toFixed(4),
+      unbilledVendorUsage:    +unbilledVendor.toFixed(4),
+      receivableExposure:     +receivable.toFixed(4),
+      payableExposure:        +payable.toFixed(4),
+      netExposure:            +(receivable - payable).toFixed(4),
+      lastUsageAggregationAt: row.lastUsageAggregationAt ?? row.lastusageaggregationat ?? null,
+      updatedAt:              row.updatedAt              ?? row.updatedat,
     };
   }
 
@@ -350,8 +432,8 @@ class ExposureService {
       {
         accountId,
         eventType,
-        referenceId:                  referenceId  ?? null,
-        metadata:                     metadata     ?? null,
+        referenceId:                  referenceId ?? null,
+        metadata:                     metadata    ?? null,
         deltaAr:                      deltas.ar               ?? 0,
         deltaAp:                      deltas.ap               ?? 0,
         deltaUnbilledCustomer:        deltas.unbilledCustomer ?? 0,
@@ -371,7 +453,7 @@ class ExposureService {
     try {
       await this.redis.del(`${this.CACHE_PREFIX}${accountId}`);
     } catch (err) {
-      console.warn('[ExposureService] Cache invalidation failed (non-fatal):', err.message);
+      console.warn("[ExposureService] Cache invalidation failed (non-fatal):", err.message);
     }
   }
 }

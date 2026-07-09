@@ -602,7 +602,7 @@ await account.update(billingUpdates, { transaction });
     const overdueInvoices = await Invoice.findAll({
       where: {
         status: {
-          [Op.in]: ['pending', 'sent'],
+          [Op.in]: ['pending'],
         },
         dueDate: {
           [Op.lt]: Date.now(),

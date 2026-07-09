@@ -23,6 +23,9 @@ const auth = async (req, res, next) => {
 
   try {
     // Verify token
+    if (!ACCESS_TOKEN_SECRET) {
+     throw new Error('JWT_SECRET is not set — refusing to start');
+   }
     const decoded = jwt.verify(token, ACCESS_TOKEN_SECRET);
 
     const user = await User.findByPk(decoded.id, {

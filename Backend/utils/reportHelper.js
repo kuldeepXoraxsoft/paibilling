@@ -21,7 +21,7 @@ const normalizeAuthValues = (value) => {
   }
   if (value == null) return [];
   const single = String(value).trim();
-  return single ? [single] : [];
+  return single ? [single] : [];                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            
 };
 
 // ---------------------------------------------------------------------------
@@ -152,9 +152,6 @@ const stripCallePrefix = (number) => {
 // JS helpers: CDR ↔ account matching (post-query partitioning)
 // ===========================================================================
 
-/**
- * Returns true when a CDR record matches an account's auth configuration.
- */
 const matchesCDRAuthentication = (cdr, account, isVendor = false) => {
   if (!cdr || !account) return false;
 
@@ -167,31 +164,33 @@ const matchesCDRAuthentication = (cdr, account, isVendor = false) => {
     : account.customerauthenticationValue;
 
   const authValues = normalizeAuthValues(authValue);
+  const normType = String(authType || '').trim().toLowerCase();
 
-  // Fallback: code-based matching
-  if (!authType || authValues.length === 0) {
-    const code     = isVendor ? account.vendorCode     : account.customerCode;
-    const cdrField = isVendor ? cdr.agentaccount       : cdr.customeraccount;
-    return Boolean(code) && String(cdrField || '').includes(code);
+  // ── Fallback: no authType configured — match on account code ────────────
+  if (!normType || authValues.length === 0) {
+    const code     = isVendor ? account.vendorCode : account.customerCode;
+    const cdrField = isVendor ? cdr.agentaccount    : cdr.customeraccount;
+    if (!code) return false;
+    return String(cdrField || '').trim().toLowerCase() === String(code).trim().toLowerCase();
   }
 
-  // IP authentication
-  if (authType === 'ip') {
+  // ── IP authentication ─────────────────────────────────────────────────────
+  if (normType === 'ip') {
     const cdrIp = String(isVendor ? (cdr.calleeip || '') : (cdr.callerip || '')).trim();
     return authValues.some((v) => cdrIp === String(v).trim());
   }
 
-  // Custom field authentication
-  if (authType === 'custom') {
-    const normValues = authValues.map((v) => String(v).toLowerCase().trim());
+  // ── Custom field authentication ──────────────────────────────────────────
+  if (normType === 'custom') {
+    const normValues = authValues.map((v) => String(v).trim().toLowerCase());
     if (isVendor) {
-      const agent     = String(cdr.agentaccount || '').toLowerCase().trim();
-      const agentName = String(cdr.agentname    || '').toLowerCase().trim();
-      return normValues.some((v) => agent.includes(v) || agentName.includes(v));
+      const agent     = String(cdr.agentaccount || '').trim().toLowerCase();
+      const agentName = String(cdr.agentname    || '').trim().toLowerCase();
+      return normValues.some((v) => agent === v || agentName === v);
     } else {
-      const cust     = String(cdr.customeraccount || '').toLowerCase().trim();
-      const custName = String(cdr.customername    || '').toLowerCase().trim();
-      return normValues.some((v) => cust.includes(v) || custName.includes(v));
+      const cust     = String(cdr.customeraccount || '').trim().toLowerCase();
+      const custName = String(cdr.customername    || '').trim().toLowerCase();
+      return normValues.some((v) => cust === v || custName === v);
     }
   }
 

@@ -39,6 +39,7 @@ const {
   getTrunkName,
   stripTrunkPrefix,
 } = require("../utils/trunkUtils");
+const { exposureService } = require("../controllers/ExposureController");
 let hasLoggedPuppeteerExecutablePath = false;
 
 /* ===================== HELPER: FORMAT TIME ===================== */
@@ -254,6 +255,13 @@ const deleteInvoiceWithBillingRestore = async (invoiceId) => {
       await account.reload({ transaction });
       billingDatesAfter = getBillingDateSnapshot(account);
     }
+
+    // ── Reverse exposure inside the same transaction as invoice deletion ──
+    await exposureService.onCustomerInvoiceReversed(
+      account.accountId,
+      invoice.totalAmount,
+      { t: transaction, referenceId: String(invoice.id) }
+    );
 
     await transaction.commit();
 
@@ -740,6 +748,13 @@ if (!trunkResolved) {
       "customer",
       adjustedBillingPeriodEnd,
       transaction,
+    );
+
+    // ── Update exposure inside the same transaction as invoice creation ──
+    await exposureService.onCustomerInvoiceCreated(
+      account.accountId,
+      invoice.totalAmount,
+      { t: transaction, referenceId: String(invoice.id) }
     );
 
     await transaction.commit();
@@ -2592,13 +2607,15 @@ exports.recordPayment = async (req, res) => {
     const paymentNumber = await generatePaymentNumber();
     const receiptNumber = `RCP-${paymentNumber.split("-").slice(1).join("-")}`;
 
+    const exposureAccountId = customer.accountId;
+
     const payment = await Payment.create(
       {
         paymentNumber,
         receiptNumber,
         AccountName: customer.accountName,
         accountId: String(customer.accountId), // store the account's actual ID as string
-        partyType: "customer",
+        partyType: normalizedDirection === "inbound" ? "customer" : "vendor",
         paymentDirection: normalizedDirection,
         amount: parseFloat(normalizedAmount),
         paymentDate: formatTime(normalizedTopupDate),
@@ -2615,6 +2632,21 @@ exports.recordPayment = async (req, res) => {
       },
       { transaction },
     );
+    // ── Update account exposure inside the same transaction as payment creation ──
+    if (normalizedDirection === "inbound") {
+      await exposureService.onCustomerPaymentReceived(
+        String(exposureAccountId),
+        normalizedAmount,
+        { t: transaction, referenceId: String(payment.id) }
+      );
+    } else {
+      await exposureService.onVendorPaymentSent(
+        String(exposureAccountId),
+        normalizedAmount,
+        { t: transaction, referenceId: String(payment.id) }
+      );
+    }
+
     await transaction.commit();
 
     const completePayment = await Payment.findByPk(payment.id);
