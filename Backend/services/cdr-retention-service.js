@@ -11,8 +11,14 @@ const logger = require('../utils/logger');
 
 const STARTUP_CLEANUP_DELAY_MS = 15_000;       // 15 s — let the app fully boot first
 const MIN_CLEANUP_GAP_MS       = 5 * 60_000;   // 5 min — debounce guard for manual triggers
-const MIN_RETENTION_DAYS       = 1;            // safety floor: never delete less than 1 day old
-const MAX_RETENTION_DAYS       = 90;           // keep in sync with global settings default
+
+// Last-resort safety bounds — used ONLY if the DB settings row is missing or
+// corrupted and dataRetentionMinDays/dataRetentionMaxDays can't be read.
+// Under normal operation the real bounds come live from system-settings.js
+// (dataRetentionMinDays / dataRetentionMaxDays), which the admin controls
+// from the frontend — single source of truth, no separate hardcoded cap here.
+const FALLBACK_MIN_RETENTION_DAYS = 1;
+const FALLBACK_MAX_RETENTION_DAYS = 180;
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -24,7 +30,6 @@ const MAX_RETENTION_DAYS       = 90;           // keep in sync with global setti
  * regardless of the server's TZ environment variable.
  *
  * @param {number} retentionDays
- * @param {number} maxRetentionDays
  * @returns {Date} UTC midnight-aligned cutoff
  */
 function buildUtcCutoff(retentionDays) {
@@ -45,10 +50,15 @@ function buildUtcCutoff(retentionDays) {
  * out before touching the database.
  *
  * @param {unknown} raw
- * @param {number} [maxAllowedDays=MAX_RETENTION_DAYS]
+ * @param {number} [minAllowedDays=FALLBACK_MIN_RETENTION_DAYS]
+ * @param {number} [maxAllowedDays=FALLBACK_MAX_RETENTION_DAYS]
  * @returns {number}
  */
-function parseRetentionDays(raw, maxAllowedDays = MAX_RETENTION_DAYS) {
+function parseRetentionDays(
+  raw,
+  minAllowedDays = FALLBACK_MIN_RETENTION_DAYS,
+  maxAllowedDays = FALLBACK_MAX_RETENTION_DAYS,
+) {
   const value = Number(raw);
 
   if (!Number.isFinite(value)) {
@@ -64,9 +74,9 @@ function parseRetentionDays(raw, maxAllowedDays = MAX_RETENTION_DAYS) {
     );
   }
 
-  if (value < MIN_RETENTION_DAYS) {
+  if (value < minAllowedDays) {
     throw new Error(
-      `dataRetentionDays (${value}) is below the minimum allowed value of ${MIN_RETENTION_DAYS}. ` +
+      `dataRetentionDays (${value}) is below the minimum allowed value of ${minAllowedDays}. ` +
       'Refusing to run to prevent accidental data deletion.',
     );
   }
@@ -178,10 +188,17 @@ class CDRRetentionService {
       // BUG FIX: parseRetentionDays throws a descriptive error on NaN/invalid
       // values, preventing the catastrophic "delete everything" failure that
       // Number(undefined) → NaN → setDate(NaN) → Invalid Date would cause.
+      //
+      // Bounds are read live from the DB settings (admin-configurable from
+      // the frontend). The FALLBACK_* constants only kick in if the settings
+      // row is missing/corrupted — they are a safety net, not the real cap.
+      const minRetentionDays = Number.isFinite(Number(settings?.dataRetentionMinDays))
+        ? Number(settings.dataRetentionMinDays)
+        : FALLBACK_MIN_RETENTION_DAYS;
       const maxRetentionDays = Number.isFinite(Number(settings?.dataRetentionMaxDays))
         ? Number(settings.dataRetentionMaxDays)
-        : MAX_RETENTION_DAYS;
-      const retentionDays = parseRetentionDays(settings?.dataRetentionDays, maxRetentionDays);
+        : FALLBACK_MAX_RETENTION_DAYS;
+      const retentionDays = parseRetentionDays(settings?.dataRetentionDays, minRetentionDays, maxRetentionDays);
 
       // BUG FIX: build cutoff in pure UTC arithmetic so the result is
       // independent of the server's local timezone (TZ env var).

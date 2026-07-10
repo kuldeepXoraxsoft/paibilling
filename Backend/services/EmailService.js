@@ -201,87 +201,100 @@ class EmailService {
     };
   }
 
- async sendEmail(to, subject, templateName, data, attachments = [], profileName = this.defaultProfile, cc = []) {
-  try {
-    const recipients = this.normalizeRecipients(to);
-    if (recipients.length === 0) {
-      throw new Error('Invalid recipient email format');
-    }
+  async sendEmail(to, subject, templateName, data, attachments = [], profileName = this.defaultProfile, cc = []) {
+    try {
+      const recipients = this.normalizeRecipients(to);
+      if (recipients.length === 0) {
+        throw new Error('Invalid recipient email format');
+      }
 
-    // Normalize CC the same way as recipients — deduplicates and validates
+      // Normalize CC the same way as recipients — deduplicates and validates
+      const normalizedCc = this.normalizeRecipients(cc);
+
+      const { transporter, fromAddress, smtpUser } = await this.createTransporter(profileName);
+
+      const { logoSrc, attachment: logoAttachment } = this.getLogoAsset();
+
+      const templatePath = path.join(__dirname, '../templates/email', `${templateName}.ejs`);
+      const templateData = {
+        ...(data || {}),
+        logoSrc,
+      };
+      const html = await ejs.renderFile(templatePath, templateData);
+
+      const deliveryResults = [];
+      for (let index = 0; index < recipients.length; index += 1) {
+        const recipient = recipients[index];
+
+        // BUG FIX: `envelope` controls the actual SMTP RCPT TO list — it does
+        // NOT get derived from `to`/`cc` once you specify it manually. The
+        // previous version only ever put the primary recipient in
+        // envelope.to, so CC'd addresses showed up in the "Cc:" header but
+        // were never actually handed to the SMTP server for delivery —
+        // they'd never receive the email even though sendMail() "succeeded".
+        //
+        // CC is only attached to the first recipient's envelope/header to
+        // avoid sending duplicate copies to CC'd addresses when `to` itself
+        // contains multiple recipients (this app usually sends one-to-one,
+        // but this loop supports multiple `to` recipients too).
+        const isFirstRecipient = index === 0;
+        const envelopeTo = isFirstRecipient
+          ? [recipient, ...normalizedCc]
+          : [recipient];
+
+        const mailOptions = {
+          from: fromAddress,
+          to: recipient,
+          subject,
+          html,
+          attachments: logoAttachment ? [...attachments, logoAttachment] : attachments,
+          envelope: {
+            from: smtpUser || fromAddress,
+            to: envelopeTo,
+          },
+        };
+
+        // Only inject CC when present — nodemailer accepts a string array directly
+        if (isFirstRecipient && normalizedCc.length > 0) {
+          mailOptions.cc = normalizedCc;
+        }
+
+        if (fromAddress && smtpUser && fromAddress.toLowerCase() !== smtpUser.toLowerCase()) {
+          mailOptions.replyTo = fromAddress;
+        }
+
+        const info = await transporter.sendMail(mailOptions);
+        deliveryResults.push(info);
+        logger.debug(
+          `Email send result -> to: ${recipient} | cc: ${JSON.stringify(isFirstRecipient ? normalizedCc : [])} | envelopeTo: ${JSON.stringify(envelopeTo)} | accepted: ${JSON.stringify(info.accepted)} | rejected: ${JSON.stringify(info.rejected)} | id: ${info.messageId}`
+        );
+      }
+
+      return deliveryResults.length === 1 ? deliveryResults[0] : deliveryResults;
+    } catch (error) {
+      logger.error('Error sending email:', error);
+      throw error;
+    }
+  }
+
+  async sendInvoiceWithAttachment(to, invoice, pdfBuffer, cc = []) {
+    // Normalize CC the same way as recipients
     const normalizedCc = this.normalizeRecipients(cc);
 
-    const { transporter, fromAddress, smtpUser } = await this.createTransporter(profileName);
-
-    const { logoSrc, attachment: logoAttachment } = this.getLogoAsset();
-
-    const templatePath = path.join(__dirname, '../templates/email', `${templateName}.ejs`);
-    const templateData = {
-      ...(data || {}),
-      logoSrc,
-    };
-    const html = await ejs.renderFile(templatePath, templateData);
-
-    const deliveryResults = [];
-    for (const recipient of recipients) {
-      const mailOptions = {
-        from: fromAddress,
-        to: recipient,
-        subject,
-        html,
-        attachments: logoAttachment ? [...attachments, logoAttachment] : attachments,
-        envelope: {
-          from: smtpUser || fromAddress,
-          to: [recipient],
-        },
-      };
-
-      // Only inject CC when present — nodemailer accepts a string array directly
-      if (normalizedCc.length > 0) {
-        mailOptions.cc = normalizedCc;
-      }
-
-      if (fromAddress && smtpUser && fromAddress.toLowerCase() !== smtpUser.toLowerCase()) {
-        mailOptions.replyTo = fromAddress;
-      }
-
-      const info = await transporter.sendMail(mailOptions);
-      deliveryResults.push(info);
-      logger.debug(
-        'Email send result -> to: %s | cc: %s | accepted: %s | rejected: %s | id: %s',
-        recipient,
-        normalizedCc.length > 0 ? JSON.stringify(normalizedCc) : 'none',
-        JSON.stringify(info.accepted || []),
-        JSON.stringify(info.rejected || []),
-        info.messageId
-      );
-    }
-
-    return deliveryResults.length === 1 ? deliveryResults[0] : deliveryResults;
-  } catch (error) {
-    logger.error('Error sending email:', error);
-    throw error;
+    return this.sendEmail(
+      to,
+      `Invoice ${invoice.invoiceNumber}`,
+      'invoice-notification',
+      { invoice, customer: { accountName: invoice.customerName } },
+      [{
+        filename: `Invoice_${invoice.invoiceNumber}.pdf`,
+        content: pdfBuffer,
+        contentType: 'application/pdf'
+      }],
+      'billing',
+      normalizedCc,   // ← pass cc down
+    );
   }
-}
-
- async sendInvoiceWithAttachment(to, invoice, pdfBuffer, cc = []) {
-  // Normalize CC the same way as recipients
-  const normalizedCc = this.normalizeRecipients(cc);
-
-  return this.sendEmail(
-    to,
-    `Invoice ${invoice.invoiceNumber}`,
-    'invoice-notification',
-    { invoice, customer: { accountName: invoice.customerName } },
-    [{
-      filename: `Invoice_${invoice.invoiceNumber}.pdf`,
-      content: pdfBuffer,
-      contentType: 'application/pdf'
-    }],
-    'billing',
-    normalizedCc,   // ← pass cc down
-  );
-}
 
   async sendInvoiceEmail(invoice, customer) {
     const recipients = this.getBillingRecipients(customer, invoice);
@@ -371,29 +384,29 @@ class EmailService {
     );
   }
 
- async sendSOAEmail(account, startDate, endDate, soaData) {
-  const recipients = this.getSOARecipients(account);
+  async sendSOAEmail(account, startDate, endDate, soaData) {
+    const recipients = this.getSOARecipients(account);
 
-  return this.sendEmail(
-    recipients,
-    `Statement of Account - ${account.accountName} (${startDate} to ${endDate})`,
-    'soa-statement',
-    {
-      account,
-      startDate,
-      endDate,
-      soaData,
-    },
-    soaData.attachment
-      ? [{
-          filename: soaData.attachment.filename,
-          content: soaData.attachment.content,
-          contentType: soaData.attachment.contentType,
-        }]
-      : [],
-    'reports'
-  );
-}
+    return this.sendEmail(
+      recipients,
+      `Statement of Account - ${account.accountName} (${startDate} to ${endDate})`,
+      'soa-statement',
+      {
+        account,
+        startDate,
+        endDate,
+        soaData,
+      },
+      soaData.attachment
+        ? [{
+            filename: soaData.attachment.filename,
+            content: soaData.attachment.content,
+            contentType: soaData.attachment.contentType,
+          }]
+        : [],
+      'reports'
+    );
+  }
 }
 
 module.exports = new EmailService();

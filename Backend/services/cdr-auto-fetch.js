@@ -17,26 +17,15 @@ const STARTUP_DELAY_MS         = 5_000;
 const MIN_POLL_GAP_MS          = 30_000;
 const SSH_TUNNEL_RESTART_DELAY = 5_000;
 
-// Hard cap on how many completed CDR rows Phase A will fetch+insert across a
-// SINGLE poll cycle (summed across all active tables). If the backlog is
-// bigger than this (e.g. after downtime, or a burst of 1000-3000+ completed
-// calls), the fetcher processes MAX_ROWS_PER_POLL rows now, leaves the
-// checkpoint wherever that lands, and picks up exactly where it left off on
-// the next poll(s) — nothing is skipped, it's just spread across multiple
-// 2-minute cycles instead of one long-running poll holding the connection
-// pool / SSH tunnel open indefinitely.
 const MAX_ROWS_PER_POLL = Number(process.env.MYSQL_CDR_MAX_ROWS_PER_POLL) || 1000;
 
-// Minimum gap between two admin notifications that share the same throttle key
-// (sourceId + reason), so a persistently-failing table doesn't spam admins
+const ORPHAN_PENDING_BATCH_LIMIT = 500;
+
 // once per poll cycle.
 const NOTIFICATION_THROTTLE_MS = 15 * 60_000;  // 15 minutes
 const NOTIFICATION_MAP_MAX_SIZE = 1_000;       // crude memory bound for long uptimes
 
 // ─── Checkpoint key ───────────────────────────────────────────────────────────
-// flowno is a single CONTINUOUS global sequence across ALL daily tables.
-// e_cdr_YYYYMMDD(N) last flowno + 1 == e_cdr_YYYYMMDD(N+1) first flowno.
-// One global checkpoint per sourceId is sufficient and correct.
 const CHECKPOINT_KEY  = 'mysql_cdr_global_last_flowno';
 const FLOWNO_SQL_EXPR = 'CAST(flowno AS UNSIGNED)';
 
@@ -177,15 +166,8 @@ async function saveGlobalCheckpoint(sourceId, flowno) {
 }
 
 // ─── Admin notifications ───────────────────────────────────────────────────────
-// Repurposes the old "sync complete" notification into an admin-only, throttled
-// ERROR channel. Anything that represents a skipped/lost/failed CDR, or a fetch
-// cycle that couldn't complete cleanly, routes through here instead of just logs.
-//
-// NOTE: `audience: 'admin'` below is this codebase's convention for "admin-only"
-// notifications — adjust the field name if your notification-service.js targets
-// admins a different way (e.g. `roles: ['admin']`).
 
-const _notifiedAt = new Map(); // `${sourceId}:${key}` -> last-sent timestamp (ms)
+const _notifiedAt = new Map(); 
 
 function isMissingTableError(err) {
   return Boolean(err) && (err.code === 'ER_NO_SUCH_TABLE' || err.errno === 1146);
@@ -199,8 +181,6 @@ async function notifyAdminError(sourceId, key, title, message, metadata = {}) {
   if (now - last < NOTIFICATION_THROTTLE_MS) return;
 
   if (_notifiedAt.size > NOTIFICATION_MAP_MAX_SIZE) {
-    // Crude bound so long-lived processes don't accumulate unbounded throttle
-    // keys (e.g. one per daily table name) forever.
     _notifiedAt.clear();
   }
   _notifiedAt.set(throttleKey, now);
@@ -223,11 +203,6 @@ async function notifyAdminError(sourceId, key, title, message, metadata = {}) {
 }
 
 // ─── Table discovery ──────────────────────────────────────────────────────────
-// Returns all e_cdr_YYYYMMDD table names that exist in the DB, sorted
-// oldest-first (ascending by date suffix).
-// This is used instead of a fixed daysBack window — since flowno is a
-// continuous series, we simply need to find every table that has rows with
-// flowno > globalCursor, regardless of which calendar day it belongs to.
 
 async function getOrderedCDRTables(pool) {
   const [rows] = await pool.query(
@@ -235,22 +210,16 @@ async function getOrderedCDRTables(pool) {
      FROM information_schema.tables
      WHERE table_schema = DATABASE()
        AND table_name REGEXP '^e_cdr_[0-9]{8}$'
-     ORDER BY table_name ASC`   // alphabetical == chronological for YYYYMMDD
+     ORDER BY table_name ASC`   
   );
   return rows.map(r => r.table_name || r.TABLE_NAME);
 }
 
-// Given the global cursor, find which tables could possibly contain
-// flowno > cursor by checking MAX(flowno) per table.
-// Tables whose MAX flowno <= cursor are fully consumed and skipped.
-// This avoids full-table scans on old tables every poll cycle.
 
 async function getActiveTables(pool, sourceId, globalCursor) {
   const allTables = await getOrderedCDRTables(pool);
   if (!allTables.length) return [];
 
-  // Build a UNION query: SELECT 'tableName' AS t, MAX(CAST(flowno AS UNSIGNED)) AS mx FROM `tableName`
-  // Doing this in one round-trip is faster than N individual queries.
   const unionSql = allTables
     .map(t => `SELECT '${t}' AS t, MAX(${FLOWNO_SQL_EXPR}) AS mx FROM \`${t}\``)
     .join(' UNION ALL ');
@@ -259,7 +228,6 @@ async function getActiveTables(pool, sourceId, globalCursor) {
   try {
     [maxRows] = await pool.query(unionSql);
   } catch (err) {
-    // Fallback: if UNION fails (e.g. too many tables), include all tables.
     logger.warn(`[getActiveTables] UNION query failed, including all tables: ${err.message}`);
     await notifyAdminError(
       sourceId,
@@ -272,12 +240,10 @@ async function getActiveTables(pool, sourceId, globalCursor) {
     return allTables;
   }
 
-  // Keep only tables where MAX(flowno) > globalCursor (i.e. they have unread rows).
   const active = maxRows
     .filter(r => r.mx !== null && BigInt(r.mx) > globalCursor)
     .map(r => r.t);
 
-  // active is already in ascending (oldest-first) order because allTables is sorted.
   return active;
 }
 
@@ -314,7 +280,6 @@ async function queuePending(sourceId, tableName, flownos) {
 }
 
 // ─── Bulk insert helper ───────────────────────────────────────────────────────
-// Dedup by flowno only — flowno is globally unique across all daily tables.
 
 async function bulkInsertCDRs(mapped) {
   if (!mapped.length) return 0;
@@ -351,20 +316,11 @@ async function bulkInsertCDRs(mapped) {
 }
 
 // ─── Phase B (standalone) ──────────────────────────────────────────────────────
-// Resolves previously-pending (was-ongoing) rows for a table. Extracted out of
-// fetchAndInsertTable so it can also be run for "consumed" tables — i.e. tables
-// whose MAX(flowno) is now <= the global cursor and therefore no longer show up
-// in getActiveTables, but which may still have stranded pending_cdrs entries
-// from before the table was fully drained.
 
 async function resolvePendingForTable(pool, sourceId, tableName) {
   const PendingCDR = require('../models/PendingCDR');
   const sourceTag  = `${sourceId}:${tableName}`;
 
-  // Guard: if table no longer exists in MySQL source, clean up pending rows
-  // so they don't clog the queue forever. Any OTHER error (connection blip,
-  // permissions, etc.) must NOT be treated as "table missing" — that would
-  // silently discard pending CDRs that could still resolve later.
   try {
     await pool.query(`SELECT 1 FROM \`${tableName}\` LIMIT 1`);
   } catch (err) {
@@ -515,24 +471,8 @@ async function resolvePendingForTable(pool, sourceId, tableName) {
 }
 
 // ─── Core fetch function ──────────────────────────────────────────────────────
-// fetchAndInsertTable processes ONE daily table starting from globalCursor.
-//
-// KEY CHANGE vs. old version:
-//   - No stall detection / force-advance. The source guarantees a strict,
-//     gapless, monotonically increasing flowno series, so a stall means we
-//     have genuinely reached the end of completed rows in this table — just stop.
-//   - MAX(flowno) of this table is fetched upfront. If the table's MAX equals
-//     highestCompletedFlowno after Phase A, we know we have drained the table
-//     completely and the next table's first row will continue the sequence.
-//   - The caller (_fetchAndInsert) threads highestSeen between tables, so the
-//     cursor for table[N+1] is always max(globalCursor, table[N] maxFlowno processed).
-//   - Phase B is delegated to resolvePendingForTable (also reused for consumed
-//     tables in _fetchAndInsert).
 
 async function fetchAndInsertTable(pool, sourceId, tableName, globalCursor, rowBudget = Infinity) {
-  // Guard: skip silently if table doesn't exist yet/anymore. Any OTHER error
-  // (connection issue, permissions, etc.) is surfaced instead of being
-  // swallowed as if the table were simply missing.
   try {
     await pool.query(`SELECT 1 FROM \`${tableName}\` LIMIT 1`);
   } catch (err) {
@@ -571,9 +511,6 @@ async function fetchAndInsertTable(pool, sourceId, tableName, globalCursor, rowB
     );
   }
 
-  // If this table's highest flowno is already <= the global cursor, it is
-  // fully consumed. Skip all phases — nothing new to read. Phase B for
-  // consumed tables is handled separately in _fetchAndInsert.
   if (tableMaxFlowno <= globalCursor) {
     logger.debug(
       `[MySQLCDRFetcher:${sourceId}] ${tableName} fully consumed ` +
@@ -589,7 +526,6 @@ async function fetchAndInsertTable(pool, sourceId, tableName, globalCursor, rowB
 
   // ══════════════════════════════════════════════════════════════════════════
   // PRE-SCAN — queue ongoing (stoptime=0/NULL) rows into pending_cdrs.
-  // Only scans rows above globalCursor (rows below were handled in prior polls).
   // ══════════════════════════════════════════════════════════════════════════
   {
     let pendingCursor = globalCursor;
@@ -637,11 +573,6 @@ async function fetchAndInsertTable(pool, sourceId, tableName, globalCursor, rowB
 
   // ══════════════════════════════════════════════════════════════════════════
   // PHASE A — fetch all completed rows (stoptime > 0) above globalCursor.
-  //
-  // Because flowno is a strict continuous series within each table AND across
-  // tables, there are NO stalls, NO gaps, NO out-of-order rows. We simply page
-  // forward until the batch is smaller than FETCH_BATCH_SIZE (end of available
-  // completed rows in this table). No force-advance logic needed.
   // ══════════════════════════════════════════════════════════════════════════
   let cursor = globalCursor;
   let budgetExhausted = false;
@@ -746,9 +677,6 @@ async function fetchAndInsertTable(pool, sourceId, tableName, globalCursor, rowB
 
     totalFetched += rows.length;
 
-    // Advance cursor to the last flowno in this page.
-    // Because the series is continuous and strictly ascending, the last
-    // flowno in the page is always > cursor — no stall check needed.
     const lastFlowno = BigInt(rows[rows.length - 1].flowno);
     cursor = lastFlowno;
 
@@ -756,10 +684,6 @@ async function fetchAndInsertTable(pool, sourceId, tableName, globalCursor, rowB
       highestCompletedFlowno = cursor;
     }
 
-    // Full page (== what we asked for) → more rows may follow; continue.
-    // Partial page (< what we asked for) → we've reached the end of
-    // currently-available completed rows in this table. Stop — the next
-    // poll will pick up from here.
     if (rows.length < pageLimit) break;
   }
 
@@ -771,8 +695,6 @@ async function fetchAndInsertTable(pool, sourceId, tableName, globalCursor, rowB
     );
   }
 
-  // PHASE B — delegated to the standalone resolver so consumed tables can
-  // reuse the exact same logic (see _fetchAndInsert).
   const { recovered } = await resolvePendingForTable(pool, sourceId, tableName);
   totalInserted += recovered;
 
@@ -1100,12 +1022,6 @@ class MySQLCDRFetcher {
 
     // Load the single global cursor (highest flowno already stored).
     const globalCursor = await getGlobalCheckpoint(sourceId);
-
-    // ── Discover which tables actually have new rows above the cursor ─────────
-    // getActiveTables:
-    //   1. Lists all e_cdr_YYYYMMDD tables from information_schema (sorted oldest-first).
-    //   2. Fetches MAX(flowno) per table in one UNION query.
-    //   3. Filters to only tables where MAX(flowno) > globalCursor.
     let tables;
     try {
       tables = await getActiveTables(pool, sourceId, globalCursor);
@@ -1141,15 +1057,6 @@ class MySQLCDRFetcher {
     let remainingBudget = MAX_ROWS_PER_POLL;
     let cappedThisPoll  = false;
 
-    // Process tables oldest-first. Thread highestSeen between tables so each
-    // subsequent table starts from the cursor left by the previous one.
-    // Each table is wrapped individually so that one table's failure doesn't
-    // stop the loop or prevent the checkpoint advance for tables that DID
-    // succeed earlier in this same poll.
-    //
-    // remainingBudget is also threaded across tables so a large backlog
-    // (e.g. 3000+ completed calls after downtime) is spread across several
-    // poll cycles instead of being drained in one long-running poll.
     for (const tableName of tables) {
       if (remainingBudget <= 0) {
         cappedThisPoll = true;
@@ -1193,26 +1100,10 @@ class MySQLCDRFetcher {
 
       if (result.budgetExhausted) {
         cappedThisPoll = true;
-        // This table itself still has more completed rows above highestSeen
-        // (we just stopped fetching them for budget reasons) — no need to
-        // keep going to other tables this cycle either.
         break;
       }
     }
 
-    // ── Resolve Phase B for consumed (non-active) tables ───────────────────────
-    // These are tables that have entries in pending_cdrs but their MAX(flowno)
-    // is now <= globalCursor, so they no longer appear in getActiveTables.
-    // Without this, their pending entries would be stranded forever.
-    //
-    // Skipped if the row budget was already used up this cycle, to keep total
-    // poll duration bounded — it simply runs on the next poll instead.
-    if (cappedThisPoll) {
-      logger.debug(
-        `[MySQLCDRFetcher:${sourceId}] Skipping orphan Phase B resolution this poll ` +
-        `(row budget already used) — will run next poll`
-      );
-    } else {
     try {
       const PendingCDR = require('../models/PendingCDR');
       const activeSet  = new Set(tables);
@@ -1233,10 +1124,22 @@ class MySQLCDRFetcher {
           `[MySQLCDRFetcher:${sourceId}] Resolving Phase B for ${orphanTables.length} ` +
           `consumed table(s) with stranded pending entries: [${orphanTables.join(', ')}]`
         );
+
+        let orphanBudget = ORPHAN_PENDING_BATCH_LIMIT;
+
         for (const tableName of orphanTables) {
+          if (orphanBudget <= 0) {
+            logger.debug(
+              `[MySQLCDRFetcher:${sourceId}] Orphan pending resolution budget ` +
+              `(${ORPHAN_PENDING_BATCH_LIMIT}) reached — remaining orphan table(s) ` +
+              `[${orphanTables.slice(orphanTables.indexOf(tableName)).join(', ')}] deferred to next poll`
+            );
+            break;
+          }
           try {
             const { recovered } = await resolvePendingForTable(pool, sourceId, tableName);
             totalInserted += recovered;
+            orphanBudget -= Math.max(recovered, 1);
           } catch (err) {
             logger.error(
               `[MySQLCDRFetcher:${sourceId}] Error resolving orphan pending entries for ${tableName}:`,
@@ -1267,7 +1170,6 @@ class MySQLCDRFetcher {
         `Failed to look up which consumed tables still have pending_cdrs entries: ${err.message}.`,
         { error: err.message }
       );
-    }
     }
 
     if (highestSeen > globalCursor) {
@@ -1303,9 +1205,6 @@ class MySQLCDRFetcher {
       );
     }
 
-    // Admin-only, throttled roll-up notification for this poll cycle.
-    // (Replaces the old "sync complete" success notification — admins only
-    // need to hear from this fetcher when something needed their attention.)
     if (pollErrors.length > 0) {
       await notifyAdminError(
         sourceId,

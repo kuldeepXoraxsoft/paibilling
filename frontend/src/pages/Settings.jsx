@@ -94,6 +94,8 @@ const DEFAULT_SETTINGS = {
   currency: "USD",
   timezone: "UTC",
   dataRetentionDays: 60,
+  dataRetentionMinDays: 60,   
+  dataRetentionMaxDays: 180, 
   notificationPollingSeconds: 10,
   lastProcessedCdrFilename: "",
   lastProcessedCdrTimestampUtc: "",
@@ -132,8 +134,6 @@ const DEFAULT_SETTINGS = {
 };
 
 const SETTINGS_KEYS = Object.keys(DEFAULT_SETTINGS);
-const RETENTION_MIN = 2;
-const RETENTION_MAX = 90;
 const POLLING_MIN = 5;
 const POLLING_MAX = 3600;
 
@@ -741,6 +741,67 @@ const DataRetentionTab = ({
   const [caneditretention, setCaneditretention] = useState(false);
   const [caneditpoll, setCaneditpoll] = useState(false);
 
+  // NEW — bounds editing state
+  const [caneditbounds, setCaneditbounds] = useState(false);
+  const [minDraft, setMinDraft] = useState(String(settings.dataRetentionMinDays ?? 60));
+  const [maxDraft, setMaxDraft] = useState(String(settings.dataRetentionMaxDays ?? 180));
+  const [boundsError, setBoundsError] = useState("");
+
+  useEffect(() => {
+    if (caneditbounds) return;
+    setMinDraft(String(settings.dataRetentionMinDays ?? 60));
+    setMaxDraft(String(settings.dataRetentionMaxDays ?? 180));
+  }, [settings.dataRetentionMinDays, settings.dataRetentionMaxDays, caneditbounds]);
+
+  const RETENTION_MIN = Number(settings.dataRetentionMinDays ?? 60);
+  const RETENTION_MAX = Number(settings.dataRetentionMaxDays ?? 180);
+
+  const handleSaveBounds = () => {
+    const min = Number(minDraft);
+    const max = Number(maxDraft);
+
+    if (!Number.isFinite(min) || !Number.isInteger(min)) {
+      setBoundsError("Minimum must be a whole number.");
+      return;
+    }
+    if (!Number.isFinite(max) || !Number.isInteger(max)) {
+      setBoundsError("Maximum must be a whole number.");
+      return;
+    }
+    if (min < 1 || min > 3650) {
+      setBoundsError("Minimum must be between 1 and 3650.");
+      return;
+    }
+    if (max < 1 || max > 3650) {
+      setBoundsError("Maximum must be between 1 and 3650.");
+      return;
+    }
+    if (min >= max) {
+      setBoundsError("Minimum must be less than maximum.");
+      return;
+    }
+    // Current dataRetentionDays naye bounds ke andar hona chahiye
+    const currentRetention = Number(settings.dataRetentionDays);
+    if (Number.isFinite(currentRetention) && (currentRetention < min || currentRetention > max)) {
+      setBoundsError(
+        `Current retention (${currentRetention} days) falls outside ${min}–${max}. Update retention days first.`,
+      );
+      return;
+    }
+
+    setBoundsError("");
+    updateSetting("dataRetentionMinDays", min);
+    updateSetting("dataRetentionMaxDays", max);
+    setCaneditbounds(false);
+  };
+
+  const handleCancelBounds = () => {
+    setMinDraft(String(settings.dataRetentionMinDays ?? 60));
+    setMaxDraft(String(settings.dataRetentionMaxDays ?? 180));
+    setBoundsError("");
+    setCaneditbounds(false);
+  };
+
   useEffect(() => {
     isMounted.current = true;
     return () => {
@@ -792,7 +853,7 @@ const DataRetentionTab = ({
 
   return (
     <VStack spacing={5} align="stretch">
-      {/* CDR count stat */}
+      {/* CDR count stat — unchanged */}
       <Card {...CARD_PROPS}>
         <CardBody px={5} py={4}>
           <HStack justify="space-between" align="center">
@@ -825,12 +886,99 @@ const DataRetentionTab = ({
         </CardBody>
       </Card>
 
+      {/* NEW CARD: Retention Bounds */}
+      <Card {...CARD_PROPS}>
+        <CardBody px={5} py={5}>
+          <SectionHeader>Retention Policy Bounds</SectionHeader>
+          <FormControl isInvalid={Boolean(boundsError)}>
+            <Flex direction={{ base: "column", md: "row" }} gap={4} align="flex-start">
+              <Box flex={1}>
+                <FormLabel {...FORM_LABEL_PROPS}>Minimum Allowed (days)</FormLabel>
+                <NumberInput
+                  isDisabled={!caneditbounds}
+                  min={1}
+                  max={3650}
+                  value={minDraft}
+                  keepWithinRange={false}
+                  clampValueOnBlur={false}
+                  onChange={(v) => setMinDraft(v)}
+                >
+                  <NumberInputField {...INPUT_PROPS} />
+                </NumberInput>
+              </Box>
+              <Box flex={1}>
+                <FormLabel {...FORM_LABEL_PROPS}>Maximum Allowed (days)</FormLabel>
+                <NumberInput
+                  isDisabled={!caneditbounds}
+                  min={1}
+                  max={3650}
+                  value={maxDraft}
+                  keepWithinRange={false}
+                  clampValueOnBlur={false}
+                  onChange={(v) => setMaxDraft(v)}
+                >
+                  <NumberInputField {...INPUT_PROPS} />
+                </NumberInput>
+              </Box>
+              <HStack pt={{ base: 0, md: 7 }} spacing={2}>
+                <Button
+                  size="sm"
+                  height="34px"
+                  px={3}
+                  fontSize="12px"
+                  fontWeight="500"
+                  borderRadius="8px"
+                  borderWidth="0.5px"
+                  boxShadow="none"
+                  bg={caneditbounds ? "green.50" : "gray.50"}
+                  color={caneditbounds ? "green.600" : "gray.500"}
+                  borderColor={caneditbounds ? "green.200" : "gray.200"}
+                  _hover={{ bg: caneditbounds ? "green.100" : "gray.100" }}
+                  onClick={() => {
+                    if (caneditbounds) {
+                      handleSaveBounds();
+                      return;
+                    }
+                    setCaneditbounds(true);
+                  }}
+                >
+                  {caneditbounds ? "Done" : "Edit"}
+                </Button>
+                {caneditbounds && (
+                  <Button
+                    size="sm"
+                    height="34px"
+                    px={3}
+                    fontSize="12px"
+                    fontWeight="500"
+                    borderRadius="8px"
+                    borderWidth="0.5px"
+                    boxShadow="none"
+                    bg="red.50"
+                    color="red.500"
+                    borderColor="red.100"
+                    _hover={{ bg: "red.100" }}
+                    onClick={handleCancelBounds}
+                  >
+                    Cancel
+                  </Button>
+                )}
+              </HStack>
+            </Flex>
+            <FormErrorMessage fontSize="11px">{boundsError}</FormErrorMessage>
+            <Text fontSize="12px" color="gray.500" mt={1}>
+              These bounds control the min/max allowed for CDR data retention below. Hard system limits: 1–3650 days.
+            </Text>
+          </FormControl>
+        </CardBody>
+      </Card>
+
       {/* Settings fields */}
       <Card {...CARD_PROPS}>
         <CardBody px={5} py={5}>
           <SectionHeader>Retention Policy</SectionHeader>
           <Flex direction={{ base: "column", lg: "row" }} gap={5} align="flex-start">
-            {/* Retention field */}
+            {/* Retention field — uses dynamic RETENTION_MIN / RETENTION_MAX now */}
             <FormControl isInvalid={Boolean(retentionError)}>
               <FormLabel {...FORM_LABEL_PROPS}>
                 CDR Data Retention (days)
@@ -883,7 +1031,6 @@ const DataRetentionTab = ({
                   }}
                   onClick={() => {
                     if (caneditretention) {
-                      // Confirm/lock: validate and apply
                       const result = validateNumericInput(
                         retentionDisplay,
                         "CDR data retention (days)",
@@ -891,7 +1038,7 @@ const DataRetentionTab = ({
                         RETENTION_MAX,
                       );
                       setRetentionError(result.message);
-                      if (!result.valid) return; // keep edit mode open on invalid
+                      if (!result.valid) return;
                       updateSetting("dataRetentionDays", result.value);
                     }
                     setCaneditretention((prev) => !prev);
@@ -914,7 +1061,6 @@ const DataRetentionTab = ({
                     borderColor="red.100"
                     _hover={{ bg: "red.100" }}
                     onClick={() => {
-                      // Discard: reset to last committed setting value
                       setRetentionDisplay(String(settings.dataRetentionDays));
                       setRetentionError("");
                       setCaneditretention(false);
@@ -928,12 +1074,9 @@ const DataRetentionTab = ({
                 {retentionError}
               </FormErrorMessage>
               <Text fontSize="12px" color="gray.500" mt={1}>
-                Min {RETENTION_MIN} days · Max {RETENTION_MAX} days · Default 60
-                for 2-month retention
+                Min {RETENTION_MIN} days · Max {RETENTION_MAX} days
               </Text>
             </FormControl>
-
-            {/* Poll interval field */}
             <FormControl isInvalid={Boolean(pollingError)}>
               <FormLabel {...FORM_LABEL_PROPS}>
                 Notification Poll Interval (seconds)
@@ -1038,8 +1181,7 @@ const DataRetentionTab = ({
           </Flex>
         </CardBody>
       </Card>
-
-      {/* Danger zone */}
+{/* Danger zone */}
       <Card {...CARD_PROPS} borderColor="red.100">
         <CardBody px={5} py={4}>
           <HStack
@@ -2658,143 +2800,149 @@ const Settings = () => {
   };
 
   const handleSave = async () => {
-    const retentionValidation = validateNumericInput(
-      retentionDisplay,
-      "CDR data retention (days)",
-      RETENTION_MIN,
-      RETENTION_MAX,
-    );
-    const pollingValidation = validateNumericInput(
-      pollingDisplay,
-      "Notification refresh (seconds)",
-      POLLING_MIN,
-      POLLING_MAX,
-    );
-    setRetentionError(retentionValidation.message);
-    setPollingError(pollingValidation.message);
-    if (!retentionValidation.valid || !pollingValidation.valid) {
-      notify({
-        title: "Fix validation errors before saving",
-        status: "warning",
-        duration: 3500,
-        isClosable: true,
-      });
-      return;
-    }
-    const settingsToSave = {
-      ...settings,
-      dataRetentionDays: retentionValidation.value,
-      notificationPollingSeconds: pollingValidation.value,
-    };
-    setSaving(true);
-    try {
-      // If server supports sections, send grouped payload
-      if (sections) {
-        const nextSections = {
-          generalSettings: {
-            systemName: settingsToSave.systemName,
-            currency: settingsToSave.currency,
-            timezone: settingsToSave.timezone,
-          },
-          emailSettings: {
-            syncEmailProfiles: settingsToSave.syncEmailProfiles,
-            billing: {
-              email: settingsToSave.billingSmtpEmail,
-              password: settingsToSave.billingSmtpPassword,
-              host: settingsToSave.billingSmtpHost,
-              port: settingsToSave.billingSmtpPort,
-              secure: settingsToSave.billingSmtpSecure,
-              certificateCheck: settingsToSave.billingSmtpCertificateCheck,
-            },
-            reports: {
-              email: settingsToSave.reportsSmtpEmail,
-              password: settingsToSave.reportsSmtpPassword,
-              host: settingsToSave.reportsSmtpHost,
-              port: settingsToSave.reportsSmtpPort,
-              secure: settingsToSave.reportsSmtpSecure,
-              certificateCheck: settingsToSave.reportsSmtpCertificateCheck,
-            },
-            rates: {
-              email: settingsToSave.ratesSmtpEmail,
-              password: settingsToSave.ratesSmtpPassword,
-              host: settingsToSave.ratesSmtpHost,
-              port: settingsToSave.ratesSmtpPort,
-              secure: settingsToSave.ratesSmtpSecure,
-              certificateCheck: settingsToSave.ratesSmtpCertificateCheck,
-            },
-            management: {
-              email: settingsToSave.managementSmtpEmail,
-              password: settingsToSave.managementSmtpPassword,
-              host: settingsToSave.managementSmtpHost,
-              port: settingsToSave.managementSmtpPort,
-              secure: settingsToSave.managementSmtpSecure,
-              certificateCheck: settingsToSave.managementSmtpCertificateCheck,
-            },
-          },
-          notificationSettings: {
-            emailNotifications: settingsToSave.emailNotifications,
-            notifyInvoiceGenerated: settingsToSave.notifyInvoiceGenerated,
-            notifyPaymentDue: settingsToSave.notifyPaymentDue,
-            notifyDisputes: settingsToSave.notifyDisputes,
-            notifyErrors: settingsToSave.notifyErrors,
-            notifyPaymentReceived: settingsToSave.notifyPaymentReceived,
-            notificationEmail: settingsToSave.notificationEmail,
-            notificationPollingSeconds: settingsToSave.notificationPollingSeconds,
-          },
-          dataFetchSettings: {
-            dataRetentionDays: settingsToSave.dataRetentionDays,
-            dataRetentionMinDays: settingsToSave.dataRetentionMinDays,
-            dataRetentionMaxDays: settingsToSave.dataRetentionMaxDays,
-          },
-        };
+  // FIX: derive dynamic retention bounds from settings (these used to be
+  // undefined module-level constants — RETENTION_MIN/MAX only existed
+  // inside DataRetentionTab's local scope)
+  const RETENTION_MIN = Number(settings.dataRetentionMinDays ?? 60);
+  const RETENTION_MAX = Number(settings.dataRetentionMaxDays ?? 180);
 
-        const resp = await updateSettingsSections(nextSections);
-        if (!isMounted.current) return;
-        // resp may include { settings, sections }
-        const savedFlat = resp?.settings || resp || {};
-        const merged = { ...DEFAULT_SETTINGS, ...normalizeSettingsShape(savedFlat) };
-        applySettings(merged);
-        setSections(resp?.sections || nextSections);
-        window.dispatchEvent(new CustomEvent('settings-updated', { detail: savedFlat }));
-      } else {
-        const payload = {
-          ...DEFAULT_SETTINGS,
-          ...normalizeSettingsShape(settingsToSave),
-        };
-        const saved = await updateGlobalSettings(payload);
-        if (!isMounted.current) return;
-        const merged = { ...DEFAULT_SETTINGS, ...normalizeSettingsShape(saved) };
-        applySettings(merged);
-        // refresh sections if server returned grouped payload
-        try {
-          const refreshedSections = await getSettingsSections();
-          setSections(refreshedSections);
-        } catch (e) {
-          // ignore section refresh failures
-        }
-        window.dispatchEvent(
-          new CustomEvent("settings-updated", { detail: saved }),
-        );
-      }
-      notify({
-        title: "Settings saved",
-        status: "success",
-        duration: 3000,
-        isClosable: true,
-      });
-    } catch (error) {
-      if (!isMounted.current) return;
-      notify({
-        title: "Save failed",
-        description: error.message,
-        status: "error",
-        duration: 4000,
-        isClosable: true,
-      });
-    } finally {
-      if (isMounted.current) setSaving(false);
-    }
+  const retentionValidation = validateNumericInput(
+    retentionDisplay,
+    "CDR data retention (days)",
+    RETENTION_MIN,
+    RETENTION_MAX,
+  );
+  const pollingValidation = validateNumericInput(
+    pollingDisplay,
+    "Notification refresh (seconds)",
+    POLLING_MIN,
+    POLLING_MAX,
+  );
+  setRetentionError(retentionValidation.message);
+  setPollingError(pollingValidation.message);
+  if (!retentionValidation.valid || !pollingValidation.valid) {
+    notify({
+      title: "Fix validation errors before saving",
+      status: "warning",
+      duration: 3500,
+      isClosable: true,
+    });
+    return;
+  }
+  const settingsToSave = {
+    ...settings,
+    dataRetentionDays: retentionValidation.value,
+    notificationPollingSeconds: pollingValidation.value,
   };
+  setSaving(true);
+  try {
+    // If server supports sections, send grouped payload
+    if (sections) {
+      const nextSections = {
+        generalSettings: {
+          systemName: settingsToSave.systemName,
+          currency: settingsToSave.currency,
+          timezone: settingsToSave.timezone,
+        },
+        emailSettings: {
+          syncEmailProfiles: settingsToSave.syncEmailProfiles,
+          billing: {
+            email: settingsToSave.billingSmtpEmail,
+            password: settingsToSave.billingSmtpPassword,
+            host: settingsToSave.billingSmtpHost,
+            port: settingsToSave.billingSmtpPort,
+            secure: settingsToSave.billingSmtpSecure,
+            certificateCheck: settingsToSave.billingSmtpCertificateCheck,
+          },
+          reports: {
+            email: settingsToSave.reportsSmtpEmail,
+            password: settingsToSave.reportsSmtpPassword,
+            host: settingsToSave.reportsSmtpHost,
+            port: settingsToSave.reportsSmtpPort,
+            secure: settingsToSave.reportsSmtpSecure,
+            certificateCheck: settingsToSave.reportsSmtpCertificateCheck,
+          },
+          rates: {
+            email: settingsToSave.ratesSmtpEmail,
+            password: settingsToSave.ratesSmtpPassword,
+            host: settingsToSave.ratesSmtpHost,
+            port: settingsToSave.ratesSmtpPort,
+            secure: settingsToSave.ratesSmtpSecure,
+            certificateCheck: settingsToSave.ratesSmtpCertificateCheck,
+          },
+          management: {
+            email: settingsToSave.managementSmtpEmail,
+            password: settingsToSave.managementSmtpPassword,
+            host: settingsToSave.managementSmtpHost,
+            port: settingsToSave.managementSmtpPort,
+            secure: settingsToSave.managementSmtpSecure,
+            certificateCheck: settingsToSave.managementSmtpCertificateCheck,
+          },
+        },
+        notificationSettings: {
+          emailNotifications: settingsToSave.emailNotifications,
+          notifyInvoiceGenerated: settingsToSave.notifyInvoiceGenerated,
+          notifyPaymentDue: settingsToSave.notifyPaymentDue,
+          notifyDisputes: settingsToSave.notifyDisputes,
+          notifyErrors: settingsToSave.notifyErrors,
+          notifyPaymentReceived: settingsToSave.notifyPaymentReceived,
+          notificationEmail: settingsToSave.notificationEmail,
+          notificationPollingSeconds: settingsToSave.notificationPollingSeconds,
+        },
+        dataFetchSettings: {
+          dataRetentionDays: settingsToSave.dataRetentionDays,
+          dataRetentionMinDays: settingsToSave.dataRetentionMinDays,
+          dataRetentionMaxDays: settingsToSave.dataRetentionMaxDays,
+        },
+      };
+
+      const resp = await updateSettingsSections(nextSections);
+      if (!isMounted.current) return;
+      // resp may include { settings, sections }
+      const savedFlat = resp?.settings || resp || {};
+      const merged = { ...DEFAULT_SETTINGS, ...normalizeSettingsShape(savedFlat) };
+      applySettings(merged);
+      setSections(resp?.sections || nextSections);
+      window.dispatchEvent(new CustomEvent('settings-updated', { detail: savedFlat }));
+    } else {
+      const payload = {
+        ...DEFAULT_SETTINGS,
+        ...normalizeSettingsShape(settingsToSave),
+      };
+      const saved = await updateGlobalSettings(payload);
+      if (!isMounted.current) return;
+      const merged = { ...DEFAULT_SETTINGS, ...normalizeSettingsShape(saved) };
+      applySettings(merged);
+      // refresh sections if server returned grouped payload
+      try {
+        const refreshedSections = await getSettingsSections();
+        setSections(refreshedSections);
+      } catch (e) {
+        // ignore section refresh failures
+      }
+      window.dispatchEvent(
+        new CustomEvent("settings-updated", { detail: saved }),
+      );
+    }
+    notify({
+      title: "Settings saved",
+      status: "success",
+      duration: 3000,
+      isClosable: true,
+    });
+  } catch (error) {
+    if (!isMounted.current) return;
+    notify({
+      title: "Save failed",
+      description: error.message,
+      status: "error",
+      duration: 4000,
+      isClosable: true,
+    });
+  } finally {
+    if (isMounted.current) setSaving(false);
+  }
+};
 
   return (
     <VStack spacing={0} align="stretch">

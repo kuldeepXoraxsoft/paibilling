@@ -262,3 +262,4 @@ worker.on("error", (err) => {
 logger.info("[CdrAggregationWorker] Running — concurrency 1");
 
 module.exports = worker;
+module.exports.runAggregation = runAggregation;

@@ -9,7 +9,7 @@ const DEFAULT_SETTINGS = {
   systemName: 'CDR Billing System',
   currency: 'USD',
   timezone: 'UTC',
-  dataRetentionDays: 60,
+  dataRetentionDays: 180,
   notificationPollingSeconds: 10,
   lastProcessedCdrFilename: '',
   lastProcessedCdrTimestampUtc: '',
@@ -45,12 +45,23 @@ const DEFAULT_SETTINGS = {
   managementSmtpPort: '',
   managementSmtpSecure: false,
   managementSmtpCertificateCheck: false,
-  // Validation bounds - can be updated via API
-  dataRetentionMinDays: process.env.RETENTION_MIN_DAYS ? parseInt(process.env.RETENTION_MIN_DAYS, 10) : 2,
-  dataRetentionMaxDays: process.env.RETENTION_MAX_DAYS ? parseInt(process.env.RETENTION_MAX_DAYS, 10) : 90,
-  notificationPollingMinSeconds: process.env.NOTIFICATION_POLLING_MIN_SECONDS ? parseInt(process.env.NOTIFICATION_POLLING_MIN_SECONDS, 10) : 5,
-  notificationPollingMaxSeconds: process.env.NOTIFICATION_POLLING_MAX_SECONDS ? parseInt(process.env.NOTIFICATION_POLLING_MAX_SECONDS, 10) : 3600,
+  // Validation bounds — admin-editable via updateGlobalSettings (see below).
+  // These values are only the *initial seed*; once a settings row exists in
+  // the DB, the DB value is the source of truth.
+  dataRetentionMinDays: 60,
+  dataRetentionMaxDays: 180,
+  notificationPollingMinSeconds: 5,
+  notificationPollingMaxSeconds: 3600,
 };
+
+// Absolute floor/ceiling — NOT user-editable. These just stop an admin from
+// setting a bound so extreme it defeats the purpose of having a cap
+// (e.g. min=0, or max=100000 days). Everything between these is the
+// admin's call and is fully configurable from the frontend.
+const HARD_FLOOR_RETENTION_DAYS = 1;
+const HARD_CEILING_RETENTION_DAYS = 3650; // 10 years
+const HARD_FLOOR_POLLING_SECONDS = 1;
+const HARD_CEILING_POLLING_SECONDS = 86400; // 24h
 
 const SETTINGS_KEYS = Object.keys(DEFAULT_SETTINGS);
 
@@ -240,13 +251,48 @@ async function updateGlobalSettings(nextSettings, updatedBy) {
     ...normalizedNext,
   };
 
-  // Get validation bounds from live settings, with fallback to defaults
-  const retentionMinDays = currentSettings.dataRetentionMinDays ?? DEFAULT_SETTINGS.dataRetentionMinDays;
-  const retentionMaxDays = currentSettings.dataRetentionMaxDays ?? DEFAULT_SETTINGS.dataRetentionMaxDays;
-  const pollingMinSeconds = currentSettings.notificationPollingMinSeconds ?? DEFAULT_SETTINGS.notificationPollingMinSeconds;
-  const pollingMaxSeconds = currentSettings.notificationPollingMaxSeconds ?? DEFAULT_SETTINGS.notificationPollingMaxSeconds;
+  // ── Resolve + validate the bounds themselves (now admin-editable) ─────────
+  // Only the hard floor/ceiling and min < max are enforced here; everything
+  // in between is the admin's call from the frontend.
+  const resolveBoundPair = (minKey, maxKey, hardFloor, hardCeiling, label) => {
+    let min = Number(merged[minKey]);
+    let max = Number(merged[maxKey]);
 
-  // Validate dataRetentionDays
+    if (!Number.isFinite(min) || !Number.isInteger(min)) min = currentSettings[minKey];
+    if (!Number.isFinite(max) || !Number.isInteger(max)) max = currentSettings[maxKey];
+
+    if (min < hardFloor || min > hardCeiling) {
+      throw new Error(`${label} minimum must be between ${hardFloor} and ${hardCeiling}`);
+    }
+    if (max < hardFloor || max > hardCeiling) {
+      throw new Error(`${label} maximum must be between ${hardFloor} and ${hardCeiling}`);
+    }
+    if (min >= max) {
+      throw new Error(`${label} minimum (${min}) must be less than maximum (${max})`);
+    }
+
+    merged[minKey] = min;
+    merged[maxKey] = max;
+    return { min, max };
+  };
+
+  const { min: retentionMinDays, max: retentionMaxDays } = resolveBoundPair(
+    'dataRetentionMinDays',
+    'dataRetentionMaxDays',
+    HARD_FLOOR_RETENTION_DAYS,
+    HARD_CEILING_RETENTION_DAYS,
+    'CDR data retention (days)',
+  );
+
+  const { min: pollingMinSeconds, max: pollingMaxSeconds } = resolveBoundPair(
+    'notificationPollingMinSeconds',
+    'notificationPollingMaxSeconds',
+    HARD_FLOOR_POLLING_SECONDS,
+    HARD_CEILING_POLLING_SECONDS,
+    'Notification polling interval (seconds)',
+  );
+
+  // Validate dataRetentionDays against the (possibly just-updated) bounds
   if (!Number.isFinite(Number(merged.dataRetentionDays))) {
     merged.dataRetentionDays = DEFAULT_SETTINGS.dataRetentionDays;
   } else {
@@ -257,7 +303,7 @@ async function updateGlobalSettings(nextSettings, updatedBy) {
     merged.dataRetentionDays = days;
   }
 
-  // Validate notificationPollingSeconds
+  // Validate notificationPollingSeconds against the (possibly just-updated) bounds
   if (!Number.isFinite(Number(merged.notificationPollingSeconds))) {
     merged.notificationPollingSeconds = DEFAULT_SETTINGS.notificationPollingSeconds;
   } else {
@@ -267,12 +313,6 @@ async function updateGlobalSettings(nextSettings, updatedBy) {
     }
     merged.notificationPollingSeconds = seconds;
   }
-
-  // Preserve validation bounds (don't allow changing them in regular updates)
-  merged.dataRetentionMinDays = retentionMinDays;
-  merged.dataRetentionMaxDays = retentionMaxDays;
-  merged.notificationPollingMinSeconds = pollingMinSeconds;
-  merged.notificationPollingMaxSeconds = pollingMaxSeconds;
 
   await SystemSetting.upsert({
     key: SETTINGS_KEY,
