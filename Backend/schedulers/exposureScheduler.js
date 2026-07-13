@@ -15,7 +15,7 @@ async function scheduleExposureJobs() {
     "aggregate-cdrs",
     {},
     {
-      repeat: { pattern: "*/5 * * * *" },
+      repeat: { pattern: "*/5 * * * *", tz: "UTC" },
       jobId:  "cdr-aggregation-recurring", // stable ID prevents duplicates on restart
     }
   );
@@ -25,7 +25,7 @@ async function scheduleExposureJobs() {
     "nightly-snapshot",
     {},
     {
-      repeat: { pattern: "30 0 * * *" },
+      repeat: { pattern: "30 0 * * *", tz: "UTC" },
       jobId:  "nightly-snapshot-recurring",
     }
   );

@@ -500,18 +500,17 @@ const Accounts = () => {
         />
 
         {/* Stats */}
-        <Grid templateColumns={{ base: "repeat(2, 1fr)", lg: "repeat(4, 1fr)" }} gap={4}>
+        <Grid templateColumns={{ base: "repeat(2, 1fr)", lg: "repeat(4, 1fr)" }} gap={2}>
           {[
-            { label: "Active Accounts", value: customers.filter((c) => c.active === true).length },
+            { label: "Active", value: customers.filter((c) => c.active === true).length },
             { label: "Customers",       value: customers.filter((c) => c.accountRole === "customer").length },
             { label: "Vendors",         value: customers.filter((c) => c.accountRole === "vendor").length },
             { label: "Bilateral",       value: customers.filter((c) => c.accountRole === "both").length },
           ].map(({ label, value }) => (
-            <Box key={label} p={4} px={5} bg="gray.50" borderRadius="lg" border="1px solid" borderColor="gray.200" shadow="sm">
+            <Box key={label} p={3} px={5} bg="gray.50" borderRadius="lg" border="1px solid" borderColor="gray.200" shadow="sm">
+              <HStack justify="space-between" align="center">
               <Text fontSize="xs" fontWeight="500" color="gray.600" letterSpacing="wider" textTransform="uppercase" mb={1}>{label}</Text>
-              <HStack spacing={2} align="baseline">
                 <Text fontSize="2xl" fontWeight="500" color="gray.700" lineHeight="1">{value}</Text>
-                <Text fontSize="xs" color="gray.400">accounts</Text>
               </HStack>
             </Box>
           ))}
@@ -593,7 +592,7 @@ const Accounts = () => {
             </HStack>
           )}
           striped
-          height="calc(100vh - 350px)"
+          height="calc(100vh - 300px)"
           isLoading={loading}
           emptyMessage="No accounts found."
         />

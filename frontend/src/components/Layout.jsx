@@ -276,51 +276,6 @@ const SidebarContent = ({ onClose }) => {
                   )}
                 </Box>
               </MenuButton>
-              {/* <Portal>
-                <MenuList bg="white" color="gray.800" minW="340px" maxW="340px" boxShadow="2xl" p={0} zIndex="tooltip" overflow="hidden" borderRadius="xl">
-                  <Flex align="center" justify="space-between" px={4} py={2}>
-                    <Text fontWeight={600} color="gray.600" fontSize="md">Notifications</Text>
-                    { unreadCount > 0 && (
-                      <Button leftIcon={<FiCheckCircle />} size="sm"
-                        fontSize="12px"
-                        fontWeight="400"
-                        color="green.500"
-                        variant="outline"
-                        height="30px"
-                  px={3}
-                  _hover={{ bg: "gray.50" }}
-                      onClick={async () => { await markAllNotificationsRead(); await loadNotifications(); }}>
-                      Mark all as read
-                    </Button>)}
-                  </Flex>
-                  <Box minH="300px" maxH="300px" overflowY="auto"
-                    sx={{ scrollbarWidth: "thin", scrollbarColor: "#CBD5E0 transparent", "&::-webkit-scrollbar": { width: "4px" }, "&::-webkit-scrollbar-thumb": { background: "#CBD5E0", borderRadius: "4px" } }}>
-                    {loadingNotifications && <Flex justify="center" align="center" py={10}><Spinner size="sm" color="blue.500" thickness="2px" /></Flex>}
-                    {!loadingNotifications && notifications.length === 0 && (
-                      <VStack py={10} spacing={2}><Icon as={FiBellOff} fontSize="xl" color="gray.300" /><Text fontSize="sm" color="gray.400">You're all caught up</Text></VStack>
-                    )}
-                    {!loadingNotifications && notifications.map((n) => (
-                      <Box key={n.id} display="flex" alignItems="flex-start" gap={3} px={4} py={3}
-                        borderBottom="0.5px solid" borderColor="gray.100" bg={n.isRead ? "white" : "gray.100"}
-                        cursor="pointer" transition="background 0.15s" _hover={{ bg: n.isRead ? "gray.50" : "gray.200" }} _last={{ borderBottom: "none" }}
-                        onClick={async () => { if (!n.isRead) { await markNotificationRead(n.id); await loadNotifications(); } }}>
-                        <Box mt="6px" minW="7px" h="7px" borderRadius="full" bg={n.isRead ? "transparent" : "blue.500"} flexShrink={0} />
-                        <Flex w="34px" h="34px" borderRadius="full"
-                          bg={n.type === "payment" ? "green.50" : n.type === "alert" ? "red.50" : n.type === "invoice" ? "orange.50" : "blue.50"}
-                          align="center" justify="center" flexShrink={0}>
-                          <Icon as={n.type === "payment" ? FiCreditCard : n.type === "alert" ? FiAlertTriangle : n.type === "invoice" ? FiFileText : FiBell}
-                            boxSize={4} color={n.type === "payment" ? "green.600" : n.type === "alert" ? "red.600" : n.type === "invoice" ? "orange.500" : "blue.600"} />
-                        </Flex>
-                        <Box flex={1} minW={0}>
-                          <Text fontSize="13px" fontWeight={n.isRead ? "400" : "500"} color="gray.800" noOfLines={1}>{n.title}</Text>
-                          <Text fontSize="12px" color="gray.600" noOfLines={2} mt="2px" lineHeight="1.5">{n.message}</Text>
-                          <Text fontSize="11px" color="gray.500" mt="4px">{formatNotificationTime(n.createdAt)}</Text>
-                        </Box>
-                      </Box>
-                    ))}
-                  </Box>
-                </MenuList>
-              </Portal> */}
               <Portal>
   <MenuList
     bg="white"
@@ -615,7 +570,6 @@ const MobileBottomNav = () => {
                 color={active ? "blue.600" : "gray.600"}
                 fontWeight={active ? 600 : 500}
                 _hover={{ textDecoration: "none", color: active ? "blue.600" : "gray.500" }}
-                // active indicator line at top
                 _before={active ? {
                   content: '""',
                   position: "absolute",

@@ -1640,7 +1640,6 @@ exports.getReportAccounts = async (req, res) => {
         "accountId",
         "accountName",
         "accountRole",
-        "gatewayId",
         "customerCode",
         "vendorCode",
         "billingCycle",

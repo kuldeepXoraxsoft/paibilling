@@ -441,7 +441,6 @@ exports.getAccounts = async (req, res) => {
     if (owner && owner !== 'all') {
       const parsedOwner = parseInt(owner, 10);
       if (!Number.isNaN(parsedOwner)) {
-        // Compare as text to handle deployments where accountOwner is varchar.
         where[Op.and] = [
           ...(where[Op.and] || []),
           Sequelize.where(

@@ -441,11 +441,10 @@ const Dashboard = () => {
             <StatCard
               title="Total Revenue"
               value={`$${Number(stats?.totalRevenue || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 4 })}`}
-              change="Cumulative"
+              change="Total revenue"
               icon={FiDollarSign}
               color="green"
-              helpText="Total billing revenue"
-              trend="up"
+              trend={Number(stats?.totalRevenue || 0) > 0 ? "up" : "down"}
               loading={dashLoading}
             />
             <StatCard
@@ -454,7 +453,6 @@ const Dashboard = () => {
               change="Unique"
               icon={FiUsers}
               color="purple"
-              helpText="Customer accounts"
               trend="up"
               loading={dashLoading}
             />
@@ -464,7 +462,6 @@ const Dashboard = () => {
               change="Total hours"
               icon={FiClock}
               color="orange"
-              helpText="Call time aggregate"
               trend="up"
               loading={dashLoading}
             />

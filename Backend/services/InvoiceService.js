@@ -23,6 +23,15 @@ const {
   getCountryCallingCodeFromNumber,
 } = require('../utils/countryUtils');
 const logger = require('../utils/logger');
+
+// ── Exposure wiring — mirrors invoiceController.js's pattern exactly:
+// account_exposure is always keyed by account.accountId (canonical),
+// never by customerCode/vendorCode, even though Invoice/VendorInvoice rows
+// themselves continue to store customerCode/vendorCode as their own
+// identifier. This keeps CDR aggregation, invoices (manual + automated),
+// and payments all writing to the same account_exposure row.
+const { exposureService } = require('../controllers/ExposureController');
+
 /* ===================== HELPER: FORMAT TIME ===================== */
 const formatTime = (date, hour = 0, isEnd = false) => {
   if (!date) return null;
@@ -303,8 +312,6 @@ class InvoiceService {
     const invoice = await Invoice.create({
       invoiceNumber,
       invoiceType,
-      // FIX: customerGatewayId was missing — use gatewayId if present, fall back to account code
-      customerGatewayId: account.gatewayId || invoiceAccountCode,
       customerName:      account.accountName,
       customerCode:      invoiceAccountCode,
       customerEmail:     account.email,
@@ -331,16 +338,35 @@ class InvoiceService {
       await InvoiceItem.create({ invoiceId: invoice.id, ...item }, { transaction });
     }
 
-    // FIX: pass original billingPeriodEnd (YYYY-MM-DD), not the Unix timestamp string.
-    // buildBillingUpdates → normalizeDateOnly expects a date string, not a 13-digit ms timestamp.
-    // await account.update(
-    //   buildBillingUpdates(account, invoiceType, normalizedBillingPeriodEnd),
-    //   { transaction }
-    // );
-    // TEMPORARY DEBUG
-const billingUpdates = buildBillingUpdates(account, invoiceType, billingPeriodEnd);
+    const billingUpdates = buildBillingUpdates(account, invoiceType, billingPeriodEnd);
+    await account.update(billingUpdates, { transaction });
 
-await account.update(billingUpdates, { transaction });
+    // ── Update exposure inside the same transaction as invoice creation ──
+    // Keyed by account.accountId (canonical), same as invoiceController.js's
+    // generateInvoice() — NOT invoiceAccountCode (customerCode/vendorCode),
+    // so both the manual and automated invoice paths write to the same
+    // account_exposure row that CDR aggregation and payments also use.
+    if (isVendor) {
+      await exposureService.onVendorInvoiceCreated(
+        account.accountId,
+        parseFloat(totalAmount.toFixed(4)),
+        {
+          usageAmount: parseFloat(subtotal.toFixed(4)),
+          t: transaction,
+          referenceId: String(invoice.id),
+        },
+      );
+    } else {
+      await exposureService.onCustomerInvoiceCreated(
+        account.accountId,
+        parseFloat(totalAmount.toFixed(4)),
+        {
+          usageAmount: parseFloat(subtotal.toFixed(4)),
+          t: transaction,
+          referenceId: String(invoice.id),
+        },
+      );
+    }
 
     await transaction.commit();
 
