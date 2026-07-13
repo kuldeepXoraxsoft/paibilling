@@ -301,7 +301,7 @@ const AccountExposure = () => {
   const [pagination, setPagination] = useState({ total: 0, page: 1, totalPages: 1 });
   const [hasCalculated, setHasCalculated] = useState(false);
 
-  // ── Drawer state (Events + Daily History) ──────────────────────────────
+  // ── Drawer state (Events + Daily History) 
   const [auditDrawerOpen, setAuditDrawerOpen] = useState(false);
   const [auditAccount, setAuditAccount] = useState(null);
   const [auditData, setAuditData] = useState([]);
