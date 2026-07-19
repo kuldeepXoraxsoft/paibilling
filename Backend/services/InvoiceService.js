@@ -6,7 +6,7 @@
  */
 
 const { Op, fn, col } = require('sequelize');
-const sequelize = require('../config/database');
+const sequelize = require('../config/db');
 const Invoice = require('../models/Invoice');
 const InvoiceItem = require('../models/InvoiceItem');
 const Account = require('../models/Account');

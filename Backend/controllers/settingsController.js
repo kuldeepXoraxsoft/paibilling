@@ -50,6 +50,17 @@ const toCountryCodeRows = (rawRows) => {
   const countryIndex = hasHeader
     ? normalizedHeaders.findIndex((header) => ['country_name', 'country', 'countryname'].includes(header))
     : 1;
+  const initialIncrementIndex = hasHeader
+    ? normalizedHeaders.findIndex((h) =>
+        ["initialincrement", "initial_increment", "initial"].includes(h)
+      )
+    : 2;
+
+  const subsequentIncrementIndex = hasHeader
+    ? normalizedHeaders.findIndex((h) =>
+        ["subsequentincrement", "subsequent_increment", "subsequent"].includes(h)
+      )
+    : 3;
 
   const entries = [];
 
@@ -57,7 +68,14 @@ const toCountryCodeRows = (rawRows) => {
     if (!Array.isArray(row)) {
       continue;
     }
+    const initialIncrementRaw =
+      initialIncrementIndex >= 0 ? row[initialIncrementIndex] : row[2];
 
+    const subsequentIncrementRaw =
+      subsequentIncrementIndex >= 0 ? row[subsequentIncrementIndex] : row[3];
+
+    const initialIncrement = Number(initialIncrementRaw || 60);
+    const subsequentIncrement = Number(subsequentIncrementRaw || 60);
     const codeRaw = codeIndex >= 0 ? row[codeIndex] : row[0];
     const countryRaw = countryIndex >= 0 ? row[countryIndex] : row[1];
     const code = String(codeRaw || '').trim();
@@ -74,7 +92,9 @@ const toCountryCodeRows = (rawRows) => {
     entries.push({
       code,
       country_name: countryName,
-    });
+      initialIncrement,
+      subsequentIncrement,
+  });
   }
 
   if (entries.length === 0) {
@@ -296,7 +316,8 @@ exports.uploadCountryCodes = async (req, res) => {
       let deletedCount = 0;
 
       if (replaceExisting) {
-        deletedCount = await CountryCode.destroy({
+        deletedCount = await CountryCode.count({ transaction });
+        await CountryCode.destroy({
           where: {},
           truncate: true,
           transaction,
@@ -304,7 +325,11 @@ exports.uploadCountryCodes = async (req, res) => {
       }
 
       await CountryCode.bulkCreate(rows, {
-        updateOnDuplicate: ['country_name'],
+        updateOnDuplicate: [
+          "country_name",
+          "initialIncrement",
+          "subsequentIncrement",
+        ],
         transaction,
       });
 
@@ -313,7 +338,6 @@ exports.uploadCountryCodes = async (req, res) => {
         uploadedCount: rows.length,
       };
     });
-
     await createNotification({
       title: 'Country codes uploaded',
       message: `${summary.uploadedCount} country codes uploaded by ${req.user?.email || 'admin'}.`,
@@ -354,7 +378,12 @@ exports.getCountryCodes = async (req, res) => {
       : undefined;
 
     const { rows, count } = await CountryCode.findAndCountAll({
-      attributes: ['code', 'country_name'],
+     attributes: [
+          "code",
+          "country_name",
+          "initialIncrement",
+          "subsequentIncrement",
+      ],
       where,
       order: [
         ['country_name', 'ASC'],
@@ -389,6 +418,11 @@ exports.addCountryCode = async (req, res) => {
 
     const code = String(req.body?.code || '').trim();
     const countryName = String(req.body?.country_name || '').trim();
+    const initialIncrement =
+      Number(req.body?.initialIncrement) || 60;
+
+    const subsequentIncrement =
+      Number(req.body?.subsequentIncrement) || 60;
 
     if (!code || !countryName) {
       return res.status(400).json({ error: 'Both code and country_name are required' });
@@ -399,13 +433,17 @@ exports.addCountryCode = async (req, res) => {
 
     if (existing) {
       existing.country_name = countryName;
+      existing.initialIncrement = initialIncrement;
+      existing.subsequentIncrement = subsequentIncrement;
       await existing.save();
       record = existing;
     } else {
       record = await CountryCode.create({
         code,
         country_name: countryName,
-      });
+        initialIncrement,
+        subsequentIncrement,
+    });
     }
 
     await createNotification({
@@ -420,7 +458,9 @@ exports.addCountryCode = async (req, res) => {
       countryCode: {
         code: record.code,
         country_name: record.country_name,
-      },
+        initialIncrement: record.initialIncrement,
+        subsequentIncrement: record.subsequentIncrement,
+    },
       updated: Boolean(existing),
     });
   } catch (error) {

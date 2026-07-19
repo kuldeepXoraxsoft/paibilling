@@ -58,6 +58,8 @@ import {
   FiServer,
   FiUpload,
   FiMail,
+  FiEdit,
+  FiTrash2,
   FiPlus,
   FiGlobe,
   FiPhone,
@@ -658,15 +660,7 @@ const GeneralTab = ({ settings, updateSetting }) => {
                 </Button>
               </Box>
             </FormControl>
-            {/* <FormControl>
-            <FormLabel {...FORM_LABEL_PROPS}>Notification Email</FormLabel>
-            <Input
-              {...INPUT_PROPS}
-              type="email"
-              value={settings.notificationEmail || ''}
-              onChange={(e) => updateSetting('notificationEmail', e.target.value)}
-            />
-          </FormControl> */}
+           
             <FormControl>
               <FormLabel {...FORM_LABEL_PROPS}>Currency</FormLabel>
               <Select
@@ -1235,6 +1229,8 @@ const CountryCodesTab = ({ loadNotifications }) => {
   const [uploadingCountryCodes, setUploadingCountryCodes] = useState(false);
   const [countryCodeInputKey, setCountryCodeInputKey] = useState(0);
   const [countryCodes, setCountryCodes] = useState([]);
+  const [singleInitialIncrement, setSingleInitialIncrement] = useState("60");
+  const [singleSubsequentIncrement, setSingleSubsequentIncrement] = useState("60");
   const [loadingCountryCodes, setLoadingCountryCodes] = useState(false);
   const [countryCodesLoaded, setCountryCodesLoaded] = useState(false);
   const [countryCodeSearch, setCountryCodeSearch] = useState("");
@@ -1351,6 +1347,11 @@ const CountryCodesTab = ({ loadNotifications }) => {
     }
   };
 
+  const resolveIncrement = (rawStringValue) => {
+    const n = Number(rawStringValue);
+    return Number.isFinite(n) && n >= 1 ? n : 60;
+  };
+
   const handleAddCountryCode = async () => {
     const code = singleCountryCode.trim();
     const country_name = singleCountryName.trim();
@@ -1369,9 +1370,15 @@ const CountryCodesTab = ({ loadNotifications }) => {
       const originalCode = String(editingCountryCode?.code || "").trim();
       let result;
 
+      const payload = {
+        code,
+        country_name,
+        initialIncrement: resolveIncrement(singleInitialIncrement),
+        subsequentIncrement: resolveIncrement(singleSubsequentIncrement),
+      };
+
       if (originalCode && originalCode !== code) {
-        // Rename flow: create/update new code first, then remove old code.
-        await addCountryCode({ code, country_name });
+        await addCountryCode(payload);
         await deleteCountryCode(originalCode);
         result = {
           updated: true,
@@ -1379,12 +1386,14 @@ const CountryCodesTab = ({ loadNotifications }) => {
           countryCode: { code, country_name },
         };
       } else {
-        result = await addCountryCode({ code, country_name });
+        result = await addCountryCode(payload);
       }
 
       if (!isMounted.current) return;
       setSingleCountryCode("");
       setSingleCountryName("");
+      setSingleInitialIncrement("60");
+      setSingleSubsequentIncrement("60");
       setEditingCountryCode(null);
       notify({
         title: result.renamed
@@ -1419,6 +1428,8 @@ const CountryCodesTab = ({ loadNotifications }) => {
     if (!code || !country_name) return;
     setSingleCountryCode(code);
     setSingleCountryName(country_name);
+    setSingleInitialIncrement(String(item.initialIncrement || 60));
+    setSingleSubsequentIncrement(String(item.subsequentIncrement || 60));
     setEditingCountryCode({ code });
   };
 
@@ -1483,13 +1494,25 @@ const CountryCodesTab = ({ loadNotifications }) => {
       ),
     },
     {
+      key: "initialIncrement",
+      header: "Billing Plan",
+      width: "140px",
+      render: (_value, item) => (
+        <Text fontSize="13px">
+          {item.initialIncrement}/{item.subsequentIncrement}
+        </Text>
+      ),
+    },
+    {
       key: "action",
       header: "",
       width: "150px",
       render: (_value, item) => (
         <HStack spacing={2} justify="flex-end">
-          <Button
+          <IconButton
             size="xs"
+            icon={<FiEdit size={14} />}
+            aria-label="Edit"
             bg="gray.50"
             color="gray.600"
             borderWidth="0.5px"
@@ -1501,11 +1524,11 @@ const CountryCodesTab = ({ loadNotifications }) => {
             _hover={{ bg: "gray.100" }}
             onClick={() => handleEditCountryCode(item)}
             isDisabled={Boolean(deletingCountryCode)}
-          >
-            Edit
-          </Button>
-          <Button
+          />
+          <IconButton
             size="xs"
+            icon={<FiTrash2 size={14} />}
+            aria-label="Delete"
             bg="red.50"
             color="red.500"
             borderWidth="0.5px"
@@ -1521,9 +1544,7 @@ const CountryCodesTab = ({ loadNotifications }) => {
               Boolean(deletingCountryCode) &&
               deletingCountryCode !== String(item.code)
             }
-          >
-            Delete
-          </Button>
+          />
         </HStack>
       ),
     },
@@ -1541,7 +1562,7 @@ const CountryCodesTab = ({ loadNotifications }) => {
             </Text>
           )}
           <Grid
-            templateColumns={{ base: "1fr", md: "1fr 2fr auto" }}
+            templateColumns={{ base: "1fr", lg: "1fr 2fr 1fr 1fr auto" }}
             gap={3}
             alignItems="end"
           >
@@ -1562,6 +1583,37 @@ const CountryCodesTab = ({ loadNotifications }) => {
                 value={singleCountryName}
                 onChange={(e) => setSingleCountryName(e.target.value)}
               />
+            </FormControl>
+            <FormControl>
+              <FormLabel {...FORM_LABEL_PROPS}>Initial Increment</FormLabel>
+              <NumberInput
+                min={1}
+                value={singleInitialIncrement}
+                onChange={(valueString) => setSingleInitialIncrement(valueString)}
+                onBlur={() => {
+                  if (singleInitialIncrement.trim() === "") {
+                    setSingleInitialIncrement("60");
+                  }
+                }}
+              >
+                <NumberInputField {...INPUT_PROPS} placeholder="60" />
+              </NumberInput>
+            </FormControl>
+
+            <FormControl>
+              <FormLabel {...FORM_LABEL_PROPS}>Subsequent Increment</FormLabel>
+              <NumberInput
+                min={1}
+                value={singleSubsequentIncrement}
+                onChange={(valueString) => setSingleSubsequentIncrement(valueString)}
+                onBlur={() => {
+                  if (singleSubsequentIncrement.trim() === "") {
+                    setSingleSubsequentIncrement("60");
+                  }
+                }}
+              >
+                <NumberInputField {...INPUT_PROPS} placeholder="60" />
+              </NumberInput>
             </FormControl>
             <HStack spacing={2}>
               <Button
@@ -1589,6 +1641,8 @@ const CountryCodesTab = ({ loadNotifications }) => {
                   onClick={() => {
                     setSingleCountryCode("");
                     setSingleCountryName("");
+                    setSingleInitialIncrement("60");
+                    setSingleSubsequentIncrement("60");
                     setEditingCountryCode(null);
                   }}
                   isDisabled={addingCountryCode}
@@ -1607,97 +1661,93 @@ const CountryCodesTab = ({ loadNotifications }) => {
       <Card {...CARD_PROPS}>
         <CardBody px={5} py={5}>
           <SectionHeader>Bulk Upload via CSV</SectionHeader>
-          {/* <Text fontSize="11px" color="gray.500" mb={4}>
-            Accepted formats: with header <code>code,country_name</code> or
-            headerless (col 1 = code, col 2 = name).
-          </Text> */}
           <VStack spacing={4} align="stretch">
-           <FormControl>
-  <FormLabel {...FORM_LABEL_PROPS}>CSV File</FormLabel>
+            <FormControl>
+              <FormLabel {...FORM_LABEL_PROPS}>CSV File</FormLabel>
 
-  <Box
-    w="300px"
-    border="2px dashed"
-    borderColor={countryCodeFile ? "green.300" : "gray.300"}
-    borderRadius="md"
-    p={3}
-    cursor="pointer"
-    bg={countryCodeFile ? "green.50" : "gray.50"}
-    transition="all 0.2s"
-    position="relative"
-    _hover={{
-      borderColor: "blue.400",
-      bg: "blue.50",
-    }}
-    onClick={() =>
-      !countryCodeFile &&
-      document.getElementById("country-code-upload")?.click()
-    }
-  >
-    {countryCodeFile && (
-      <IconButton
-        icon={<FiX />}
-        size="xs"
-        colorScheme="red"
-        variant="ghost"
-        position="absolute"
-        top={2}
-        right={2}
-        aria-label="Remove file"
-        onClick={(e) => {
-          e.stopPropagation();
-          setCountryCodeFile(null);
+              <Box
+                w="300px"
+                border="2px dashed"
+                borderColor={countryCodeFile ? "green.300" : "gray.300"}
+                borderRadius="md"
+                p={3}
+                cursor="pointer"
+                bg={countryCodeFile ? "green.50" : "gray.50"}
+                transition="all 0.2s"
+                position="relative"
+                _hover={{
+                  borderColor: "blue.400",
+                  bg: "blue.50",
+                }}
+                onClick={() =>
+                  !countryCodeFile &&
+                  document.getElementById("country-code-upload")?.click()
+                }
+              >
+                {countryCodeFile && (
+                  <IconButton
+                    icon={<FiX />}
+                    size="xs"
+                    colorScheme="red"
+                    variant="ghost"
+                    position="absolute"
+                    top={2}
+                    right={2}
+                    aria-label="Remove file"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setCountryCodeFile(null);
 
-          const input = document.getElementById(
-            "country-code-upload"
-          );
-          if (input) input.value = "";
-        }}
-      />
-    )}
+                      const input = document.getElementById(
+                        "country-code-upload"
+                      );
+                      if (input) input.value = "";
+                    }}
+                  />
+                )}
 
-    <VStack spacing={2}>
-      <FiUpload size={20} color="#4299E1" />
+                <VStack spacing={2}>
+                  <FiUpload size={20} color="#4299E1" />
 
-      {countryCodeFile ? (
-        <>
-          <Text
-            fontSize="sm"
-            fontWeight="600"
-            textAlign="center"
-            noOfLines={1}
-          >
-            {countryCodeFile.name}
-          </Text>
+                  {countryCodeFile ? (
+                    <>
+                      <Text
+                        fontSize="sm"
+                        fontWeight="600"
+                        textAlign="center"
+                        noOfLines={1}
+                      >
+                        {countryCodeFile.name}
+                      </Text>
 
-          <Text fontSize="xs" color="green.600">
-            {(countryCodeFile.size / 1024).toFixed(2)} KB
-          </Text>
-        </>
-      ) : (
-        <>
-          <Text fontSize="sm" fontWeight="500">
-            Click to upload CSV file
-          </Text>
+                      <Text fontSize="xs" color="green.600">
+                        {(countryCodeFile.size / 1024).toFixed(2)} KB
+                      </Text>
+                    </>
+                  ) : (
+                    <>
+                      <Text fontSize="sm" fontWeight="500">
+                        Click to upload CSV file
+                      </Text>
 
-          <Text fontSize="xs" color="gray.500">
-            Supports .csv files only
-          </Text>
-        </>
-      )}
-    </VStack>
+                      <Text fontSize="xs" color="gray.500">
+                        Supports .csv files only
+                      </Text>
+                    </>
+                  )}
+                </VStack>
 
-    <Input
-      id="country-code-upload"
-      type="file"
-      accept=".csv,text/csv"
-      display="none"
-      onChange={(e) =>
-        setCountryCodeFile(e.target.files?.[0] || null)
-      }
-    />
-  </Box>
-</FormControl>
+                <Input
+                  id="country-code-upload"
+                  type="file"
+                  accept=".csv,text/csv"
+                  display="none"
+                  onChange={(e) =>
+                    setCountryCodeFile(e.target.files?.[0] || null)
+                  }
+                />
+              </Box>
+            </FormControl>
 
             <HStack
               justify="space-between"
@@ -1762,31 +1812,31 @@ const CountryCodesTab = ({ loadNotifications }) => {
 
           {countryCodesLoaded ? (
             <>
-            <Flex >
-              <Input
-                {...INPUT_PROPS}
-                mb={3}
-                width="250px"
-                placeholder="Search by code or country name..."
-                value={countryCodeSearch}
-                onChange={(e) => setCountryCodeSearch(e.target.value)}
-              />
-              <Button
-                size="sm"
-                variant="outline"
-                colorScheme="red"
-                mb={3}
-                ml={2}
-                onClick={() => {
-                  setCountryCodeSearch("");
-                  setDebouncedCountryCodeSearch("");
-                  setCountryCodesPage(1);
-                }}
-                isDisabled={!countryCodeSearch}
-              >
-                Clear 
-              </Button>
-             </Flex>
+              <Flex>
+                <Input
+                  {...INPUT_PROPS}
+                  mb={3}
+                  width="250px"
+                  placeholder="Search by code or country name..."
+                  value={countryCodeSearch}
+                  onChange={(e) => setCountryCodeSearch(e.target.value)}
+                />
+                <Button
+                  size="sm"
+                  variant="outline"
+                  colorScheme="red"
+                  mb={3}
+                  ml={2}
+                  onClick={() => {
+                    setCountryCodeSearch("");
+                    setDebouncedCountryCodeSearch("");
+                    setCountryCodesPage(1);
+                  }}
+                  isDisabled={!countryCodeSearch}
+                >
+                  Clear
+                </Button>
+              </Flex>
               <DataTable
                 columns={countryCodeColumns}
                 data={countryCodes}
@@ -1833,8 +1883,6 @@ const NotificationsTab = ({ settings, updateSetting }) => {
     };
   }, []);
 
-  // Notifications are provided centrally by the Layout-level NotificationsProvider.
-  // Use `refreshNotifications()` to request a silent refresh when needed.
 
   const handleMarkRead = async (id) => {
     try {
@@ -1864,29 +1912,7 @@ const NotificationsTab = ({ settings, updateSetting }) => {
     }
   };
 
-  const handleCreateTestNotification = async () => {
-    try {
-      await createTestNotification({
-        title: "Realtime notification check",
-        message:
-          "If you see this in the sidebar bell immediately, realtime polling is working.",
-        type: "info",
-      });
-      if (!isMounted.current) return;
-      await refreshNotifications();
-      notify({
-        title: "Test notification sent",
-        status: "success",
-        duration: 2000,
-      });
-    } catch (error) {
-      notify({
-        title: "Failed to create test notification",
-        description: error.message,
-        status: "error",
-      });
-    }
-  };
+  
 
   const NOTIFY_TOGGLES = [
     { key: "notifyInvoiceGenerated", label: "Invoice Generated" },
@@ -1912,145 +1938,6 @@ const NotificationsTab = ({ settings, updateSetting }) => {
               />
             ))}
           </Box>
-        </CardBody>
-      </Card>
-
-      {/* Live inbox */}
-      <Card {...CARD_PROPS}>
-        <CardBody px={5} py={5}>
-          <HStack
-            justify="space-between"
-            align="center"
-            mb={4}
-            flexWrap="wrap"
-            gap={3}
-          >
-            <Box>
-              <SectionHeader>Live Inbox</SectionHeader>
-              {unreadCount > 0 && (
-                <Text fontSize="12px" color="gray.500" mt={1}>
-                  {unreadCount} unread
-                </Text>
-              )}
-            </Box>
-            <HStack spacing={2}>
-              <Button
-                size="sm"
-                onClick={handleCreateTestNotification}
-                fontSize="13px"
-                fontWeight="400"
-                color="gray.600"
-                borderWidth="0.5px"
-                borderColor="gray.200"
-                bg="white"
-                borderRadius="8px"
-                height="30px"
-                px={3}
-                _hover={{ bg: "blue.50" }}
-                boxShadow="none"
-              >
-                Send test
-              </Button>
-              {unreadCount > 0 && (
-                <Button
-                  size="sm"
-                  onClick={handleMarkAllRead}
-                  fontSize="13px"
-                  fontWeight="400"
-                  color="green.500"
-                  variant="outline"
-                  height="30px"
-                  px={3}
-                  _hover={{ bg: "blue.50" }}
-                >
-                  Mark all read
-                </Button>
-              )}
-            </HStack>
-          </HStack>
-
-          {loadingNotifications ? (
-            <Box py={8} textAlign="center">
-              <Spinner size="sm" color="blue.400" />
-            </Box>
-          ) : (
-            <VStack align="stretch" spacing={2} maxH="360px" overflowY="auto">
-              {notifications.length === 0 && (
-                <Box py={8} textAlign="center">
-                  <Text fontSize="13px" color="gray.400">
-                    No notifications yet.
-                  </Text>
-                </Box>
-              )}
-              {notifications.map((item) => (
-                <Box
-                  key={item.id}
-                  px={4}
-                  py={3}
-                  borderWidth="0.5px"
-                  borderRadius="8px"
-                  bg={item.isRead ? "white" : "gray.50"}
-                  borderColor={item.isRead ? "gray.100" : "gray.200"}
-                >
-                  <HStack justify="space-between" align="start" gap={3}>
-                    <Box flex={1} minW={0}>
-                      <HStack spacing={2} mb={1}>
-                        {!item.isRead && (
-                          <Box
-                            w="5px"
-                            h="5px"
-                            borderRadius="full"
-                            bg="blue.600"
-                            flexShrink={0}
-                            mt="1px"
-                          />
-                        )}
-                        <Text
-                          fontSize="15px"
-                          fontWeight="600"
-                          color="blue.600"
-                          noOfLines={1}
-                        >
-                          {item.title}
-                        </Text>
-                      </HStack>
-                      <Text
-                        fontSize="14px"
-                        color="gray.600"
-                        pl={!item.isRead ? "13px" : "0"}
-                      >
-                        {item.message}
-                      </Text>
-                      <Text
-                        fontSize="13px"
-                        color="gray.500"
-                        mt={1}
-                        pl={!item.isRead ? "13px" : "0"}
-                      >
-                        {formatNotificationTime(item.createdAt)}
-                      </Text>
-                    </Box>
-                    {!item.isRead && (
-                      <Button
-                        size="sm"
-                        flexShrink={0}
-                        onClick={() => handleMarkRead(item.id)}
-                        fontSize="11px"
-                        fontWeight="500"
-                        color="gray.600"
-                        variant="ghost"
-                        height="24px"
-                        px={2}
-                        _hover={{ color: "gray.700", bg: "gray.100" }}
-                      >
-                        Read
-                      </Button>
-                    )}
-                  </HStack>
-                </Box>
-              ))}
-            </VStack>
-          )}
         </CardBody>
       </Card>
     </VStack>

@@ -1,98 +1,93 @@
-const { DataTypes } = require('sequelize');
-const sequelize = require('./db');
-const Account = require('./Account');
+const { DataTypes } = require("sequelize");
+const sequelize = require("./db");
+const CustomerRateVersion = require("./CustomerRateVersion");
 
-const CustomerRate = sequelize.define('CustomerRate', {
-  id: {
-    type: DataTypes.INTEGER,
-    primaryKey: true,
-    autoIncrement: true
-  },
-  
-  accountId: {
-    type: DataTypes.INTEGER,
-    allowNull: false,
-    references: {
-      model: Account,
-      key: 'id'
+const CustomerRate = sequelize.define(
+  "CustomerRate",
+  {
+    id: {
+      type: DataTypes.INTEGER,
+      primaryKey: true,
+      autoIncrement: true,
     },
-    comment: 'Reference to Account.id (customer account)'
-  },
 
-  trunk: {
-    type: DataTypes.STRING(255),
-    allowNull: false,
-    comment: 'Trunk name/identifier for this rate'
-  },
+   versionId: {
+      type: DataTypes.INTEGER,
+      allowNull: false,
+      references: {
+        model: CustomerRateVersion,
+        key: "id",
+      },
+      onDelete: "CASCADE",
+    },
 
-  rateData: {
-    type: DataTypes.JSONB,
-    defaultValue: {},
-    comment: 'Rate information: { destination, rate, currency, effectiveDate, etc. }'
-  },
+    destination: {
+      type: DataTypes.STRING(255),
+      allowNull: false,
+    },
 
-  uploadedAt: {
-    type: DataTypes.DATE,
-    defaultValue: DataTypes.NOW,
-    comment: 'When this rate was uploaded/created'
-  },
+    areaPrefix: {
+      type: DataTypes.STRING(100),
+      allowNull: false,
+    },
 
-  uploadedBy: {
-    type: DataTypes.INTEGER,
-    comment: 'User ID who uploaded this rate'
-  },
+    areaName: {
+      type: DataTypes.STRING(255),
+      allowNull: false,
+    },
 
-  fileReference: {
-    type: DataTypes.STRING(500),
-    comment: 'Reference to uploaded Excel file name (e.g., chinaskyline(1).xlsx)'
-  },
+    rate: {
+      type: DataTypes.DECIMAL(15, 7),
+      allowNull: false,
+      defaultValue: 0,
+    },
 
-  isActive: {
-    type: DataTypes.BOOLEAN,
-    defaultValue: true,
-    comment: 'Whether this rate is currently active'
+    initialIncrement: {
+      type: DataTypes.INTEGER,
+      defaultValue: 60,
+    },
+
+    subsequentIncrement: {
+      type: DataTypes.INTEGER,
+      defaultValue: 60,
+    },
+  },
+  {
+    tableName: "customerrates",
+    timestamps: true,
+    indexes: [
+      {
+        fields: ["versionId"],
+      },
+      {
+        fields: ["destination"],
+      },
+      {
+        fields: ["areaPrefix"],
+      },
+      {
+        fields: ["areaName"],
+      },
+      {
+        fields: ["rate"],
+      },
+      {
+        unique: true,
+        fields: ["versionId", "areaPrefix", "areaName"],
+      },
+    ],
   }
-}, {
-  tableName: 'customerrates',
-  timestamps: true,
-  indexes: [
-    { fields: ['accountId'] },
-    { fields: ['accountId', 'trunk'] },
-    { unique: true, fields: ['accountId', 'trunk', 'uploadedAt'] },
-    { fields: ['isActive'] }
-  ]
+);
+
+CustomerRate.belongsTo(CustomerRateVersion, {
+  foreignKey: "versionId",
+  as: "version",
 });
 
-// Associations
-CustomerRate.associate = function(models) {
-  CustomerRate.belongsTo(models.Account, {
-    foreignKey: 'accountId',
-    as: 'account'
-  });
-  
-  CustomerRate.belongsTo(models.User, {
-    foreignKey: 'uploadedBy',
-    as: 'uploader'
-  });
-};
-
-// Ensure associations exist immediately when file is required (some codebase parts
-// require models directly instead of via models/index which calls associate()).
-try {
-  if (Account) {
-    CustomerRate.belongsTo(Account, { foreignKey: 'accountId', as: 'account' });
-  }
-} catch (err) {
-  // ignore if association already established or Account not available yet
-}
-
-try {
-  const User = require('./User');
-  if (User) {
-    CustomerRate.belongsTo(User, { foreignKey: 'uploadedBy', as: 'uploader' });
-  }
-} catch (err) {
-  // ignore
-}
+CustomerRateVersion.hasMany(CustomerRate, {
+  foreignKey: "versionId",
+  as: "rates",
+  onDelete: "CASCADE",
+});
 
 module.exports = CustomerRate;

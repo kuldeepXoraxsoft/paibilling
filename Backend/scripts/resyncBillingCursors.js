@@ -1,4 +1,4 @@
-const sequelize = require('../config/database');
+const sequelize = require('../config/db');
 const Account = require('../models/Account');
 const {
   addDays,

@@ -225,18 +225,6 @@ class EmailService {
       const deliveryResults = [];
       for (let index = 0; index < recipients.length; index += 1) {
         const recipient = recipients[index];
-
-        // BUG FIX: `envelope` controls the actual SMTP RCPT TO list — it does
-        // NOT get derived from `to`/`cc` once you specify it manually. The
-        // previous version only ever put the primary recipient in
-        // envelope.to, so CC'd addresses showed up in the "Cc:" header but
-        // were never actually handed to the SMTP server for delivery —
-        // they'd never receive the email even though sendMail() "succeeded".
-        //
-        // CC is only attached to the first recipient's envelope/header to
-        // avoid sending duplicate copies to CC'd addresses when `to` itself
-        // contains multiple recipients (this app usually sends one-to-one,
-        // but this loop supports multiple `to` recipients too).
         const isFirstRecipient = index === 0;
         const envelopeTo = isFirstRecipient
           ? [recipient, ...normalizedCc]
@@ -254,7 +242,6 @@ class EmailService {
           },
         };
 
-        // Only inject CC when present — nodemailer accepts a string array directly
         if (isFirstRecipient && normalizedCc.length > 0) {
           mailOptions.cc = normalizedCc;
         }
@@ -278,7 +265,6 @@ class EmailService {
   }
 
   async sendInvoiceWithAttachment(to, invoice, pdfBuffer, cc = []) {
-    // Normalize CC the same way as recipients
     const normalizedCc = this.normalizeRecipients(cc);
 
     return this.sendEmail(
@@ -405,6 +391,42 @@ class EmailService {
           }]
         : [],
       'reports'
+    );
+  }
+
+ /**
+   * Sends a rates-change notification (just-uploaded vs last version) to the
+   * account's configured rates email(s).
+   *
+   * @param {object} account - Account instance/plain object (needs accountName, ratesEmails)
+   * @param {object} payload
+   * @param {string} payload.trunkName
+   * @param {string} [payload.trunkPrefix]
+   * @param {object} payload.currentRate - the newly active CustomerRate record
+   * @param {object|null} payload.previousRate - the prior CustomerRate record, or null if none
+   * @param {{added:Array, updated:Array, removed:Array, timestamp:Date}} payload.changeTracking
+   * @param {Array} [payload.attachments] - nodemailer-style attachment objects
+   */
+  async sendRatesUpdateEmail(account, { trunkName, trunkPrefix, currentRate, previousRate, changeTracking, attachments = [] }) {
+    const recipients = this.getRatesRecipients(account);
+    if (recipients.length === 0) {
+      throw new Error('Account has no rates email address configured');
+    }
+
+    return this.sendEmail(
+      recipients,
+      `Rate Update - ${account.accountName} (${trunkName})`,
+      'rates-update',
+      {
+        account,
+        trunkName,
+        trunkPrefix,
+        currentRate,
+        previousRate,
+        changeTracking,
+      },
+      attachments,
+      'rates'
     );
   }
 }

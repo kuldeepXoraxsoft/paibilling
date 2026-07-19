@@ -42,7 +42,7 @@ require('dotenv').config();
 
 // Lazy-require your app's DB connection so Sequelize is initialized before
 // we touch any models. Adjust the path to wherever your sequelize instance is.
-const sequelize = require('./config/database');   // Backend/config/database.js
+const sequelize = require('./config/db');   // Backend/config/db.js
 
 const mysql   = require('mysql2/promise');
 const net     = require('net');

@@ -1690,13 +1690,14 @@ export {
 };
 
 
-// Customer Rates APIs
-export const uploadCustomerRates = async (accountId, trunk, file) => {
+export const uploadCustomerRates = async (accountId, trunk, file, sendEmail = false, effectiveDate = null) => {
   try {
     const formData = new FormData();
     formData.append('accountId', accountId);
     formData.append('trunk', trunk);
     formData.append('file', file);
+    if (sendEmail) formData.append('sendEmail', 'true');
+    if (effectiveDate) formData.append('effectiveDate', String(effectiveDate));
 
     const response = await fetch(`${API_BASE_URL}/customer-rates/upload`, {
       method: 'POST',
@@ -1742,7 +1743,7 @@ export const getCustomerRate = async (id) => {
 };
 
 export const updateCustomerRates = async (id, { rateData, action }) => {
-  try {
+  try { 
     const response = await fetch(`${API_BASE_URL}/customer-rates/${id}`, {
       method: 'PUT',
       headers: {
@@ -1754,6 +1755,33 @@ export const updateCustomerRates = async (id, { rateData, action }) => {
     return await handleResponse(response);
   } catch (error) {
     console.error(`Error updating customer rate ${id}:`, error);
+    throw error;
+  }
+};
+export const fetchCustomerRatesChanges = async (accountId, trunk) => {
+  try {
+    const response = await fetch(
+      `${API_BASE_URL}/customer-rates/${accountId}/${encodeURIComponent(trunk)}/changes`,
+      { headers: getAuthHeaders() }
+    );
+    return await handleResponse(response);
+  } catch (error) {
+    console.error(`Error fetching customer rate changes for account ${accountId}, trunk ${trunk}:`, error);
+    throw error;
+  }
+};
+export const sendCustomerRatesEmail = async (accountId, trunk) => {
+  try {
+    const response = await fetch(
+      `${API_BASE_URL}/customer-rates/${accountId}/${encodeURIComponent(trunk)}/send-email`,
+      {
+        method: 'POST',
+        headers: getAuthHeaders(),
+      }
+    );
+    return await handleResponse(response);
+  } catch (error) {
+    console.error(`Error sending customer rates email for account ${accountId}, trunk ${trunk}:`, error);
     throw error;
   }
 };
@@ -1793,6 +1821,29 @@ export const fetchCustomerRatesHistory = async (accountId, trunk = null) => {
     return await handleResponse(response);
   } catch (error) {
     console.error(`Error fetching customer rates history for account ${accountId}:`, error);
+    throw error;
+  }
+};
+export const patchCustomerRate = async (id, updatedFields) => {
+  try {
+    return await fetchWithTokenRefresh(`${API_BASE_URL}/customer-rates/${id}/rate`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(updatedFields),
+    });
+  } catch (error) {
+    console.error(`Error patching customer rate ${id}:`, error);
+    throw error;
+  }
+};
+
+export const deleteCustomerRateRow = async (id) => {
+  try {
+    return await fetchWithTokenRefresh(`${API_BASE_URL}/customer-rates/${id}/rate`, {
+      method: 'DELETE',
+    });
+  } catch (error) {
+    console.error(`Error deleting customer rate row ${id}:`, error);
     throw error;
   }
 };
