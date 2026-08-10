@@ -10,7 +10,7 @@ const seedUser = async () => {
     await sequelize.sync({ force: true });
     
     const email = 'admin@gmail.com';
-    const password = 'cyvora@8#TEst3489';
+    const password = 'admin@12345';
     
     // Hash password
     const salt = await bcrypt.genSalt(10);
@@ -21,10 +21,10 @@ const seedUser = async () => {
       email,
       hashedpassword: hashedPassword,
       role: 'admin',
-      first_name: 'Anuj',
-      last_name: 'Sharma'
+      first_name: 'Admin',
+      last_name: 'User'
     });
-    
+    console.log("first user created")
     process.exit(0);
   } catch (error) {
     logger.error('Error seeding user:', error);

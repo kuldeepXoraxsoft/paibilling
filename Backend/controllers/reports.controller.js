@@ -1671,19 +1671,27 @@ exports.getReportAccounts = async (req, res) => {
       ownerIds.length > 0
         ? await User.findAll({
             where: { id: { [Op.in]: ownerIds } },
-            attributes: ["id", "first_name", "last_name"],
+            attributes: ["id", "first_name", "last_name","email"],
             raw: true,
           })
         : [];
 
     const ownerMapByUserId = {};
     owners.forEach((o) => {
-      ownerMapByUserId[o.id] = `${o.first_name} ${o.last_name}`;
+      ownerMapByUserId[o.id] = {
+        name: `${o.first_name} ${o.last_name}`,
+        email: o.email,
+      };
     });
 
     const accountsWithOwners = accounts.map((a) => ({
       ...a,
-      ownerName: a.accountOwner ? ownerMapByUserId[a.accountOwner] || "" : "",
+      ownerName: a.accountOwner
+        ? ownerMapByUserId[a.accountOwner]?.name || ""
+        : "",
+      ownerEmail: a.accountOwner
+        ? ownerMapByUserId[a.accountOwner]?.email || ""
+        : "",
     }));
 
     res.json({

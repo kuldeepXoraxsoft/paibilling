@@ -1,0 +1,19 @@
+"use strict";
+
+const { Queue } = require("bullmq");
+const connection = require("../redis/connection");
+
+const rateSheetCleanupQueue = new Queue("rate-sheet-cleanup", {
+  connection,
+  defaultJobOptions: {
+    attempts: 3,
+    backoff: {
+      type: "exponential",
+      delay: 5000,
+    },
+    removeOnComplete: 20,
+    removeOnFail: 20,
+  },
+});
+
+module.exports = { rateSheetCleanupQueue };

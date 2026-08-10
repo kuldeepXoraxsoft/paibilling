@@ -29,6 +29,8 @@ import {
   StatNumber,
   StatHelpText,
   Icon,
+  FormControl,
+  FormLabel,
 } from "@chakra-ui/react";
 import useNotify from "../utils/notify";
 import { SearchIcon } from "@chakra-ui/icons";
@@ -39,6 +41,7 @@ import {
   FiArrowUpRight,
   FiCheckCircle,
   FiAlertCircle,
+  FiPrinter,
 } from "react-icons/fi";
 import {
   fetchReportAccounts,
@@ -93,23 +96,6 @@ const formatDateToYMD = (date) => {
   return `${y}-${m}-${d}`;
 };
 
-const statusColor = (status) => {
-  switch (status?.toLowerCase()) {
-    case "paid":
-    case "approved":
-      return "green";
-    case "unpaid":
-    case "rejected":
-      return "red";
-    case "partial":
-    case "processing":
-      return "orange";
-    case "pending":
-      return "yellow";
-    default:
-      return "gray";
-  }
-};
 
 const isCustomerRole = (role) =>
   ["customer", "both"].includes(String(role || "").toLowerCase());
@@ -470,15 +456,13 @@ const SOASummary = ({
               Send Email
             </Button>
             <Button
-              size="sm"
-              variant="outline"
-              colorScheme="blue"
-              leftIcon={<FiDownload />}
+             minW={"150px"} w={"150px"} size="sm" border="1px solid" borderColor="purple.500" bg="purple.100"
+                                   _hover={{ bg: "purple.200" }} borderRadius="8px" color="purple.700" fontWeight={600}
+                                   leftIcon={<Icon as={FiPrinter} color="purple.500" />}
               onClick={onExport}
               isDisabled={isLoading}
-              w="100px"
             >
-              Export
+              Download sheet
             </Button>
           </VStack>
         </Flex>
@@ -508,8 +492,9 @@ const SOAPage = () => {
   const [loadingVendor, setLoadingVendor] = useState(false);
   const [loadingPayments, setLoadingPayments] = useState(false);
 
-  const [startDate, setStartDate] = useState("");
-  const [endDate, setEndDate] = useState("");
+  const today = useMemo(() => formatDateToYMD(new Date()), []);
+  const [startDate, setStartDate] = useState(today);
+  const [endDate, setEndDate] = useState(today);
   const [sendingEmail, setSendingEmail] = useState(false);
 
   // ── Load accounts ──────────────────────────────────────────────────────────
@@ -571,6 +556,22 @@ const SOAPage = () => {
     };
     load();
   }, [toast]);
+
+ const isFilterApplied =
+  selectedAccount !== null ||
+  startDate !== today ||
+  endDate !== today;
+
+const clearFilter = useCallback(() => {
+  setSelectedAccount(null);
+  setStartDate(today);
+  setEndDate(today);
+
+  setCustomerInvoices([]);
+  setUploadedVendorInvoices([]);
+  setInboundPayments([]);
+  setOutboundPayments([]);
+}, [today]);
 
   // ── Compute SOA metrics ────────────────────────────────────────────────────
   const computeSOA = useCallback(() => {
@@ -865,144 +866,132 @@ const SOAPage = () => {
         description="Invoices and payments by account role — compare receivable vs payable position"
         mb={5}
       />
-
-      {loadingAccounts ? (
-        <Flex justify="center" mt={20}>
-          <Spinner size="xl" color="blue.400" />
-        </Flex>
-      ) : (
-        <>
-          {/* ── Filter bar ──────────────────────────────────────────────────── */}
-          <Card
-            mb={3}
-            bg="white"
-            borderWidth="1px"
-            borderColor="gray.200"
-            borderRadius="12px"
-            borderLeft="3px solid"
-            borderLeftColor="blue.400"
-            overflow="visible"
-          >
-            <CardBody py={2} px={3}>
-              <Flex align="center" gap={3} flexWrap="wrap">
-                <Text
-                  fontWeight="700"
-                  color="gray.600"
-                  fontSize="13px"
-                  whiteSpace="nowrap"
-                >
-                  Account:
-                </Text>
-
-                <Select
-                  size="sm"
-                  placeholder="Select an account..."
-                  bg="gray.50"
-                  border="1.5px solid"
-                  borderColor="gray.200"
-                  borderRadius="8px"
-                  fontSize="13px"
-                  fontWeight="500"
-                  color="gray.700"
-                  minW="220px"
-                  maxW="300px"
-                  flex="1"
-                  height="36px"
-                  _hover={{ borderColor: "gray.300" }}
-                  _focus={{
-                    borderColor: "blue.400",
-                    boxShadow: "0 0 0 3px rgba(66,153,225,0.15)",
-                    bg: "white",
-                  }}
-                  value={
-                    selectedAccount
-                      ? getAccountOptionValue(selectedAccount)
-                      : ""
-                  }
-                  onChange={(e) => {
-                    const found = allAccounts.find(
-                      (a) => getAccountOptionValue(a) === e.target.value,
-                    );
-                    setSelectedAccount(found || null);
-                    setCustomerInvoices([]);
-                    setUploadedVendorInvoices([]);
-                    setInboundPayments([]);
-                    setOutboundPayments([]);
-                  }}
-                >
-                  {allAccounts.map((acc) => (
-                    <option
-                      key={getAccountOptionValue(acc)}
-                      value={getAccountOptionValue(acc)}
-                    >
-                      {acc.accountName} ({getRoleLabel(acc.accountRole)})
-                    </option>
-                  ))}
-                </Select>
-
-                <DateRangePicker
-                  value={{
-                    startDate: parseDateString(startDate),
-                    endDate: parseDateString(endDate),
-                  }}
-                  onChange={(range) => {
-                    setStartDate(formatDateToYMD(range?.startDate));
-                    setEndDate(formatDateToYMD(range?.endDate));
-                  }}
-                  placeholder="Select date range"
-                  inputProps={{ minW: "240px", maxW: "320px", size: "sm" }}
-                />
-
-                <Button
-                  size="sm"
-                  colorScheme="blue"
-                  leftIcon={<SearchIcon boxSize={3} />}
-                  onClick={handleSearch}
-                  isDisabled={
-                    !selectedAccount || isLoading || !startDate || !endDate
-                  }
-                  isLoading={isLoading}
-                  loadingText="Loading..."
-                  minW="100px"
-                  height="36px"
-                  borderRadius="8px"
-                  fontWeight="600"
-                  fontSize="13px"
-                  boxShadow="0 2px 8px rgba(49,130,206,0.25)"
-                  _hover={{
-                    boxShadow: "0 4px 12px rgba(49,130,206,0.35)",
-                    transform: "translateY(-1px)",
-                  }}
-                  _active={{ transform: "translateY(0)" }}
-                  transition="all 0.2s"
-                >
-                  Search
-                </Button>
-                <Spacer />
-
-                {/* Role badge */}
-                {selectedAccount && (
-                  <Badge
-                    borderRadius="full"
+ 
+            {/* ── Filter bar ──────────────────────────────────────────────────── */}
+            <Card
+              mb={3}
+              bg="white"
+              borderWidth="1px"
+              borderColor="gray.200"
+              borderRadius="12px"
+              borderLeft="3px solid"
+              borderLeftColor="blue.400"
+              overflow="visible"
+            >
+              <CardBody display="flex" flexDirection={{ base: "column", md: "row" }} alignItems={{ base: "stretch", md: "end" }} gap={4} py={2} px={3}>
+                <FormControl isRequired flex="1" minW="250px">
+                  <FormLabel
                     fontWeight="600"
-                    colorScheme={
-                      role === "both"
-                        ? "purple"
-                        : isCustomerRole(role)
-                          ? "blue"
-                          : "orange"
-                    }
-                    fontSize="11px"
-                    px={2}
-                    py={0.5}
+                    color="gray.500"
+                    fontSize="12px"
+                    whiteSpace="nowrap"
                   >
-                    {getRoleLabel(role)}
-                  </Badge>
-                )}
-              </Flex>
-            </CardBody>
-          </Card>
+                    Account
+                  </FormLabel>
 
+                  <Select
+                    size="sm"
+                    placeholder={loadingAccounts ?"Loading accounts...":"Select an account..."}
+                    minW="220px"
+                    maxW="300px"
+                    flex="1"
+                  
+                    value={
+                      selectedAccount
+                        ? getAccountOptionValue(selectedAccount)
+                        : ""
+                    }
+                    onChange={(e) => {
+                      const found = allAccounts.find(
+                        (a) => getAccountOptionValue(a) === e.target.value,
+                      );
+                      setSelectedAccount(found || null);
+                      setCustomerInvoices([]);
+                      setUploadedVendorInvoices([]);
+                      setInboundPayments([]);
+                      setOutboundPayments([]);
+                    }}
+                  >
+                    {allAccounts.map((acc) => (
+                      <option
+                        key={getAccountOptionValue(acc)}
+                        value={getAccountOptionValue(acc)}
+                      >
+                        {acc.accountName} ({getRoleLabel(acc.accountRole)})
+                      </option>
+                    ))}
+                  </Select>
+                  </FormControl>
+                  <FormControl isRequired w={{ base: "100%", md: "300px" }}>
+                    <FormLabel fontWeight="600"
+                    color="gray.500"
+                    fontSize="12px"
+                    whiteSpace="nowrap">Date Range</FormLabel>
+                  <DateRangePicker
+                    value={{
+                      startDate: parseDateString(startDate),
+                      endDate: parseDateString(endDate),
+                    }}
+                    onChange={(range) => {
+                      setStartDate(formatDateToYMD(range?.startDate));
+                      setEndDate(formatDateToYMD(range?.endDate));
+                    }}
+                    placeholder="Select date range"
+                    inputProps={{ minW: {base: "stretch",md:"250px"}, maxW: {base:"stretch",md:"320px"} }}
+                  />
+                  </FormControl>
+
+                  <Button minW={"90px"} color={"red.600"} fontWeight={600} border={"1px solid"} borderColor={"red.600"} size="sm" bg={"red.50"} _hover={{bg: "red.100"}} borderRadius={"8px"}          
+                        isDisabled={!isFilterApplied || isLoading} onClick={clearFilter}>Clear filters</Button>
+
+                  <Button
+                    size="sm"
+                    alignSelf={{ base: "stretch", md: "flex-end" }}
+                    colorScheme="blue"
+                    leftIcon={<SearchIcon boxSize={3} />}
+                    onClick={handleSearch}
+                    isDisabled={
+                      !selectedAccount || isLoading || !startDate || !endDate
+                    }
+                    isLoading={isLoading}
+                    loadingText="Loading..."
+                    minW="100px"
+                    height="36px"
+                    borderRadius="8px"
+                    fontWeight="600"
+                    fontSize="13px"
+                    _hover={{
+                      bg: "blue.600"
+                    }}
+                    transition="all 0.2s"
+                  >
+                    Search
+                  </Button>
+                  <Spacer />
+
+                  {/* Role badge */}
+                  {selectedAccount && (
+                    <Badge
+                      maxW={"70px"}
+                      borderRadius="full"
+                      fontWeight="600"
+                      colorScheme={
+                        role === "both"
+                          ? "purple"
+                          : isCustomerRole(role)
+                            ? "blue"
+                            : "orange"
+                      }
+                      fontSize="11px"
+                      px={2}
+                      py={0.5}
+                    >
+                      {getRoleLabel(role)}
+                    </Badge>
+                  )}
+              </CardBody>
+            </Card>
+  
           {/* ── SOA Summary ──────────────────────────────────────────────────── */}
           {hasSearched && soa && (
             <SOASummary
@@ -1354,8 +1343,6 @@ const SOAPage = () => {
               </Text>
             </Flex>
           )}
-        </>
-      )}
     </Box>
   );
 };

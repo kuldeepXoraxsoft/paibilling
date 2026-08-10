@@ -443,7 +443,7 @@ const DestinationMap = ({ destinations = [], loading = false }) => {
                 { label: "⊙", title: "Reset",    onClick: handleReset   },
               ].map(({ label, title, onClick }) => (
                 <Tooltip fontColor="gray.400" borderRadius="8px"
-              bg={"blue.200"} key={title} label={title} placement="left" hasArrow>
+              bg={"blue.300"} key={title} label={title} placement="left" hasArrow>
                   <IconButton
                     aria-label={title}
                     onClick={onClick}

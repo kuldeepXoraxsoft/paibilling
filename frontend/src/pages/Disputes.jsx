@@ -63,7 +63,6 @@ const statusColor = (status) => {
 
 export default function Disputes() {
   const toast = useNotify();
-  const cardBg = useColorModeValue("white", "gray.900");
   const borderColor = useColorModeValue("gray.200", "gray.700");
 
   const [rows, setRows] = useState([]);
@@ -165,7 +164,7 @@ export default function Disputes() {
       },
       {
         key: "grandTotal",
-        header: "Amount",
+        header: "Total Amount",
         minWidth: "120px",
         isNumeric: true,
         render: (value) => <Text textAlign="right" color="green.700">${formatAmount(value)}</Text>,
@@ -173,12 +172,11 @@ export default function Disputes() {
      
       {
         key: "dispute",
-        header: "Dispute",
+        header: "Dispute Amount",
         minWidth: "120px",
         render: (_, row) => {
           const details = row.disputeDetails || {};
           const disputedAmount = Number(details.disputedAmount || 0);
-          const disputedPercentage = Number(details.disputedPercentage || 0);
           return (
             <Text fontSize="sm" color="red.600" fontWeight="500">
               ${formatAmount(disputedAmount)} 
@@ -235,12 +233,7 @@ export default function Disputes() {
       onChange={(e) => setSearchTerm(e.target.value)}
     />
   </InputGroup>
-
-  <Button
-    size="sm"
-    colorScheme="red"
-    leftIcon={<FiX />}
-    variant="outline"
+  <Button color={"red.600"} fontWeight={600} border={"1px solid"} borderColor={"red.600"} size="sm" bg={"red.50"} _hover={{bg: "red.100"}} borderRadius={"8px"}
     onClick={handleClearFilters}
     isDisabled={!searchTerm}
   >
@@ -256,6 +249,7 @@ export default function Disputes() {
   onView={(row) => setSelectedRow(row)}
   serverPagination
   page={page}
+  rowActions={false}
   pageSize={pageSize}
   total={pagination.total || 0}
   onPageChange={setPage}
@@ -266,22 +260,7 @@ export default function Disputes() {
   isPaginationDisabled={isLoading}
   striped
   height={{base: "calc(100vh - 280px)", md: "calc(100vh - 250px)"}}
-  noDataComponent={
-    !isLoading && (
-      <VStack
-        justify="center"
-        align="center"
-        height="100%"
-        spacing={2}
-        color="gray.500"
-      >
-        <FiAlertTriangle />
-        <Text fontSize="sm">
-          No disputed vendor invoices found.
-        </Text>
-      </VStack>
-    )
-  }
+  
 />
 
       <Modal isOpen={Boolean(selectedRow)} onClose={() => setSelectedRow(null)} isCentered size="lg">

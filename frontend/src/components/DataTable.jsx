@@ -60,7 +60,6 @@ const DataTable = ({
   const tableBg          = useColorModeValue('white',    'gray.800');
   const tdBorderColor    = useColorModeValue('gray.100', 'gray.700');
   const emptyStateIconBg = useColorModeValue('gray.50',  'gray.700');
-  const actionMenuBg     = useColorModeValue('gray.100', 'gray.600');
   const headerBg         = 'gray.200';
 
   const showActionsColumn =
@@ -193,6 +192,7 @@ const DataTable = ({
                   minWidth={column.minWidth || column.width || column.maxWidth || 'auto'}
                   maxWidth={column.maxWidth || column.width || undefined}
                   isNumeric={column.isNumeric}
+                  textAlign={column.align}
                 >
                   <Flex align="center" justify={column.isNumeric ? 'flex-end' : 'flex-start'}>
                     {column.header}
@@ -314,7 +314,7 @@ const DataTable = ({
 
                           {(onDelete) && (
                             <IconButton
-                              size="xs"
+                              size="sm"
                               colorScheme="red"
                               variant="ghost"
                               icon={<FiTrash2 />}

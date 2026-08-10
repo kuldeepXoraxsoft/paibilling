@@ -1,7 +1,6 @@
 import React, {
   useCallback,
   useEffect,
-  useMemo,
   useRef,
   useState,
 } from "react";
@@ -38,6 +37,7 @@ import {
   Checkbox,
   Tab,
   TabList,
+  InputLeftElement,
 } from "@chakra-ui/react";
 import useNotify from "../utils/notify";
 import {
@@ -63,9 +63,9 @@ import {
   FiPlus,
   FiGlobe,
   FiPhone,
+  FiSearch,
 } from "react-icons/fi";
 import {
-  createTestNotification,
   fetchCDRCount,
   fetchBillingClassProfiles,
   getGlobalSettings,
@@ -84,7 +84,6 @@ import {
   sendTestEmail,
 } from "../utils/api";
 import { useNotifications } from "../context/NotificationsContext";
-import { formatNotificationTime } from "../utils/notificationTime";
 import PageNavBar from "../components/PageNavBar";
 import DataTable from "../components/DataTable";
 import ConfirmDialog from "../components/modals/ConfirmDialog";
@@ -188,7 +187,7 @@ const SECTION_LABEL = {
 const INPUT_PROPS = {
   borderWidth: "0.5px",
   borderColor: "gray.200",
-  bg: "gray.50",
+  bg: "gray.100",
   fontSize: "13px",
   height: "34px",
   borderRadius: "8px",
@@ -828,7 +827,6 @@ const DataRetentionTab = ({
         title: "Retention cleanup completed",
         description: `${result.deletedCount} CDRs removed (policy: ${result.retentionDays} days).`,
         status: "success",
-        duration: 3500,
         isClosable: true,
       });
     } catch (error) {
@@ -837,7 +835,6 @@ const DataRetentionTab = ({
         title: "Retention cleanup failed",
         description: error.message,
         status: "error",
-        duration: 4000,
         isClosable: true,
       });
     } finally {
@@ -869,10 +866,10 @@ const DataRetentionTab = ({
               variant="ghost"
               leftIcon={<FiRefreshCw size={12} />}
               onClick={loadSystemInfo}
-              color="gray.400"
+              color="blue.600"
               fontSize="12px"
-              fontWeight="400"
-              _hover={{ color: "gray.700", bg: "gray.50" }}
+              fontWeight="600"
+              _hover={{ color: "blue.700", bg: "blue.50" }}
             >
               Refresh
             </Button>
@@ -1286,7 +1283,6 @@ const CountryCodesTab = ({ loadNotifications }) => {
         title: "Failed to load country codes",
         description: error.message,
         status: "error",
-        duration: 4000,
         isClosable: true,
       });
     } finally {
@@ -1310,7 +1306,6 @@ const CountryCodesTab = ({ loadNotifications }) => {
         title: "CSV file required",
         description: "Please choose a country code CSV file first.",
         status: "warning",
-        duration: 3000,
         isClosable: true,
       });
       return;
@@ -1328,7 +1323,6 @@ const CountryCodesTab = ({ loadNotifications }) => {
         title: "Country codes uploaded",
         description: `Uploaded ${result.uploadedCount} record(s).${result.replaceExisting ? ` Replaced ${result.deletedCount} existing record(s).` : ""}`,
         status: "success",
-        duration: 4000,
         isClosable: true,
       });
       await loadNotifications(true);
@@ -1339,7 +1333,6 @@ const CountryCodesTab = ({ loadNotifications }) => {
         title: "Upload failed",
         description: error.message,
         status: "error",
-        duration: 4000,
         isClosable: true,
       });
     } finally {
@@ -1360,7 +1353,6 @@ const CountryCodesTab = ({ loadNotifications }) => {
         title: "Fields required",
         description: "Please enter both code and country name.",
         status: "warning",
-        duration: 3000,
         isClosable: true,
       });
       return;
@@ -1403,7 +1395,6 @@ const CountryCodesTab = ({ loadNotifications }) => {
             : "Country code added",
         description: `${result.countryCode.code} - ${result.countryCode.country_name}`,
         status: "success",
-        duration: 3000,
         isClosable: true,
       });
       await loadNotifications(true);
@@ -1414,7 +1405,6 @@ const CountryCodesTab = ({ loadNotifications }) => {
         title: "Failed to save country code",
         description: error.message,
         status: "error",
-        duration: 4000,
         isClosable: true,
       });
     } finally {
@@ -1448,7 +1438,6 @@ const CountryCodesTab = ({ loadNotifications }) => {
         title: "Country code deleted",
         description: `${code} removed successfully.`,
         status: "success",
-        duration: 3000,
         isClosable: true,
       });
       await loadNotifications(true);
@@ -1459,7 +1448,6 @@ const CountryCodesTab = ({ loadNotifications }) => {
         title: "Failed to delete country code",
         description: error.message,
         status: "error",
-        duration: 4000,
         isClosable: true,
       });
     } finally {
@@ -1802,40 +1790,48 @@ const CountryCodesTab = ({ loadNotifications }) => {
               isLoading={loadingCountryCodes}
               isDisabled={loadingCountryCodes}
               fontSize="14px"
-              color="gray.400"
+              color="blue.500"
               fontWeight="600"
-              _hover={{ color: "gray.700", bg: "gray.50" }}
+              _hover={{ color: "blue.600", bg: "blue.50", border: "1px solid", borderColor: "blue.200" }}
             >
-              {countryCodesLoaded ? "Refresh" : "Load"}
+              {countryCodesLoaded ? "Refresh" : "Fetch"}
             </Button>
           </HStack>
 
           {countryCodesLoaded ? (
             <>
-              <Flex>
-                <Input
-                  {...INPUT_PROPS}
-                  mb={3}
-                  width="250px"
-                  placeholder="Search by code or country name..."
-                  value={countryCodeSearch}
-                  onChange={(e) => setCountryCodeSearch(e.target.value)}
-                />
-                <Button
-                  size="sm"
-                  variant="outline"
-                  colorScheme="red"
-                  mb={3}
-                  ml={2}
-                  onClick={() => {
-                    setCountryCodeSearch("");
-                    setDebouncedCountryCodeSearch("");
-                    setCountryCodesPage(1);
-                  }}
-                  isDisabled={!countryCodeSearch}
-                >
-                  Clear
-                </Button>
+             <Flex mb={3}>
+                <InputGroup width="250px">
+                  <InputLeftElement pointerEvents="none">
+                    <FiSearch color="gray" />
+                  </InputLeftElement>
+
+                  <Input
+                    {...INPUT_PROPS}
+                    placeholder="Code/country name..."
+                    value={countryCodeSearch}
+                    onChange={(e) => setCountryCodeSearch(e.target.value)}
+                    px="40px"
+                  />
+
+                  {countryCodeSearch && (
+                    <InputRightElement>
+                      <IconButton
+                        aria-label="Clear search"
+                        icon={<FiX />}
+                        size="xs"
+                        variant="ghost"
+                        borderRadius={"full"}
+                        onClick={() => {
+                          setCountryCodeSearch("");
+                          setDebouncedCountryCodeSearch("");
+                          setCountryCodesPage(1);
+                        }}
+                        _hover={{color: "red.500", bg: "red.100" }}
+                      />
+                    </InputRightElement>
+                  )}
+                </InputGroup>
               </Flex>
               <DataTable
                 columns={countryCodeColumns}
@@ -1871,10 +1867,8 @@ const CountryCodesTab = ({ loadNotifications }) => {
 // ─── NotificationsTab ─────────────────────────────────────────────────────────
 
 const NotificationsTab = ({ settings, updateSetting }) => {
-  const notify = useNotify();
   const isMounted = useRef(true);
 
-  const { notifications, unreadCount, loading: loadingNotifications, refresh: refreshNotifications } = useNotifications();
 
   useEffect(() => {
     isMounted.current = true;
@@ -1882,37 +1876,6 @@ const NotificationsTab = ({ settings, updateSetting }) => {
       isMounted.current = false;
     };
   }, []);
-
-
-  const handleMarkRead = async (id) => {
-    try {
-      await markNotificationRead(id);
-      if (!isMounted.current) return;
-      await refreshNotifications();
-    } catch (error) {
-      notify({
-        title: "Failed to update notification",
-        description: error.message,
-        status: "error",
-      });
-    }
-  };
-
-  const handleMarkAllRead = async () => {
-    try {
-      await markAllNotificationsRead();
-      if (!isMounted.current) return;
-      await refreshNotifications();
-    } catch (error) {
-      notify({
-        title: "Failed to mark all read",
-        description: error.message,
-        status: "error",
-      });
-    }
-  };
-
-  
 
   const NOTIFY_TOGGLES = [
     { key: "notifyInvoiceGenerated", label: "Invoice Generated" },
@@ -2042,9 +2005,9 @@ const EmailSettingsTab = ({ settings, updateSetting }) => {
                 setSendingTest(true);
                 try {
                   await sendTestEmail({ profile: testProfile, to: testTo });
-                  notify({ title: 'Test email sent', status: 'success', duration: 3000 });
+                  notify({ title: 'Test email sent', status: 'success' });
                 } catch (error) {
-                  notify({ title: 'Failed to send test email', description: error.message, status: 'error', duration: 5000 });
+                  notify({ title: 'Failed to send test email', description: error.message, status: 'error' });
                 } finally {
                   setSendingTest(false);
                 }
@@ -2133,7 +2096,7 @@ const BillingProfileCard = ({ profile, onSaved, profiles = [] }) => {
     if (payload.footerText !== undefined) delete payload.footerText;
     try {
       await updateBillingClassProfile(local.tag, payload);
-      notify({ title: "Billing settings saved", status: "success", duration: 2500 });
+      notify({ title: "Billing settings saved", status: "success" });
       setIsEditing(false);
       if (typeof onSaved === "function") onSaved();
     } catch (err) {
@@ -2158,7 +2121,6 @@ const BillingProfileCard = ({ profile, onSaved, profiles = [] }) => {
       notify({
         title: "Billing class deleted",
         status: "success",
-        duration: 2500,
       });
       setIsDeleteDialogOpen(false);
       if (typeof onSaved === "function") onSaved();
@@ -2177,7 +2139,6 @@ const BillingProfileCard = ({ profile, onSaved, profiles = [] }) => {
         title: "Failed to delete billing class",
         description: error.message,
         status: "error",
-        duration: 4000,
       });
     } finally {
       setIsDeleting(false);
@@ -2195,7 +2156,6 @@ const BillingProfileCard = ({ profile, onSaved, profiles = [] }) => {
       notify({
         title: "Select a replacement billing class",
         status: "warning",
-        duration: 2500,
       });
       return;
     }
@@ -2209,7 +2169,6 @@ const BillingProfileCard = ({ profile, onSaved, profiles = [] }) => {
           ? `Accounts were reassigned to ${targetTag}.`
           : undefined,
         status: "success",
-        duration: 3000,
       });
       setIsReassignDialogOpen(false);
       if (typeof onSaved === "function") onSaved();
@@ -2218,7 +2177,6 @@ const BillingProfileCard = ({ profile, onSaved, profiles = [] }) => {
         title: "Failed to delete billing class",
         description: error.message,
         status: "error",
-        duration: 4000,
       });
     } finally {
       setIsDeleting(false);
@@ -2462,7 +2420,6 @@ const BillingSettingsTab = () => {
         title: "Failed to load billing settings",
         description: error.message,
         status: "error",
-        duration: 4000,
         isClosable: true,
       });
     } finally {
@@ -2481,11 +2438,11 @@ const BillingSettingsTab = () => {
   const handleCreateTag = async () => {
     const tag = String(newTag || "").trim().toLowerCase();
     if (!tag) {
-      notify({ title: "Tag required", status: "warning", duration: 2500 });
+      notify({ title: "Tag required", status: "warning" });
       return;
     }
     if (profiles.some((item) => item.tag === tag)) {
-      notify({ title: "Tag already exists", status: "warning", duration: 2500 });
+      notify({ title: "Tag already exists", status: "warning" });
       return;
     }
 
@@ -2511,13 +2468,12 @@ const BillingSettingsTab = () => {
       });
       setNewTag("");
       await loadProfiles();
-      notify({ title: "Billing class created", status: "success", duration: 2500 });
+      notify({ title: "Billing class created", status: "success" });
     } catch (error) {
       notify({
         title: "Failed to create billing class",
         description: error.message,
         status: "error",
-        duration: 4000,
       });
     } finally {
       setSavingProfile(false);
@@ -2581,7 +2537,7 @@ const BillingSettingsTab = () => {
 const TabLoadingFallback = () => (
   <Box py={20} textAlign="center">
     <Spinner size="md" color="blue.400" thickness="2px" />
-    <Text mt={3} fontSize="13px" color="gray.400">
+    <Text mt={3} fontSize="14px" color="gray.500">
       Loading settings…
     </Text>
   </Box>
@@ -2653,7 +2609,6 @@ const Settings = () => {
         title: "Failed to load settings",
         description: error.message,
         status: "error",
-        duration: 4000,
         isClosable: true,
       });
     } finally {
@@ -2711,7 +2666,6 @@ const Settings = () => {
     notify({
       title: "Fix validation errors before saving",
       status: "warning",
-      duration: 3500,
       isClosable: true,
     });
     return;
@@ -2814,7 +2768,6 @@ const Settings = () => {
     notify({
       title: "Settings saved",
       status: "success",
-      duration: 3000,
       isClosable: true,
     });
   } catch (error) {
@@ -2823,7 +2776,6 @@ const Settings = () => {
       title: "Save failed",
       description: error.message,
       status: "error",
-      duration: 4000,
       isClosable: true,
     });
   } finally {

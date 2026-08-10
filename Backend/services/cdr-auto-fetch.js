@@ -21,12 +21,40 @@ const MAX_ROWS_PER_POLL = Number(process.env.MYSQL_CDR_MAX_ROWS_PER_POLL) || 100
 
 const ORPHAN_PENDING_BATCH_LIMIT = 500;
 
+const CURSOR_SAFETY_MARGIN = BigInt(process.env.MYSQL_CDR_CURSOR_SAFETY_MARGIN || 200);
+
+const MAX_ROWS_PER_POLL_HARD_MIN = 1; // guard against MAX_ROWS_PER_POLL=0 misconfig
+function parseStartDateEnv(raw) {
+  if (isEmptyEnv(raw)) return null;
+  const trimmed = String(raw).trim();
+  if (!/^\d{8}$/.test(trimmed)) {
+    logger.warn(
+      `[MySQLCDRFetcher] Ignoring invalid MYSQL_CDR_START_DATE="${raw}" — expected YYYYMMDD format.`
+    );
+    return null;
+  }
+  return trimmed;
+}
+
+const ACTIVE_WINDOW_DAYS = Number(process.env.MYSQL_CDR_ACTIVE_WINDOW_DAYS) || 3;
+
+function windowCutoffDate(days) {
+  if (!days || days <= 0) return null;
+  const d = new Date();
+  d.setUTCDate(d.getUTCDate() - days);
+  const y  = d.getUTCFullYear();
+  const m  = String(d.getUTCMonth() + 1).padStart(2, '0');
+  const dd = String(d.getUTCDate()).padStart(2, '0');
+  return `${y}${m}${dd}`;
+}
+
 // once per poll cycle.
 const NOTIFICATION_THROTTLE_MS = 15 * 60_000;  // 15 minutes
 const NOTIFICATION_MAP_MAX_SIZE = 1_000;       // crude memory bound for long uptimes
 
-// ─── Checkpoint key ───────────────────────────────────────────────────────────
-const CHECKPOINT_KEY  = 'mysql_cdr_global_last_flowno';
+// ─── Checkpoint keys ───────────────────────────────────────────────────────────
+const CHECKPOINT_KEY  = 'mysql_cdr_last_flowno';
+const DRAINED_KEY     = 'mysql_cdr_table_drained';
 const FLOWNO_SQL_EXPR = 'CAST(flowno AS UNSIGNED)';
 
 // ─── Env helpers ─────────────────────────────────────────────────────────────
@@ -152,22 +180,64 @@ function toBigIntCheckpoint(value) {
   return 0n;
 }
 
-async function getGlobalCheckpoint(sourceId) {
+async function getTableCheckpoint(sourceId, tableName) {
   const SystemSetting = require('../models/SystemSetting');
-  const key     = `${CHECKPOINT_KEY}_${sourceId}`;
+  const key = `${CHECKPOINT_KEY}_${sourceId}_${tableName}`;
   const setting = await SystemSetting.findOne({ where: { key }, raw: true });
   return setting ? toBigIntCheckpoint(setting.value) : 0n;
 }
 
-async function saveGlobalCheckpoint(sourceId, flowno) {
+async function saveTableCheckpoint(sourceId, tableName, flowno) {
   const SystemSetting = require('../models/SystemSetting');
-  const key = `${CHECKPOINT_KEY}_${sourceId}`;
+  const key = `${CHECKPOINT_KEY}_${sourceId}_${tableName}`;
   await SystemSetting.upsert({ key, value: { flowno: flowno.toString() } });
+}
+
+async function markTableDrained(sourceId, tableName) {
+  const SystemSetting = require('../models/SystemSetting');
+  const key = `${DRAINED_KEY}_${sourceId}_${tableName}`;
+  try {
+    await SystemSetting.upsert({ key, value: { drained: true, at: Date.now() } });
+  } catch (err) {
+    logger.warn(
+      `[MySQLCDRFetcher:${sourceId}] Failed to mark ${tableName} as drained: ${err.message}`
+    );
+  }
+}
+
+async function getDrainedTableSet(sourceId, tableNames) {
+  if (!tableNames.length) return new Set();
+  const SystemSetting = require('../models/SystemSetting');
+  const keys = tableNames.map(t => `${DRAINED_KEY}_${sourceId}_${t}`);
+  const rows = await SystemSetting.findAll({
+    where: { key: keys },
+    raw:   true,
+  });
+  const prefix = `${DRAINED_KEY}_${sourceId}_`;
+  return new Set(
+    rows
+      .filter(r => r.key.startsWith(prefix))
+      .map(r => r.key.slice(prefix.length))
+  );
+}
+
+async function deleteTableCheckpoint(sourceId, tableName) {
+  const SystemSetting = require('../models/SystemSetting');
+  const checkpointKey = `${CHECKPOINT_KEY}_${sourceId}_${tableName}`;
+  const drainedKey     = `${DRAINED_KEY}_${sourceId}_${tableName}`;
+  try {
+    await SystemSetting.destroy({ where: { key: [checkpointKey, drainedKey] } });
+  } catch (err) {
+    logger.warn(
+      `[MySQLCDRFetcher:${sourceId}] Failed to clean up stale checkpoint for ` +
+      `dropped table ${tableName}: ${err.message}`
+    );
+  }
 }
 
 // ─── Admin notifications ───────────────────────────────────────────────────────
 
-const _notifiedAt = new Map(); 
+const _notifiedAt = new Map();
 
 function isMissingTableError(err) {
   return Boolean(err) && (err.code === 'ER_NO_SUCH_TABLE' || err.errno === 1146);
@@ -210,14 +280,47 @@ async function getOrderedCDRTables(pool) {
      FROM information_schema.tables
      WHERE table_schema = DATABASE()
        AND table_name REGEXP '^e_cdr_[0-9]{8}$'
-     ORDER BY table_name ASC`   
+     ORDER BY table_name ASC`
   );
   return rows.map(r => r.table_name || r.TABLE_NAME);
 }
 
+function filterTablesByStartDate(tables, startDate) {
+  if (!startDate) return tables;
+  return tables.filter(t => t.replace('e_cdr_', '') >= startDate);
+}
 
-async function getActiveTables(pool, sourceId, globalCursor) {
-  const allTables = await getOrderedCDRTables(pool);
+async function getActiveTables(pool, sourceId, startDate = null) {
+  let allTables = await getOrderedCDRTables(pool);
+  allTables = filterTablesByStartDate(allTables, startDate);
+
+  const windowCutoff = windowCutoffDate(ACTIVE_WINDOW_DAYS);
+  if (windowCutoff) {
+    const oldCandidates = allTables.filter(t => t.replace('e_cdr_', '') < windowCutoff);
+
+    if (oldCandidates.length) {
+      const drainedSet = await getDrainedTableSet(sourceId, oldCandidates);
+      const notYetMarked = oldCandidates.filter(t => !drainedSet.has(t));
+
+      if (notYetMarked.length) {
+        await Promise.all(notYetMarked.map(t => markTableDrained(sourceId, t)));
+        logger.debug(
+          `[getActiveTables] Marked ${notYetMarked.length} table(s) outside the ` +
+          `${ACTIVE_WINDOW_DAYS}d active window as drained without scanning (no backfill).`
+        );
+      }
+
+      const beforeCount = allTables.length;
+      allTables = allTables.filter(t => t.replace('e_cdr_', '') >= windowCutoff);
+      if (allTables.length < beforeCount) {
+        logger.debug(
+          `[getActiveTables] Rolling window active (${ACTIVE_WINDOW_DAYS}d) — excluded ` +
+          `${beforeCount - allTables.length} table(s) outside window.`
+        );
+      }
+    }
+  }
+
   if (!allTables.length) return [];
 
   const unionSql = allTables
@@ -237,12 +340,18 @@ async function getActiveTables(pool, sourceId, globalCursor) {
       `Falling back to treating all tables as active, which is slower but won't lose data.`,
       { tableCount: allTables.length, error: err.message }
     );
-    return allTables;
+    const cursors = await Promise.all(allTables.map(t => getTableCheckpoint(sourceId, t)));
+    return allTables.map((t, i) => ({ tableName: t, cursor: cursors[i] }));
   }
 
-  const active = maxRows
-    .filter(r => r.mx !== null && BigInt(r.mx) > globalCursor)
-    .map(r => r.t);
+  const active = [];
+  for (const r of maxRows) {
+    if (r.mx === null) continue;
+    const tableCursor = await getTableCheckpoint(sourceId, r.t);
+    if (BigInt(r.mx) > tableCursor) {
+      active.push({ tableName: r.t, cursor: tableCursor });
+    }
+  }
 
   return active;
 }
@@ -279,25 +388,29 @@ async function queuePending(sourceId, tableName, flownos) {
   }
 }
 
-// ─── Bulk insert helper ───────────────────────────────────────────────────────
-
 async function bulkInsertCDRs(mapped) {
   if (!mapped.length) return 0;
 
-  const flownos = mapped.map(c => c.flowno).filter(Boolean);
-  let existingFlownos = new Set();
+  const flownos     = mapped.map(c => c.flowno).filter(Boolean);
+  const sourceFiles = [...new Set(mapped.map(c => c.source_file).filter(Boolean))];
+  let existingKeys = new Set();
 
   if (flownos.length) {
     const existingRows = await CDR.findAll({
-      attributes: ['flowno'],
-      where:      { flowno: flownos },
-      raw:        true,
+      attributes: ['flowno', 'source_file'],
+      where: {
+        flowno:      flownos,
+        source_file: sourceFiles,
+      },
+      raw: true,
     });
-    existingFlownos = new Set(existingRows.map(r => String(r.flowno)));
+    existingKeys = new Set(
+      existingRows.map(r => `${r.source_file}::${String(r.flowno)}`)
+    );
   }
 
   const deduped = mapped.filter(
-    c => c.flowno && !existingFlownos.has(String(c.flowno))
+    c => c.flowno && !existingKeys.has(`${c.source_file}::${String(c.flowno)}`)
   );
 
   if (!deduped.length) return 0;
@@ -305,11 +418,26 @@ async function bulkInsertCDRs(mapped) {
   let inserted = 0;
   for (let i = 0; i < deduped.length; i += INSERT_BATCH_SIZE) {
     const batch = deduped.slice(i, i + INSERT_BATCH_SIZE);
-    await CDR.bulkCreate(batch, {
-      ignoreDuplicates: true,
-      validate:         false,
-    });
-    inserted += batch.length;
+    try {
+      await CDR.bulkCreate(batch, {
+        ignoreDuplicates: true,
+        validate:         false,
+      });
+      inserted += batch.length;
+    } catch (err) {
+      if (err.name === 'SequelizeUniqueConstraintError') {
+        for (const row of batch) {
+          try {
+            await CDR.create(row, { validate: false });
+            inserted += 1;
+          } catch (rowErr) {
+            if (rowErr.name !== 'SequelizeUniqueConstraintError') throw rowErr;
+          }
+        }
+      } else {
+        throw err;
+      }
+    }
   }
 
   return inserted;
@@ -342,12 +470,13 @@ async function resolvePendingForTable(pool, sourceId, tableName) {
 
     logger.warn(
       `[MySQLCDRFetcher:${sourceId}] Table ${tableName} no longer exists in source — ` +
-      `clearing its pending_cdrs entries`
+      `clearing its pending_cdrs entries and checkpoint`
     );
     const staleCount = await PendingCDR.count({
       where: { source_id: sourceId, table_name: tableName },
     });
     await PendingCDR.destroy({ where: { source_id: sourceId, table_name: tableName } });
+    await deleteTableCheckpoint(sourceId, tableName);
     if (staleCount > 0) {
       await notifyAdminError(
         sourceId,
@@ -421,7 +550,6 @@ async function resolvePendingForTable(pool, sourceId, tableName) {
           `Their pending_cdrs entries were left in place so they'll be retried.`,
           { tableName, count: mapped.length, error: err.message }
         );
-        // Don't clear pending entries for rows we failed to insert.
         return { recovered: 0 };
       }
       if (recovered > 0) {
@@ -472,11 +600,14 @@ async function resolvePendingForTable(pool, sourceId, tableName) {
 
 // ─── Core fetch function ──────────────────────────────────────────────────────
 
-async function fetchAndInsertTable(pool, sourceId, tableName, globalCursor, rowBudget = Infinity) {
+async function fetchAndInsertTable(pool, sourceId, tableName, tableCursor, rowBudget = Infinity) {
   try {
     await pool.query(`SELECT 1 FROM \`${tableName}\` LIMIT 1`);
   } catch (err) {
-    if (isMissingTableError(err)) return null;
+    if (isMissingTableError(err)) {
+      await deleteTableCheckpoint(sourceId, tableName);
+      return null;
+    }
 
     logger.error(
       `[MySQLCDRFetcher:${sourceId}] Could not access ${tableName}, skipping for this poll: ${err.message}`
@@ -496,9 +627,8 @@ async function fetchAndInsertTable(pool, sourceId, tableName, globalCursor, rowB
 
   let totalFetched  = 0;
   let totalInserted = 0;
-  let highestCompletedFlowno = globalCursor;
+  let highestCompletedFlowno = tableCursor;
 
-  // ── Fetch this table's MAX(flowno) for logging / sanity only ─────────────
   let tableMaxFlowno = 0n;
   try {
     const [[maxRow]] = await pool.query(
@@ -511,24 +641,25 @@ async function fetchAndInsertTable(pool, sourceId, tableName, globalCursor, rowB
     );
   }
 
-  if (tableMaxFlowno <= globalCursor) {
+  if (tableMaxFlowno <= tableCursor) {
     logger.debug(
       `[MySQLCDRFetcher:${sourceId}] ${tableName} fully consumed ` +
-      `(MAX flowno ${tableMaxFlowno} <= cursor ${globalCursor}), skipping`
+      `(MAX flowno ${tableMaxFlowno} <= cursor ${tableCursor}), skipping`
     );
-    return { fetched: 0, inserted: 0, highestCompletedFlowno: globalCursor, budgetExhausted: false };
+    await markTableDrained(sourceId, tableName);
+    return { fetched: 0, inserted: 0, highestCompletedFlowno: tableCursor, budgetExhausted: false };
   }
 
   logger.debug(
     `[MySQLCDRFetcher:${sourceId}] Processing ${tableName} | ` +
-    `cursor=${globalCursor} | tableMax=${tableMaxFlowno}`
+    `cursor=${tableCursor} | tableMax=${tableMaxFlowno}`
   );
 
   // ══════════════════════════════════════════════════════════════════════════
   // PRE-SCAN — queue ongoing (stoptime=0/NULL) rows into pending_cdrs.
   // ══════════════════════════════════════════════════════════════════════════
   {
-    let pendingCursor = globalCursor;
+    let pendingCursor = tableCursor;
 
     while (true) {
       let ongoingRows;
@@ -572,14 +703,12 @@ async function fetchAndInsertTable(pool, sourceId, tableName, globalCursor, rowB
   }
 
   // ══════════════════════════════════════════════════════════════════════════
-  // PHASE A — fetch all completed rows (stoptime > 0) above globalCursor.
+  // PHASE A — fetch all completed rows (stoptime > 0) above tableCursor.
   // ══════════════════════════════════════════════════════════════════════════
-  let cursor = globalCursor;
+  let cursor = tableCursor;
   let budgetExhausted = false;
 
   while (true) {
-    // Respect the per-poll row budget: never request more rows than remain
-    // in the budget, and stop before querying at all once it's used up.
     const remaining = rowBudget - totalFetched;
     if (remaining <= 0) {
       budgetExhausted = true;
@@ -620,7 +749,7 @@ async function fetchAndInsertTable(pool, sourceId, tableName, globalCursor, rowB
     if (!rows.length) break;
 
     const mapped   = [];
-    const rejected = [];   // passed SQL filter but JS still sees stoptime=0 (data race)
+    const rejected = [];
 
     for (const row of rows) {
       const cdr = mapRowToCDR(row, sourceTag, { includeIncomplete: false });
@@ -735,6 +864,7 @@ class MySQLCDRFetcher {
       sshUser:          firstNonEmptyValue(process.env.SSH_USERNAME),
       sshPort:          Number(firstNonEmptyValue(process.env.SSH_PORT, 22)),
       sshKeyPath:       firstNonEmptyValue(process.env.SSH_KEY_PATH),
+      startDate:        parseStartDateEnv(process.env.MYSQL_CDR_START_DATE),
     };
 
     this.config   = { ...envConfig, ...config };
@@ -783,7 +913,10 @@ class MySQLCDRFetcher {
     logger.debug(
       `[MySQLCDRFetcher:${this.sourceId}] ` +
       `mode=${this.config.useSshTunnel ? 'ssh-tunnel' : 'direct'} ` +
-      `db=${this.config.database} mysql=${dbAddr}`
+      `db=${this.config.database} mysql=${dbAddr} ` +
+      `startDate=${this.config.startDate ?? '(none — all tables eligible)'} ` +
+      `activeWindowDays=${ACTIVE_WINDOW_DAYS || '(disabled — scanning all eligible tables every poll)'} ` +
+      `cursorSafetyMargin=${CURSOR_SAFETY_MARGIN}`
     );
 
     if (this.config.useSshTunnel) {
@@ -1020,11 +1153,9 @@ class MySQLCDRFetcher {
     const sourceId  = this.sourceId;
     const pool      = this.pool;
 
-    // Load the single global cursor (highest flowno already stored).
-    const globalCursor = await getGlobalCheckpoint(sourceId);
-    let tables;
+    let activeTables;
     try {
-      tables = await getActiveTables(pool, sourceId, globalCursor);
+      activeTables = await getActiveTables(pool, sourceId, this.config.startDate);
     } catch (err) {
       logger.error(
         `[MySQLCDRFetcher:${sourceId}] Failed to discover active tables: ${err.message}`
@@ -1040,36 +1171,34 @@ class MySQLCDRFetcher {
       return;
     }
 
-    if (!tables.length) {
-      logger.debug(
-        `[MySQLCDRFetcher:${sourceId}] No new rows above cursor ${globalCursor}`
-      );
+    if (!activeTables.length) {
+      logger.debug(`[MySQLCDRFetcher:${sourceId}] No new rows in any table`);
     }
 
     logger.debug(
-      `[MySQLCDRFetcher:${sourceId}] Active tables: [${tables.join(', ')}] | cursor=${globalCursor}`
+      `[MySQLCDRFetcher:${sourceId}] Active tables: ` +
+      `[${activeTables.map(a => `${a.tableName}@${a.cursor}`).join(', ')}]`
     );
 
-    let highestSeen   = globalCursor;
-    let totalFetched  = 0;
-    let totalInserted = 0;
-    const pollErrors  = [];
-    let remainingBudget = MAX_ROWS_PER_POLL;
+    let totalFetched    = 0;
+    let totalInserted   = 0;
+    const pollErrors    = [];
+    let remainingBudget = Math.max(MAX_ROWS_PER_POLL, MAX_ROWS_PER_POLL_HARD_MIN);
     let cappedThisPoll  = false;
 
-    for (const tableName of tables) {
+    for (const { tableName, cursor } of activeTables) {
       if (remainingBudget <= 0) {
         cappedThisPoll = true;
         logger.debug(
           `[MySQLCDRFetcher:${sourceId}] Per-poll row budget (${MAX_ROWS_PER_POLL}) reached — ` +
-          `deferring remaining table(s) [${tables.slice(tables.indexOf(tableName)).join(', ')}] to next poll`
+          `deferring remaining table(s) to next poll`
         );
         break;
       }
 
       let result;
       try {
-        result = await fetchAndInsertTable(pool, sourceId, tableName, highestSeen, remainingBudget);
+        result = await fetchAndInsertTable(pool, sourceId, tableName, cursor, remainingBudget);
       } catch (err) {
         logger.error(
           `[MySQLCDRFetcher:${sourceId}] Unexpected error processing ${tableName}, ` +
@@ -1090,12 +1219,22 @@ class MySQLCDRFetcher {
 
       if (!result) continue;
 
-      totalFetched     += result.fetched;
-      totalInserted    += result.inserted;
-      remainingBudget  -= result.fetched;
+      totalFetched    += result.fetched;
+      totalInserted   += result.inserted;
+      remainingBudget -= result.fetched;
 
-      if (result.highestCompletedFlowno > highestSeen) {
-        highestSeen = result.highestCompletedFlowno;
+      const safeCheckpoint = result.highestCompletedFlowno > CURSOR_SAFETY_MARGIN
+        ? result.highestCompletedFlowno - CURSOR_SAFETY_MARGIN
+        : 0n;
+      const nextCheckpoint = safeCheckpoint > cursor ? safeCheckpoint : cursor;
+
+      if (nextCheckpoint > cursor) {
+        await saveTableCheckpoint(sourceId, tableName, nextCheckpoint);
+        logger.debug(
+          `[MySQLCDRFetcher:${sourceId}] ${tableName} checkpoint advanced ` +
+          `${cursor} → ${nextCheckpoint} (highest seen ${result.highestCompletedFlowno}, ` +
+          `margin ${CURSOR_SAFETY_MARGIN})`
+        );
       }
 
       if (result.budgetExhausted) {
@@ -1106,7 +1245,7 @@ class MySQLCDRFetcher {
 
     try {
       const PendingCDR = require('../models/PendingCDR');
-      const activeSet  = new Set(tables);
+      const activeSet  = new Set(activeTables.map(a => a.tableName));
 
       const pendingTableRows = await PendingCDR.findAll({
         attributes: ['table_name'],
@@ -1172,14 +1311,6 @@ class MySQLCDRFetcher {
       );
     }
 
-    if (highestSeen > globalCursor) {
-      await saveGlobalCheckpoint(sourceId, highestSeen);
-      logger.debug(
-        `[MySQLCDRFetcher:${sourceId}] Global checkpoint advanced ` +
-        `${globalCursor} → ${highestSeen}`
-      );
-    }
-
     const durationMs = Date.now() - startedAt;
 
     if (totalInserted > 0) {
@@ -1194,14 +1325,14 @@ class MySQLCDRFetcher {
       );
     } else {
       logger.debug(
-        `[MySQLCDRFetcher:${sourceId}] No new completed rows above cursor ${globalCursor}`
+        `[MySQLCDRFetcher:${sourceId}] No new completed rows this poll`
       );
     }
 
     if (cappedThisPoll) {
       logger.debug(
         `[MySQLCDRFetcher:${sourceId}] Per-poll row budget (${MAX_ROWS_PER_POLL}) reached — ` +
-        `remaining backlog will continue over the next poll(s), cursor is at ${highestSeen}`
+        `remaining backlog will continue over the next poll(s)`
       );
     }
 
@@ -1220,4 +1351,4 @@ class MySQLCDRFetcher {
   }
 }
 
-module.exports = { MySQLCDRFetcher, fetchAndInsertTable, resolvePendingForTable };
+module.exports = { MySQLCDRFetcher, fetchAndInsertTable, resolvePendingForTable, bulkInsertCDRs };

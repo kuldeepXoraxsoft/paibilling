@@ -3,7 +3,7 @@
  */
 import React from 'react' // Npm: react.js library.
 import PropTypes from 'prop-types' // Npm: react.js library.
-import { HiMagnifyingGlassCircle } from 'react-icons/hi2' // Npm: React icons.
+import { HiMagnifyingGlassCircle, HiXMark } from "react-icons/hi2";
 import {
   Box,
   Button,
@@ -246,42 +246,58 @@ const MemoizedSearchSelectBase = React.forwardRef(({
   const [selectedOption, setSelectedOption] = React.useState('')
   const [search, setSearch] = React.useState([])
   const [value, setValue] = React.useState(data)
-  const selectedOptionRef = React.useRef(null)
-
+ const [highlightedIndex, setHighlightedIndex] = React.useState(-1);
+  const [isOpen, setIsOpen] = React.useState(false)
+  const wrapperRef = React.useRef(null)
+const itemRefs = React.useRef([]);
   const filterOptions = React.useCallback((items, term) => {
     const normalizedTerm = String(term ?? '').trim().toLowerCase()
-    if (!normalizedTerm) return []
+    // No term typed yet → show the full loaded list, not an empty one.
+    if (!normalizedTerm) return items || []
 
     return (items || []).filter((item) => String(item).toLowerCase().includes(normalizedTerm))
   }, [])
 
   // Event handler.
   React.useEffect(() => {
-    // Clear selected option on data change.
     setSelectedOption('')
   }, [value])
   React.useEffect(() => {
-    // Update if data is available.
     setValue(data)
   }, [data])
   React.useEffect(() => {
-    // Recompute dropdown suggestions whenever async options or input value changes.
     setSearch(filterOptions(options, value))
   }, [options, value, filterOptions])
   React.useEffect(() => {
     const handleClickOutside = (event) => {
-      if (selectedOptionRef.current && !selectedOptionRef.current.contains(event.target)) {
-        setSearch([])
+      if (wrapperRef.current && !wrapperRef.current.contains(event.target)) {
+        setIsOpen(false)
       }
     }
 
     document.addEventListener('mousedown', handleClickOutside)
     return () => document.removeEventListener('mousedown', handleClickOutside)
   }, [])
+  React.useEffect(() => {
+
+    if (
+        highlightedIndex >= 0 &&
+        itemRefs.current[highlightedIndex]
+    ) {
+
+        itemRefs.current[
+            highlightedIndex
+        ].scrollIntoView({
+            block: "nearest"
+        });
+
+    }
+
+}, [highlightedIndex]);
 
   // Return component.
   return (
-    <Flex w='inherit' className='memoizedInput' style={containerStyle} direction='column'>
+    <Flex w='inherit' className='memoizedInput' style={containerStyle} direction='column' ref={wrapperRef}>
       <FormControl w='inherit' isRequired={isRequired} color={color} isInvalid={isInvalid}>
         {label ? (<FormLabel w='inherit' color={labelColor}>{label}</FormLabel>) : void 0}
         <Flex w='inherit' position='relative' align='center'>
@@ -293,11 +309,66 @@ const MemoizedSearchSelectBase = React.forwardRef(({
             name={name}
             bg={bg}
             pr='42px'
-            minH='30px'
+            minH='20px'
+            h={"35px"}
             w='inherit'
             borderRadius='12px'
             disabled={disabled}
             value={(selectedOption === null || selectedOption === undefined || selectedOption === '') ? value : selectedOption}
+            onFocus={() => setIsOpen(true)}
+            onClick={() => setIsOpen(true)}
+           onKeyDown={(e) => {
+
+                if (!isOpen)
+                    return;
+
+                switch (e.key) {
+
+                    case "ArrowDown":
+                        e.preventDefault();
+                        setHighlightedIndex((prev) =>
+                            prev < search.length - 1 ? prev + 1 : 0
+                        );
+                        break;
+
+                    case "ArrowUp":
+                        e.preventDefault();
+                        setHighlightedIndex((prev) =>
+                            prev > 0 ? prev - 1 : search.length - 1
+                        );
+                        break;
+
+                    case "Enter":
+
+                        if (highlightedIndex >= 0) {
+
+                            e.preventDefault();
+
+                            const item = search[highlightedIndex];
+
+                            setSelectedOption(item);
+                            setValue(item);
+                            setIsOpen(false);
+
+                            onSelect?.({
+                                target: {
+                                    value: item,
+                                    name
+                                }
+                            });
+                        }
+
+                        break;
+
+                    case "Escape":
+                        setIsOpen(false);
+                        break;
+
+                    default:
+                        break;
+                }
+
+            }}
             onChange={i => {
               const inputValue = i.target.value
 
@@ -307,43 +378,77 @@ const MemoizedSearchSelectBase = React.forwardRef(({
               // Update search.
               setSearch(filterOptions(options, inputValue))
 
+              // Typing implies the user wants the (filtered) list open.
+              setIsOpen(true)
+
               // Call the onChange function.
               onChange?.(i)
             }}
             {...props}
-            zIndex={1000}
           />
-          <Box position='absolute' right='12px' color={iconColor} zIndex={1000}>
-            <HiMagnifyingGlassCircle size={22} />
-          </Box>
+          <Flex
+              position="absolute"
+              right="10px"
+              align="center"
+              gap={1}
+          >
+              {(value || selectedOption) && (
+                  <Box
+                      cursor="pointer"
+                      color="gray.500"
+                      _hover={{ color: "red.500" }}
+                      onClick={() => {
+                          setValue("");
+                          setSelectedOption("");
+                          setSearch(options);
+                          setHighlightedIndex(-1);
+
+                          onSelect?.({
+                              target: {
+                                  name,
+                                  value: ""
+                              }
+                          });
+                      }}
+                  >
+                      <HiXMark size={18} />
+                  </Box>
+              )}
+
+              <HiMagnifyingGlassCircle
+                  size={22}
+                  color={iconColor}
+              />
+          </Flex>
         </Flex>
         {
-          !(value === null || value === undefined || value === '') && 0 < search?.length ? (
-            <Flex className='searchSelectDropDown' ref={selectedOptionRef} flexDir='column' mt={2}>
+          isOpen && 0 < search?.length ? (
+            <Flex className='searchSelectDropDown' flexDir='column' mt={2}>
               {
                 search?.map((item, index) => (
-                  <Flex w='inherit' key={index} onClick={item.onClick}>
+                  <Flex w='inherit' key={index} onClick={item.onClick}  ref={(el) => (itemRefs.current[index] = el)}>
                     <Button
+                     bg={
+                          highlightedIndex === index
+                              ? "blue.50"
+                              : "transparent"
+                      }
+                      color={
+                          highlightedIndex === index
+                              ? "blue.600"
+                              : "gray.600"
+                      }
                       fontSize='md'
                       height='100%'
                       minH='40px'
                       fontWeight={500}
-                      bg='transparent'
-                      color='gray.600'
                       justifyContent='start'
                       w='inherit'
                       borderRadius={0}
                       onClick={() => {
-                        // Update selected option.
                         setSelectedOption(item)
-
-                        // Keep input value in sync with selected text.
                         setValue(item)
-
-                        // Update value.
-                        setSearch([])
-
-                        // Call all change with updates.
+                        setIsOpen(false)
                         onSelect?.({ 'target': { 'value': item, name } })
                       }}
                       _hover={{ 'bg': 'gray.100', 'color': 'gray.500' }}
@@ -437,4 +542,4 @@ const MemoizedSearchSelect = React.memo(MemoizedSearchSelectBase)
 /*
  * EXPORTS
  */
-export { MemoizedInput, MemoizedSelect, MemoizedSearchSelect }
+export { MemoizedInput, MemoizedSelect, MemoizedSearchSelect }  

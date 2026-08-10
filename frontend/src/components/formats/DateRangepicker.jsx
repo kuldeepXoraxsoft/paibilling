@@ -17,38 +17,74 @@ const MONTHS = [
   "December",
 ];
 
+const DAY = 24 * 60 * 60 * 1000;
+
+function normalizeDate(date) {
+  if (!date) return null;
+
+  return new Date(
+    date.getFullYear(),
+    date.getMonth(),
+    date.getDate()
+  );
+}
+
 function getDaysInMonth(year, month) {
   return new Date(year, month + 1, 0).getDate();
 }
+
 function getFirstDayOfMonth(year, month) {
   return new Date(year, month, 1).getDay();
 }
+
 function isSameDay(a, b) {
   if (!a || !b) return false;
+
+  a = normalizeDate(a);
+  b = normalizeDate(b);
+
   return (
     a.getFullYear() === b.getFullYear() &&
     a.getMonth() === b.getMonth() &&
     a.getDate() === b.getDate()
   );
 }
-function isInRange(date, start, end) {
-  if (!start || !end || !date) return false;
-  const d = date.getTime();
-  const s = Math.min(start.getTime(), end.getTime());
-  const e = Math.max(start.getTime(), end.getTime());
-  return d > s && d < e;
+
+// true when both are null, or both are the same calendar day.
+// Used to decide whether an incoming `value` prop actually changed,
+// so we don't clobber an in-progress selection on every parent re-render.
+function sameDayOrBothNull(a, b) {
+  if (!a && !b) return true;
+  if (!a || !b) return false;
+  return isSameDay(a, b);
 }
-function formatDisplay(date) {
+
+function isInRange(date, start, end) {
+  if (!date || !start || !end) return false;
+
+  const d = normalizeDate(date).getTime();
+  const s = normalizeDate(start).getTime();
+  const e = normalizeDate(end).getTime();
+
+  return d > Math.min(s, e) && d < Math.max(s, e);
+}
+
+function isStart(date, start) {
+  return isSameDay(date, start);
+}
+
+function isEnd(date, end) {
+  return isSameDay(date, end);
+}
+
+function formatShort(date) {
   if (!date) return "";
+
   return date.toLocaleDateString("en-GB", {
     day: "2-digit",
     month: "short",
-    year: "numeric",
+    year:"numeric"
   });
-}
-function formatShort(date) {
-  if (!date) return "";
-  return date.toLocaleDateString("en-GB", { day: "2-digit", month: "short" });
 }
 
 function CalendarGrid({
@@ -106,32 +142,40 @@ function CalendarGrid({
         {cells.map((date, idx) => {
           if (!date) return <div key={`e-${idx}`} />;
 
-          const isStart = isSameDay(date, startDate);
-          const isEnd = isSameDay(date, endDate);
-          const isActive = isStart || isEnd;
-          const inRange = isInRange(date, startDate, effectiveEnd);
+         const start = isStart(date, startDate);
+          const end = isEnd(date, endDate);
+          const isActive = start || end;
+          const inRange = isInRange(
+            date,
+            startDate,
+            effectiveEnd
+          );
           const isToday = isSameDay(date, today);
           const isHover = isSameDay(date, hoverDate) && selecting;
 
-          let bg = "transparent";
-          let color = "inherit";
-          let fontWeight = 400;
-          let borderRadius = "6px";
+         let bg = "transparent";
+            let color = "#334155";
+            let fontWeight = 500;
+            let borderRadius = "999px";
+            let textDecoration = "none";
+            let transform = "scale(1)";
 
-          if (isActive) {
-            bg = "#3b82f6";
-            color = "#ffffff";
-            fontWeight = 600;
-            borderRadius = "6px";
-          } else if (inRange) {
-            bg = "#eff6ff";
-            color = "#1d4ed8";
-            borderRadius = "0";
-          } else if (isHover) {
-            bg = "#dbeafe";
-            color = "#1d4ed8";
-            borderRadius = "6px";
-          }
+            if (inRange) {
+              bg = "#3b82f6";
+              color = "#fff";
+            }
+
+            if (isActive) {
+              bg = "#2563eb";
+              color = "#fff";
+              fontWeight = 700;
+            }
+
+            if (isHover && !isActive) {
+              color = "#2563eb";
+              textDecoration = "underline";
+              transform = "scale(1.05)";
+            }
 
           const isRangeStart =
             inRange &&
@@ -182,13 +226,20 @@ function CalendarGrid({
                   fontWeight,
                   background: bg,
                   color,
+                  textDecoration,
+                  transform,
                   border:
                     isToday && !isActive
                       ? "1.5px solid #93c5fd"
                       : "1.5px solid transparent",
-                  borderRadius,
+                  borderRadius:
+                  isActive
+                  ? "999px"
+                  : inRange
+                  ? "999px"
+                  : borderRadius,
                   cursor: "pointer",
-                  transition: "all 0.12s ease",
+                  transition: "all 0.18s ease",
                   outline: "none",
                   lineHeight: 1,
                   position: "relative",
@@ -235,9 +286,19 @@ export default function DateRangePicker({
   });
 
   useEffect(() => {
-    if (value?.startDate !== undefined) setStartDate(value.startDate);
-    if (value?.endDate !== undefined) setEndDate(value.endDate);
-  }, [value]);
+    if (selecting) return;
+
+    const incomingStart = value?.startDate ?? null;
+    const incomingEnd = value?.endDate ?? null;
+
+    setStartDate((prev) =>
+      sameDayOrBothNull(prev, incomingStart) ? prev : incomingStart,
+    );
+    setEndDate((prev) =>
+      sameDayOrBothNull(prev, incomingEnd) ? prev : incomingEnd,
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [value, selecting]);
 
   useEffect(() => {
     const handleClick = (e) => {
@@ -288,7 +349,18 @@ export default function DateRangePicker({
       year: p.month === 11 ? p.year + 1 : p.year,
       month: p.month === 11 ? 0 : p.month + 1,
     }));
+  const handleMonthSelect = (e) => {
+    setCurrentMonth((p) => ({ ...p, month: Number(e.target.value) }));
+  };
 
+  const handleYearSelect = (e) => {
+    setCurrentMonth((p) => ({ ...p, year: Number(e.target.value) }));
+  };
+
+  const minYear = today.getFullYear() - 5;
+  const maxYear = today.getFullYear();
+  const yearOptions = [];
+  for (let y = maxYear; y >= minYear; y--) yearOptions.push(y);
   const displayValue =
     startDate && endDate
       ? `${formatShort(startDate)}  →  ${formatShort(endDate)}`
@@ -296,14 +368,14 @@ export default function DateRangePicker({
         ? `${formatShort(startDate)}  →  ...`
         : "";
 
-  const { minW, maxW, size, ...restInputProps } = inputProps;
+  const { minW, maxW, ...restInputProps } = inputProps;
 
   return (
     <Box
       ref={ref}
       position="relative"
       display="inline-block"
-      minW={minW || "220px"}
+      minW={minW || "250px"}
       maxW={maxW || "320px"}
       flex="1"
       {...restInputProps}
@@ -476,15 +548,50 @@ export default function DateRangePicker({
                 </svg>
               </button>
 
-              <span
-                style={{
-                  fontSize: 13,
-                  fontWeight: 500,
-                  color: "#1e293b",
-                }}
-              >
-                {MONTHS[currentMonth.month]} {currentMonth.year}
-              </span>
+              <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
+                <select
+                  value={currentMonth.month}
+                  onChange={handleMonthSelect}
+                  style={{
+                    fontSize: 12,
+                    fontWeight: 500,
+                    color: "#1e293b",
+                    border: "0.5px solid #e2e8f0",
+                    borderRadius: 6,
+                    padding: "3px 4px",
+                    background: "#f8fafc",
+                    cursor: "pointer",
+                    outline: "none",
+                  }}
+                >
+                  {MONTHS.map((m, idx) => (
+                    <option key={m} value={idx}>
+                      {m.slice(0, 3)}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={currentMonth.year}
+                  onChange={handleYearSelect}
+                  style={{
+                    fontSize: 12,
+                    fontWeight: 500,
+                    color: "#1e293b",
+                    border: "0.5px solid #e2e8f0",
+                    borderRadius: 6,
+                    padding: "3px 4px",
+                    background: "#f8fafc",
+                    cursor: "pointer",
+                    outline: "none",
+                  }}
+                >
+                  {yearOptions.map((y) => (
+                    <option key={y} value={y}>
+                      {y}
+                   </option>
+                  ))}
+                </select>
+              </div>
 
               <button
                 onClick={nextMonth}

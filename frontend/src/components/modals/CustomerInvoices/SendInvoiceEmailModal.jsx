@@ -51,7 +51,9 @@ const parseEmailField = (value) => {
     try {
       const parsed = JSON.parse(str);
       if (Array.isArray(parsed)) return parsed.flatMap((v) => parseEmailField(v));
-    } catch (_) {}
+    } catch (err) {
+      console.warn(err);
+    }
   }
 
   return str.split(/[,;]+/).map((e) => e.trim()).filter(Boolean);
@@ -123,10 +125,6 @@ const RemovedEmailChip = React.memo(({ email, onReAdd }) => {
 });
 RemovedEmailChip.displayName = "RemovedEmailChip";
 
-// ─── EmailInput ───────────────────────────────────────────────────────────────
-// FIX: accepts `inputName` prop so each instance gets a unique name="" attribute,
-// preventing the browser from sharing autocomplete suggestions between the
-// To and CC fields.
 
 const EmailInput = React.memo(({ onAdd, placeholder, inputName }) => {
   const [value, setValue] = useState("");
@@ -252,9 +250,7 @@ const SendInvoiceEmailModal = ({
     [],
   );
 
-  const removeFromList = useCallback((setter) => (email) => {
-    setter((prev) => prev.filter((e) => e !== email));
-  }, []);
+ 
 
   // ── TO helpers ───────────────────────────────────────────────────────────
   const addRecipient = addToList(setRecipients);
@@ -333,13 +329,13 @@ const SendInvoiceEmailModal = ({
     <Modal isOpen={isOpen} onClose={onClose} size="lg" isCentered>
       <ModalOverlay backdropFilter="blur(2px)" />
       <ModalContent bg={bg} borderRadius="12px">
-        <ModalHeader fontSize="16px" fontWeight="600" pb={2}>
+        <ModalHeader borderTopRadius={"xl"} bg={"blue.500"} fontSize="16px" fontWeight="600" pb={2}>
           <HStack spacing={2}>
-            <FiMail />
-            <Text>Send Invoice Email</Text>
+            <FiMail color="white" />
+            <Text color="white">Send Invoice Email</Text>
           </HStack>
         </ModalHeader>
-        <ModalCloseButton />
+        <ModalCloseButton color="white" />
 
         <ModalBody py={4}>
           <VStack spacing={5} align="stretch">

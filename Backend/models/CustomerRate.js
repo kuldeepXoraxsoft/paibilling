@@ -1,6 +1,9 @@
+"use strict";
+
 const { DataTypes } = require("sequelize");
 const sequelize = require("./db");
-const CustomerRateVersion = require("./CustomerRateVersion");
+const Account = require("./Account");
+const User = require("./User");
 
 const CustomerRate = sequelize.define(
   "CustomerRate",
@@ -11,19 +14,20 @@ const CustomerRate = sequelize.define(
       autoIncrement: true,
     },
 
-   versionId: {
+    accountId: {
       type: DataTypes.INTEGER,
       allowNull: false,
-      references: {
-        model: CustomerRateVersion,
-        key: "id",
-      },
-      onDelete: "CASCADE",
+      references: { model: Account, key: "id" },
+    },
+
+    trunk: {
+      type: DataTypes.STRING(255),
+      allowNull: false,
     },
 
     destination: {
       type: DataTypes.STRING(255),
-      allowNull: false,
+      allowNull: true,
     },
 
     areaPrefix: {
@@ -51,43 +55,49 @@ const CustomerRate = sequelize.define(
       type: DataTypes.INTEGER,
       defaultValue: 60,
     },
+
+    effectiveDate: {
+      type: DataTypes.DATEONLY,
+      allowNull: false,
+    },
+
+    fileReference: {
+      type: DataTypes.STRING(500),
+      allowNull: true,
+    },
+    cutoffDate: {
+      type: DataTypes.DATEONLY,
+      allowNull: true,
+      comment: "Set when a 'replace' upload stamps a current rate as archived at this cutoff",
+    },
+    createdBy: {
+      type: DataTypes.INTEGER,
+      allowNull: true,
+      references: { model: User, key: "id" },
+    },
+
+    updatedBy: {
+      type: DataTypes.INTEGER,
+      allowNull: true,
+      references: { model: User, key: "id" },
+    },
   },
   {
-    tableName: "customerrates",
+    tableName: "customer_rates",
     timestamps: true,
     indexes: [
-      {
-        fields: ["versionId"],
-      },
-      {
-        fields: ["destination"],
-      },
-      {
-        fields: ["areaPrefix"],
-      },
-      {
-        fields: ["areaName"],
-      },
-      {
-        fields: ["rate"],
-      },
+      { fields: ["accountId", "trunk"] },
+      { fields: ["accountId", "trunk", "areaPrefix"] },
       {
         unique: true,
-        fields: ["versionId", "areaPrefix", "areaName"],
+        fields: ["accountId", "trunk", "areaPrefix", "effectiveDate"],
       },
     ],
   }
 );
 
-CustomerRate.belongsTo(CustomerRateVersion, {
-  foreignKey: "versionId",
-  as: "version",
-});
-
-CustomerRateVersion.hasMany(CustomerRate, {
-  foreignKey: "versionId",
-  as: "rates",
-  onDelete: "CASCADE",
-});
+CustomerRate.belongsTo(Account, { foreignKey: "accountId", as: "account" });
+CustomerRate.belongsTo(User, { foreignKey: "createdBy", as: "creator" });
+CustomerRate.belongsTo(User, { foreignKey: "updatedBy", as: "updater" });
 
 module.exports = CustomerRate;

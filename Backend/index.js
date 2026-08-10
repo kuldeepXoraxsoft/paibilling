@@ -35,12 +35,19 @@ require('./models/CustomerRate');
 require('./models/AccountExposure');
 require('./models/AccountExposureSnapshot');
 require('./models/AccountExposureAudit');
+require('./models/RateUploadHistory');
 
 // ── Worker registration ─────────────────────────────────────────────────────
 require("./workers/cdrAggregationWorker");
+
 require("./workers/nightlySnapshotWorker");
 const { scheduleExposureJobs } = require("./schedulers/exposureScheduler");
 scheduleExposureJobs();
+
+require('./workers/rateSheetCleanupWorker');
+// const { scheduleRateSheetCleanup } = require('./schedulers/rateSheetCleanupScheduler');
+// scheduleRateSheetCleanup();
+
 require('./workers/invoiceEmailWorker');
 
 // ── Route imports ────────────────────────────────────────────────────────────
@@ -54,6 +61,7 @@ const authRoutes           = require('./routes/auth');
 const userRoutes           = require('./routes/users');
 const vendorInvoiceRoutes  = require('./routes/vendorInvoices');
 const customerRatesRoutes  = require('./routes/customerRates');
+const vendorRatesRoutes    = require('./routes/vendorRates');   
 const settingsRoutes       = require('./routes/settings');
 const notificationRoutes   = require('./routes/notifications');
 const authMiddleware       = require('./middleware/auth');
@@ -111,7 +119,8 @@ app.use('/api/reports',         authMiddleware, reportRoutes);
 app.use('/api/billing',         authMiddleware, billingRoutes);
 app.use('/api/dashboard',       authMiddleware, dashboardRoutes);
 app.use('/api/vendor-invoices', authMiddleware, vendorInvoiceRoutes);
-app.use('/api/customer-rates',  authMiddleware, customerRatesRoutes);
+app.use('/api/customer-rates', authMiddleware, customerRatesRoutes);
+app.use('/api/vendor-rates',   authMiddleware, vendorRatesRoutes);
 app.use('/api/settings',        authMiddleware, settingsRoutes);
 app.use('/api/notifications',   authMiddleware, notificationRoutes);
 app.post('/api/upload-cdr',     authMiddleware, uploadCdr);

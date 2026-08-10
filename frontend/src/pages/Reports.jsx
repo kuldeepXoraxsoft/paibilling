@@ -51,7 +51,7 @@
     WrapItem,
     Switch,
   } from "@chakra-ui/react";
-  import { MemoizedInput as Input, MemoizedSelect as Select } from "../components/memoizedinput/memoizedinput";
+  import { MemoizedInput as Input, MemoizedSelect as Select, MemoizedSearchSelect as SearchSelect } from "../components/memoizedinput/memoizedinput";
   import { FaFileCsv, FaFileExcel } from "react-icons/fa";
   import PageNavBar from "../components/PageNavBar";
   import DataTable from "../components/DataTable";
@@ -76,6 +76,7 @@
     FiFileText,
     FiGrid,
     FiList,
+    FiPrinter,
     FiTrendingDown,
     FiTrendingUp,
     FiUser,
@@ -94,7 +95,8 @@
   import MissingGateways from "./missinggateways";
   import useNotify from "../utils/notify";
   import { useAuth } from "../context/AuthContext";
-
+  import { formatDate } from "../utils/formatDate";
+  
   // ─── Constants ────────────────────────────────────────────────────────────────
 
   const REPORT_TYPES = [
@@ -205,16 +207,9 @@
     return `${parsed.toFixed(decimals)}%`;
   };
 
-  // const formatDuration = (seconds) => {
-  //   if (!seconds || seconds === 0) return "00:00:00";
-  //   const h = Math.floor(seconds / 3600);
-  //   const m = Math.floor((seconds % 3600) / 60);
-  //   const s = Math.floor(seconds % 60);
-  //   return [h, m, s].map((v) => String(v).padStart(2, "0")).join(":");
-  // };
 
   const formatDuration = (minutes) =>
-    !minutes ? "0 min" : `${Number(minutes).toFixed(3)} min`;
+    !minutes ? "0 min" : `${Number(minutes).toFixed(3)}`;
 
   const formatDateAsYmd = (date) =>
     `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
@@ -232,9 +227,9 @@
   };
 
   const formatTimetominutes = (seconds) => {
-    if (!seconds || seconds === 0) return "0 min";
+    if (!seconds || seconds === 0) return "0 ";
     const minutes = seconds / 60;
-    return `${Number(minutes).toFixed(3)} min`;
+    return `${Number(minutes).toFixed(3)} `;
   };
 
   // ─── Column definitions ───────────────────────────────────────────────────────
@@ -242,28 +237,35 @@
   const buildHourlyColumns = () => [
     {
       key:      "hour",
-      header:   "Hour",
-      minWidth: "80px",
+      header:   "Hours",
+      minWidth: "50px",
     },
     {
       key:       "attempts",
       header:    "Attempts",
       isNumeric: true,
-      minWidth:  "100px",
+      minWidth:  "60px",
       render:    (value) => formatNumber(value),
     },
     {
       key:       "completed",
       header:    "Completed",
       isNumeric: true,
-      minWidth:  "110px",
+      minWidth:  "60px",
       render:    (value) => formatNumber(value),
     },
     {
-      key:       "asr",
-      header:    "ASR %",
+      key: "failed",
+      header: "Failed",
       isNumeric: true,
-      minWidth:  "100px",
+      minWidth: "60px",
+      render: (_, row) => formatNumber((row.attempts || 0) - (row.completed || 0)),
+    },
+    {
+      key:       "asr",
+      header:    "ASR",
+      isNumeric: true,
+      minWidth:  "50px",
       render:    (value) => (
         <Badge
           borderRadius="full"
@@ -277,37 +279,37 @@
     },
     {
       key:       "acd",
-      header:    "ACD",
+      header:    "ACD (min)",
       isNumeric: true,
-      minWidth:  "110px",
+      minWidth:  "50px",
       render:    (value) => formatDuration(value),
     },
     {
       key:       "duration",
       header:    "Duration (Min)",
       isNumeric: true,
-      minWidth:  "130px",
+      minWidth:  "80px",
       render:    (value) => formatTimetominutes(value),
     },
     {
       key:       "revenue",
       header:    "Revenue",
       isNumeric: true,
-      minWidth:  "120px",
+      minWidth:  "80px",
       render:    (value) => formatCurrency(value),
     },
     {
       key:       "cost",
       header:    "Cost",
       isNumeric: true,
-      minWidth:  "120px",
+      minWidth:  "80px",
       render:    (value) => formatCurrency(value),
     },
     {
       key:       "margin",
       header:    "Margin",
       isNumeric: true,
-      minWidth:  "120px",
+      minWidth:  "80px",
       render:    (value) => (
         <Text fontWeight="semibold" color={value >= 0 ? "green.600" : "red.500"}>
           {formatCurrency(value)}
@@ -320,48 +322,55 @@
     {
       key:      "accountOwner",
       header:   "Account Owner",
-      minWidth: "140px",
+      minWidth: "100px",
       render:   (value) => value ?? "—",
     },
     {
       key:      "accountName",
       header:   "Customer",
-      minWidth: "160px",
+      minWidth: "110px",
     },
-   ...(DestinationBreakdown ? [{ key: "destination", header: "Destination", minWidth: "140px" }] : []),
+   ...(DestinationBreakdown ? [{ key: "destination", header: "Destination", minWidth: "120px" }] : []),
     {
       key:       "attempts",
       header:    "Attempts",
       isNumeric: true,
-      minWidth:  "100px",
+      minWidth:  "60px",
       render:    (value) => formatNumber(value),
     },
     {
       key:       "completed",
       header:    "Completed",
       isNumeric: true,
-      minWidth:  "110px",
+      minWidth:  "60px",
       render:    (value) => formatNumber(value),
+    },
+    {
+      key: "failed",
+      header: "Failed",
+      isNumeric: true,
+      minWidth: "60px",
+      render: (_, row) => formatNumber((row.attempts || 0) - (row.completed || 0)),
     },
     {
       key:       "revenue",
       header:    "Revenue",
       isNumeric: true,
-      minWidth:  "120px",
+      minWidth:  "80px",
       render:    (value) => formatCurrency(value),
     },
     {
       key:       "cost",
       header:    "Cost",
       isNumeric: true,
-      minWidth:  "120px",
+      minWidth:  "80px",
       render:    (value) => formatCurrency(value),
     },
     {
       key:       "margin",
       header:    "Margin",
       isNumeric: true,
-      minWidth:  "120px",
+      minWidth:  "80px",
       render:    (value) => (
         <Text color={value >= 0 ? "green.600" : "red.500"} fontWeight="bold">
           {formatCurrency(value)}
@@ -372,7 +381,7 @@
       key:       "marginPercent",
       header:    "Margin %",
       isNumeric: true,
-      minWidth:  "110px",
+      minWidth:  "50px",
       render:    (value) => (
         <Badge
           borderRadius="full"
@@ -388,66 +397,69 @@
       key:       "duration",
       header:    "Duration (Min)",
       isNumeric: true,
-      minWidth:  "130px",
+      minWidth:  "80px",
       render:    (value) => formatTimetominutes(value),
     },
   ];
 
   const buildNegativeMarginColumns = () => [
-    {
-      key:      "accountCode",
-      header:   "Account ID",
-      minWidth: "120px",
-    },
+  
     {
       key:      "accountOwner",
       header:   "Account Owner",
-      minWidth: "140px",
+      minWidth: "110px",
       render:   (value) => value ?? "—",
     },
     {
       key:      "accountName",
       header:   "Customer",
-      minWidth: "160px",
+      minWidth: "110px",
     },
     {
       key:      "destination",
       header:   "Destination",
-      minWidth: "140px",
+      minWidth: "110px",
     },
     {
       key:       "attempts",
       header:    "Attempts",
       isNumeric: true,
-      minWidth:  "100px",
+      minWidth:  "60px",
       render:    (value) => formatNumber(value),
     },
     {
       key:       "completed",
       header:    "Completed",
       isNumeric: true,
-      minWidth:  "110px",
+      minWidth:  "60px",
       render:    (value) => formatNumber(value),
+    },
+     {
+      key: "failed",
+      header: "Failed",
+      isNumeric: true,
+      minWidth: "60px",
+      render: (_, row) => formatNumber((row.attempts || 0) - (row.completed || 0)),
     },
     {
       key:       "revenue",
       header:    "Revenue",
       isNumeric: true,
-      minWidth:  "120px",
+      minWidth:  "80px",
       render:    (value) => formatCurrency(value),
     },
     {
       key:       "cost",
       header:    "Cost",
       isNumeric: true,
-      minWidth:  "120px",
+      minWidth:  "80px",
       render:    (value) => formatCurrency(value),
     },
     {
       key:       "margin",
       header:    "Margin",
       isNumeric: true,
-      minWidth:  "120px",
+      minWidth:  "80px",
       render:    (value) => (
         <Text color="red.600" fontWeight="bold">{formatCurrency(value)}</Text>
       ),
@@ -456,7 +468,7 @@
       key:       "marginPercent",
       header:    "Margin %",
       isNumeric: true,
-      minWidth:  "110px",
+      minWidth:  "50px",
       render:    (value) => (
         <Badge
           borderRadius="full"
@@ -474,44 +486,51 @@
     {
       key:      "accountOwner",
       header:   "Account Owner",
-      minWidth: "130px",
+      minWidth: "110px",
     },
     {
       key:      "customer",
       header:   "Customer",
-      minWidth: "130px",
+      minWidth: "110px",
       render:   (value) => <Text fontSize="13px">{value}</Text>,
     },
     {
       key:      "vendDestination",
       header:   "Destination",
-      minWidth: "130px",
+      minWidth: "110px",
     },
     {
       key:      "vendor",
       header:   "Vendor",
-      minWidth: "130px",
+      minWidth: "110px",
       render:   (value) => <Text fontSize="xs">{value}</Text>,
     },
     {
       key:       "attempts",
       header:    "Attempts",
       isNumeric: true,
-      minWidth:  "100px",
+      minWidth:  "60px",
       render:    (value) => formatNumber(value),
     },
     {
       key:       "completed",
       header:    "Comp",
       isNumeric: true,
-      minWidth:  "80px",
+      minWidth:  "60px",
       render:    (value) => <Text color="green.600">{formatNumber(value)}</Text>,
+    },
+    {
+      key: "failed",
+      header: "Failed",
+      isNumeric: true,
+      minWidth: "60px",
+      render: (_, row) => formatNumber((row.attempts || 0) - (row.completed || 0)),
     },
     {
       key:       "asr",
       header:    "ASR%",
       isNumeric: true,
-      minWidth:  "90px",
+      minWidth:  "50px",
       render:    (value) => (
         <Badge
           borderRadius="full"
@@ -527,21 +546,21 @@
       key:       "acd",
       header:    "ACD",
       isNumeric: true,
-      minWidth:  "80px",
+      minWidth:  "60px",
       render:    (value) => formatDuration(value),
     },
     {
       key:       "revenue",
       header:    "Revenue",
       isNumeric: true,
-      minWidth:  "120px",
+      minWidth:  "80px",
       render:    (value) => formatCurrency(value),
     },
     {
       key:       "revenuePerMin",
       header:    "Rev/min",
       isNumeric: true,
-      minWidth:  "110px",
+      minWidth:  "80px",
       render:    (value) => formatCurrencyRate(value),
     },
     ...(isVendorReport
@@ -550,14 +569,14 @@
             key:       "cost",
             header:    "Cost",
             isNumeric: true,
-            minWidth:  "120px",
+            minWidth:  "80px",
             render:    (value) => formatCurrency(value),
           },
           {
             key:       "costPerMin",
             header:    "Cost/min",
             isNumeric: true,
-            minWidth:  "110px",
+            minWidth:  "70px",
             render:    (value) => formatCurrencyRate(value),
           },
         ]
@@ -566,7 +585,7 @@
       key:       "margin",
       header:    "Margin",
       isNumeric: true,
-      minWidth:  "120px",
+      minWidth:  "80px",
       render:    (value) => (
         <Text color={value >= 0 ? "green.600" : "red.500"}>{formatCurrency(value)}</Text>
       ),
@@ -575,7 +594,7 @@
       key:       "marginPercent",
       header:    "Margin %",
       isNumeric: true,
-      minWidth:  "110px",
+      minWidth:  "80px",
       render:    (value) => formatPercentage(value),
     },
   ];
@@ -584,39 +603,39 @@
     {
       key:      "accountOwner",
       header:   "Account Owner",
-      minWidth: "140px",
+      minWidth: "110px",
       render:   (value) => <Text fontSize="xs">{value ?? "—"}</Text>,
     },
     {
       key:      "customer",
       header:   "Customer",
-      minWidth: "150px",
+      minWidth: "110px",
       render:   (value) => <Text fontSize="xs">{value}</Text>,
     },
     {
       key:      "vendDestination",
       header:   "Destination",
-      minWidth: "130px",
+      minWidth: "110px",
     },
     {
       key:       "attempts",
       header:    "Attempts",
       isNumeric: true,
-      minWidth:  "100px",
+      minWidth:  "60px",
       render:    (value) => formatNumber(value),
     },
     {
       key:       "completed",
       header:    "Comp",
       isNumeric: true,
-      minWidth:  "80px",
+      minWidth:  "60px",
       render:    (value) => <Text color="green.600">{formatNumber(value)}</Text>,
     },
     {
       key:       "asr",
       header:    "ASR%",
       isNumeric: true,
-      minWidth:  "90px",
+      minWidth:  "50px",
       render:    (value) => (
         <Badge
           borderRadius="full"
@@ -632,28 +651,28 @@
       key:       "acd",
       header:    "ACD",
       isNumeric: true,
-      minWidth:  "80px",
+      minWidth:  "60px",
       render:    (value) => formatDuration(value),
     },
     {
       key:       "revenue",
       header:    "Revenue",
       isNumeric: true,
-      minWidth:  "120px",
+      minWidth:  "80px",
       render:    (value) => formatCurrency(value),
     },
     {
       key:       "revenuePerMin",
       header:    "Rev/min",
       isNumeric: true,
-      minWidth:  "110px",
+      minWidth:  "80px",
       render:    (value) => formatCurrencyRate(value),
     },
     {
       key:       "margin",
       header:    "Margin",
       isNumeric: true,
-      minWidth:  "120px",
+      minWidth:  "80px",
       render:    (value) => (
         <Text color={value >= 0 ? "green.600" : "red.500"}>{formatCurrency(value)}</Text>
       ),
@@ -662,7 +681,7 @@
       key:       "marginPercent",
       header:    "Margin %",
       isNumeric: true,
-      minWidth:  "110px",
+      minWidth:  "50px",
       render:    (value) => formatPercentage(value),
     },
   ];
@@ -671,39 +690,46 @@
     {
       key:      "accountOwner",
       header:   "Account Owner",
-      minWidth: "140px",
+      minWidth: "110px",
       render:   (value) => <Text fontSize="xs">{value ?? "—"}</Text>,
     },
     {
       key:      "vendor",
       header:   "Vendor",
-      minWidth: "140px",
+      minWidth: "110px",
       render:   (value) => <Text fontSize="xs">{value}</Text>,
     },
     {
       key:      "vendDestination",
       header:   "Destination Country",
-      minWidth: "160px",
+      minWidth: "110px",
     },
     {
       key:       "attempts",
       header:    "Attempts",
       isNumeric: true,
-      minWidth:  "100px",
+      minWidth:  "60px",
       render:    (value) => formatNumber(value),
     },
     {
       key:       "completed",
       header:    "Comp",
       isNumeric: true,
-      minWidth:  "80px",
+      minWidth:  "60px",
       render:    (value) => <Text color="green.600">{formatNumber(value)}</Text>,
+    },
+     {
+      key: "failed",
+      header: "Failed",
+      isNumeric: true,
+      minWidth: "60px",
+      render: (_, row) => formatNumber((row.attempts || 0) - (row.completed || 0)),
     },
     {
       key:       "asr",
       header:    "ASR%",
       isNumeric: true,
-      minWidth:  "90px",
+      minWidth:  "50px",
       render:    (value) => (
         <Badge
           borderRadius="full"
@@ -719,28 +745,28 @@
       key:       "acd",
       header:    "ACD",
       isNumeric: true,
-      minWidth:  "100px",
+      minWidth:  "60px",
       render:    (value) => formatDuration(value),
     },
     {
       key:       "cost",
       header:    "Cost",
       isNumeric: true,
-      minWidth:  "120px",
+      minWidth:  "80px",
       render:    (value) => formatCurrency(value),
     },
     {
       key:       "costPerMin",
       header:    "Cost/min",
       isNumeric: true,
-      minWidth:  "110px",
+      minWidth:  "80px",
       render:    (value) => formatCurrencyRate(value),
     },
     {
       key:       "margin",
       header:    "Margin",
       isNumeric: true,
-      minWidth:  "120px",
+      minWidth:  "80px",
       render:    (value) => (
         <Text color={value >= 0 ? "green.600" : "red.500"}>{formatCurrency(value)}</Text>
       ),
@@ -749,7 +775,7 @@
       key:       "marginPercent",
       header:    "Margin %",
       isNumeric: true,
-      minWidth:  "110px",
+      minWidth:  "50px",
       render:    (value) => formatPercentage(value),
     },
   ];
@@ -812,7 +838,7 @@ const hasActiveFilters =
   selectedTrunk !== "all" ||
   isVendorReport ||
   getDailyReport ||
-  DestinationBreakdown ||        // ← add this
+  DestinationBreakdown ||       
   marginThreshold !== 0 ||
   sortConfig.key !== null;
 
@@ -852,31 +878,31 @@ const hasActiveFilters =
     }, [toast]);
 
    const loadAccountOwners = useCallback(async () => {
-  if (!user) return;
+      if (!user) return;
 
-  if (user.role !== "admin") {
-    // Non-admin: set only themselves, pre-select their id
-    setAccountOwners([{
-      id:         user.id,
-      first_name: user.firstName,
-      last_name:  user.lastName,
-    }]);
-    setSelectedOwner(String(user.id));
-    return;
-  }
+      if (user.role !== "admin") {
+        // Non-admin: set only themselves, pre-select their id
+        setAccountOwners([{
+          id:         user.id,
+          first_name: user.firstName,
+          last_name:  user.lastName,
+        }]);
+        setSelectedOwner(String(user.id));
+        return;
+      }
 
-  setOwnersLoading(true);
-  try {
-    const data = await fetchUsers();
-    if (Array.isArray(data)) {
-      setAccountOwners(data);
-    }
-  } catch (error) {
-    toast({ title: "Error loading account owners", description: error.message, status: "error", duration: 2000, isClosable: true });
-  } finally {
-    setOwnersLoading(false);
-  }
-}, [toast, user]);
+      setOwnersLoading(true);
+      try {
+        const data = await fetchUsers();
+        if (Array.isArray(data)) {
+          setAccountOwners(data);
+        }
+      } catch (error) {
+        toast({ title: "Error loading account owners", description: error.message, status: "error", duration: 2000, isClosable: true });
+      } finally {
+        setOwnersLoading(false);
+      }
+    }, [toast, user]);
 
     const loadCountryOptions = useCallback(async () => {
       setCountryLoading(true);
@@ -969,33 +995,27 @@ const hasActiveFilters =
       [],
     );
 
-    // ── Sorting / tab handlers ─────────────────────────────────────────────────
 
-    const handleSort = useCallback((key) => {
-      setSortConfig((prev) => ({
-        key,
-        direction: prev.key === key && prev.direction === "asc" ? "desc" : "asc",
-      }));
-    }, []);
+   
 
     const handleTabChange = useCallback((index) => {
-  setActiveTab(index);
-  setReportData([]);
-  setReportSummary({});
-  setSearchTerm("");
-  setSortConfig({ key: null, direction: "asc" });
-      setSelectedAccount("all");
-      setSelectedTrunk("all");
-  if (user?.role === "admin") setSelectedOwner("all");
-  setGetDailyReport(false);
-  setDestinationBreakdown(false); // ← add this
-  if (index === 4)      setIsVendorReport(false);
-  else if (index === 5) setIsVendorReport(true);
-  if (index !== 6) {
-    setMissingGatewayTrigger(0);
-    setMissingGatewayRows([]);
-  }
-}, [user]);
+      setActiveTab(index);
+      setReportData([]);
+      setReportSummary({});
+      setSearchTerm("");
+      setSortConfig({ key: null, direction: "asc" });
+          setSelectedAccount("all");
+          setSelectedTrunk("all");
+      if (user?.role === "admin") setSelectedOwner("all");
+      setGetDailyReport(false);
+      setDestinationBreakdown(false); // ← add this
+      if (index === 4)      setIsVendorReport(false);
+      else if (index === 5) setIsVendorReport(true);
+      if (index !== 6) {
+        setMissingGatewayTrigger(0);
+        setMissingGatewayRows([]);
+      }
+    }, [user]);
 
     // ── Report generation ──────────────────────────────────────────────────────
 
@@ -1115,7 +1135,7 @@ const hasActiveFilters =
             status:      "success",
             duration:    2000,
             isClosable:  true,
-            position:    "bottom-left",
+            position:    "bottom-right",
           });
         } else {
           throw new Error(result.error ?? "Failed to generate report");
@@ -1128,7 +1148,7 @@ const hasActiveFilters =
           status:      "error",
           duration:    2000,
           isClosable:  true,
-          position:    "bottom-left",
+          position:    "bottom-right",
         });
       } finally {
         setLoading(false);
@@ -1206,7 +1226,6 @@ const hasActiveFilters =
       return filteredData.slice(start, start + rowsPerPage);
     }, [filteredData, page, rowsPerPage]);
 
-    const totalPages = Math.ceil(filteredData.length / rowsPerPage);
 
     const dashboardMetrics = useMemo(() => {
       if (!reportData.length) return null;
@@ -1364,10 +1383,7 @@ const hasActiveFilters =
     // ── Active columns ─────────────────────────────────────────────────────────
 
     const tableColumns = useMemo(() => {
-  const dateCol = getDailyReport ? [{ key: 'date', header: 'Date', minWidth: '120px' }] : [];
-  // const destinationcolumn = DestinationBreakdown ? [
-  //   { key: 'destination', header: 'Destination', minWidth: '150px' },
-  // ] : [];
+  const dateCol = getDailyReport ? [{ key: "date", header: "Date", minWidth: "120px", render: (value, row) => (<Text fontSize="sm"> {formatDate(row?.date)} </Text>), }, ] : [];
   switch (activeTab) {
     case 0:  return [...dateCol, ...buildHourlyColumns()];
     case 1:  return [...dateCol, ...buildMarginColumns(DestinationBreakdown)];
@@ -1390,20 +1406,20 @@ const hasActiveFilters =
     <Menu>
       <MenuButton
         as={Button}
-        size="sm"
-        rightIcon={<ChevronDownIcon />}
-        colorScheme="green"
+        minW={"150px"} w={"150px"} size="sm" border="1px solid" borderColor="purple.500" bg="purple.100"
+                      _hover={{ bg: "purple.200" }} borderRadius="8px" color="purple.700" fontWeight={600}
+                      leftIcon={<Icon as={FiPrinter} color="purple.600" />}
         isLoading={exporting}
         isDisabled={activeTab === 6 ? !missingGatewayRows.length : !filteredData.length}
       >
-        <DownloadIcon mr={2} />Export
+       Download sheet
       </MenuButton>
      <MenuList minW="160px">
-        <MenuItem icon={<FaFileCsv />} onClick={() => handleExport("csv")}>
+        <MenuItem icon={<FaFileCsv color="blue" />} onClick={() => handleExport("csv")}>
           Export as CSV
         </MenuItem>
-        <MenuItem icon={<FaFileExcel />} onClick={() => handleExport("excel")}>
-          Export as Excel
+        <MenuItem icon={<FaFileExcel color="green" />} onClick={() => handleExport("excel")}>
+         Export as Excel
         </MenuItem>
       </MenuList>
     </Menu>
@@ -1674,7 +1690,7 @@ const hasActiveFilters =
     selectedOwner, setSelectedOwner, ownerOptions,
     selectedCountry, setSelectedCountry, countryOptions, countryLoading,
     selectedTrunk, setSelectedTrunk,
-    trunkOptions, selectedTrunkLabel,
+    trunkOptions, 
     accounts, accountsLoading, ownersLoading,
     marginThreshold, setMarginThreshold,isAdmin,
     loading, startDate, endDate, onGenerate, onClearFilters, hasActiveFilters, cardBg,
@@ -1806,15 +1822,15 @@ const hasActiveFilters =
                     <Icon as={FiUser} boxSize={3} />Account owner
                   </FormLabel>
                  <Select
-  size="sm" h="32px"
-  value={selectedOwner}
-  onChange={(e) => { setSelectedOwner(e.target.value); setSelectedAccount("all"); setSelectedTrunk("all"); }}
-  isDisabled={ownersLoading || !isAdmin}   // ← non-admin locked
->
-  {ownerOptions.map((o) => (
-    <option key={o.value} value={o.value}>{o.label}</option>
-  ))}
-</Select>
+                  size="sm" h="32px"
+                  value={selectedOwner}
+                  onChange={(e) => { setSelectedOwner(e.target.value); setSelectedAccount("all"); setSelectedTrunk("all"); }}
+                  isDisabled={ownersLoading || !isAdmin}  
+                >
+                  {ownerOptions.map((o) => (
+                    <option key={o.value} value={o.value}>{o.label}</option>
+                  ))}
+                </Select>
                 </FormControl>
 
                 <FormControl>
@@ -1823,26 +1839,53 @@ const hasActiveFilters =
                     <Icon as={FiUser} boxSize={3} />
                     {isVendorReport ? "Vendor account" : "Customer account"}
                   </FormLabel>
-                  <Select
-                    size="sm" h="32px"
-                    value={selectedAccount}
-                    onChange={(e) => {
-                      setSelectedAccount(e.target.value);
+                 <SearchSelect
+                  name="accountSearch"
+                  placeholder={accountsLoading ? "Loading..." : "Search account..."}
+                  bg="gray.100"
+                  data={
+                    selectedAccount === "all"
+                      ? ""
+                      : (() => {
+                          const found = accounts.find(
+                            (a) =>
+                              (isVendorReport ? a.vendorCode : a.customerCode) === selectedAccount
+                          );
+                          if (!found) return "";
+                          const roleLabel =
+                            found.accountRole === "both" ? "Bilateral" : found.accountRole;
+                          return `${found.accountName} (${roleLabel})`;
+                        })()
+                   }
+                  
+                  disabled={accountsLoading}
+                  options={[
+                    "All accounts",
+                    ...accounts.map((account) => {
+                      return `${account.accountName} (${account.accountRole === "both" ? "Bilateral" : account.accountRole })`;
+                    }),
+                  ]}
+                  onSelect={(e) => {
+                    const label = e.target.value;
+
+                    if (label === "All accounts") {
+                      setSelectedAccount("all");
                       setSelectedTrunk("all");
-                    }}
-                    isDisabled={accountsLoading}
-                    placeholder={accountsLoading ? "Loading…" : undefined}
-                  >
-                    <option value="all">All accounts</option>
-                    {accounts.map((account) => {
-                      const code = isVendorReport ? account.vendorCode : account.customerCode;
-                      return (
-                        <option key={code} value={code}>
-                          {account.accountName} ({code})
-                        </option>
+                      return;
+                    }
+
+                    const match = accounts.find((account) => {
+                      return `${account.accountName} (${account.accountRole === "both" ? "Bilateral" : account.accountRole })` === label;
+                    });
+
+                    if (match) {
+                      setSelectedAccount(
+                        isVendorReport ? match.vendorCode : match.customerCode
                       );
-                    })}
-                  </Select>
+                      setSelectedTrunk("all");
+                    }
+                  }}
+                />
                 </FormControl>
 
                 <FormControl>
@@ -1877,11 +1920,7 @@ const hasActiveFilters =
 
           {/* ── Actions ── */}
           <Flex justify="flex-end" gap={3} wrap="wrap">
-            <Button
-              size="sm" h="32px"
-              leftIcon={<FiX />}
-              colorScheme="red"
-              variant="outline"
+            <Button color={"red.600"} fontWeight={600} border={"1px solid"} borderColor={"red.600"} size="sm" bg={"red.50"} _hover={{bg: "red.100"}} borderRadius={"8px"}          
               onClick={onClearFilters}
               isDisabled={!hasActiveFilters}
             >
@@ -1908,31 +1947,31 @@ const hasActiveFilters =
 
   // ─── DashboardMetrics ─────────────────────────────────────────────────────────
 
-  const DashboardMetrics = React.memo(({ metrics, cardBg, borderColor, mutedColor }) => {
+  const DashboardMetrics = React.memo(({ metrics, mutedColor }) => {
     const marginPct = metrics.totalRevenue > 0
       ? ((metrics.totalMargin / metrics.totalRevenue) * 100).toFixed(2)
       : "0.000000";
 
     return (
-      <Box p={4} bg={cardBg} border="1px" borderColor={borderColor} borderRadius="lg"  mb={2}>
+      <Box p={4} bg={"blue.50"} border="1px solid" borderColor={"blue.200"} borderRadius="12px"  mb={2}>
         <SimpleGrid columns={{ base: 2, md: 2, lg: 4 }} spacing={6}>
           <HStack align="center" spacing={{base:2,md:4}}>
-            <Text fontSize="sm" color={mutedColor}> Margin</Text>
-            <Text size="sm" color={metrics.totalMargin >= 0 ? "green.600" : "red.600"}>
+            <Text fontWeight={600} fontSize="sm" color={mutedColor}> Margin :</Text>
+            <Text fontWeight={600} size="sm" color={metrics.totalMargin >= 0 ? "green.600" : "red.600"}>
               {formatCurrency(metrics.totalMargin)} ({marginPct}%)
             </Text>
           </HStack>
           <HStack align="center" spacing={{base:2,md:4}}>
-            <Text fontSize="sm" color={mutedColor}>ASR</Text>
-            <Text size="sm">{formatPercentage(metrics.avgASR)}</Text>
+            <Text fontWeight={600} fontSize="sm" color={mutedColor}>ASR :</Text>
+            <Text color={metrics.avgASR > 20 ? "green.600" : "red.600" } fontWeight={600} size="sm">{formatPercentage(metrics.avgASR)}</Text>
           </HStack>
           <HStack align="center" spacing={{base:2,md:4}}>
-            <Text fontSize="sm" color={mutedColor}>ACD</Text>
-            <Text size="sm">{formatDuration(metrics.avgACD)}</Text>
+            <Text fontWeight={600} fontSize="sm" color={mutedColor}>ACD (min) :</Text>
+            <Text fontWeight={600} size="sm">{formatDuration(metrics.avgACD)}</Text>
           </HStack>
           <HStack align="center" spacing={{base:2,md:4}}>
-            <Text fontSize="sm" color={mutedColor}>Total Calls</Text>
-            <Text size="sm">{formatNumber(metrics.totalCalls)}</Text>
+            <Text fontWeight={600} fontSize="sm" color={mutedColor}>Total Calls :</Text>
+            <Text fontWeight={600} size="sm">{formatNumber(metrics.totalCalls)}</Text>
           </HStack>
         </SimpleGrid>
       </Box>
@@ -1942,27 +1981,27 @@ const hasActiveFilters =
 
   // ─── ReportSummaryCards ────────────────────────────────────────────────────────
 
-  const ReportSummaryCards = React.memo(({ stats, cardBg, borderColor, mutedColor }) => (
+  const ReportSummaryCards = React.memo(({ stats }) => (
     <SimpleGrid columns={{ base: 2, md: 2, lg: 4 }} spacing={4} mb={4}>
       {stats.map((stat) => (
         <Box
           pt={4}
           pl={4}
-          borderRadius="lg"
+          borderRadius="12px"
           key={stat.label}
-          bg={cardBg}
-          border="1px"
-          borderColor={borderColor}
+          bg={"gray.100"}
+          border={"2px"}
+          borderColor={"gray.300"}
           transition="all 0.2s"
         >
           {/* <CardBody> */}
             <HStack justify="space-between" mb={2}>
               <Box p={2} bg={"transparent"} borderRadius="md">
-                <Icon as={stat.icon} color={`${stat.color}.500`} boxSize={4} />
+                <Icon as={stat.icon} color={`${stat.color}.600`} boxSize={4} />
               </Box>
               <Stat>
-                <Text color={mutedColor} fontSize="sm">{stat.label}</Text>
-                <Text fontSize="lg" >{stat.value}</Text>
+                <Text color={"gray.600"} fontSize="sm">{stat.label}</Text>
+                <Text color={`${stat.color}.600`} fontWeight={600} fontSize="lg" >{stat.value}</Text>
               </Stat>
             </HStack>
           {/* </CardBody> */}

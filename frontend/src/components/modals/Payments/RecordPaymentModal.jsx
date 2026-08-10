@@ -30,7 +30,6 @@ import {
   MemoizedSelect as Select,
 } from "../../memoizedinput/memoizedinput";
 import useNotify from "../../../utils/notify";
-
 const BLANK_FORM = {
   amount: "",
   paymentDirection: "inbound",

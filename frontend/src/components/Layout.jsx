@@ -48,6 +48,7 @@ import {
   FiCheckCircle,
   FiMoreHorizontal,
   FiX,
+  FiClock,
 } from "react-icons/fi";
 import { deleteNotification, deleteAllNotifications } from "../utils/api";
 import { NotificationsProvider, useNotifications } from "../context/NotificationsContext";
@@ -86,7 +87,8 @@ const NAV_ITEMS = [
     isDropdown: true,
     roles: ["admin", "sales-manager", "rates-dept", "view only"],
     subItems: [
-      { path: "/customer-rates", label: "Customer Rates", icon: FiUsers, roles: ["admin", "sales-manager", "rates-dept", "view only"] },
+      { path: "/rates", label: "Upload Rates", icon: FiUsers, roles: ["admin", "sales-manager", "rates-dept", "view only"] },
+      { path: "/rates-history", label:"Rates History", icon: FiClock, roles: ["admin","sales-manager", "rates-dept", "view-ony"]},
     ],
   },
   {
@@ -160,10 +162,7 @@ const SidebarContent = ({ onClose }) => {
   const userRole = user?.role?.trim().toLowerCase();
   const filteredNavItems = filterNavItems(userRole);
 
-  // const loadNotifications = useCallback(async () => {
-  //   try { await refresh(); } catch (e) { console.error("Failed to refresh notifications", e); }
-  // }, [refresh]);
-
+ 
   React.useEffect(() => {
     filteredNavItems.forEach((item) => {
       if (item.isDropdown) {
@@ -190,7 +189,7 @@ const SidebarContent = ({ onClose }) => {
       const isOpen = openDropdown === item.label;
       return (
         <Box key={item.label}>
-          <Flex p={3} borderRadius="md" color={isActive ? "blue.600" : "gray.500"} fontWeight={isActive ? "600" : "500"} fontSize="sm"
+          <Flex p={3} borderRadius="md" textTransform={isActive ? "uppercase" : "none"} color={isActive ? "blue.600" : "gray.500"} fontWeight={isActive ? "600" : "500"}  fontSize="sm"
             alignItems="center" justifyContent="space-between" cursor="pointer" transition="all 0.2s"
             onClick={() => setOpenDropdown(isOpen ? null : item.label)}>
             <Flex alignItems="center"><Icon as={item.icon} mr={3} />{item.label}</Flex>
@@ -201,7 +200,7 @@ const SidebarContent = ({ onClose }) => {
               {item.subItems.map((subItem) => (
                 <ChakraLink as={RouterLink} to={subItem.path} key={subItem.path} p={2} pl={6} borderRadius="md"
                   color={location.pathname === subItem.path ? "blue.600" : "gray.500"} fontSize="sm"
-                  fontWeight={location.pathname === subItem.path ? "600" : "500"}
+                  fontWeight={location.pathname === subItem.path ? "600" : "500"}  textTransform={location.pathname === subItem.path ? "uppercase" : "none"}
                   _hover={{ textDecoration: "none" }} display="flex" alignItems="center" transition="all 0.2s"
                   onClick={() => handleNavClick(false)}>
                   <Icon as={subItem.icon} mr={2} boxSize={3.5} />{subItem.label}
@@ -215,7 +214,7 @@ const SidebarContent = ({ onClose }) => {
     return (
       <ChakraLink as={RouterLink} to={item.path} key={item.path} p={3} borderRadius="md"
         color={location.pathname === item.path ? "blue.600" : "gray.500"} fontSize="sm"
-        fontWeight={location.pathname === item.path ? "600" : "500"}
+        fontWeight={location.pathname === item.path ? "600" : "500"} textTransform={location.pathname === item.path ? "uppercase" : "none"}
         _hover={{ textDecoration: "none" }} display="flex" alignItems="center" transition="all 0.2s"
         onClick={() => handleNavClick()}>
         <Icon as={item.icon} mr={3} />{item.label}
@@ -267,9 +266,9 @@ const SidebarContent = ({ onClose }) => {
             <Menu placement="right-end" closeOnSelect={false} strategy="fixed">
               <MenuButton as={Box} cursor="pointer" position="relative">
                 <Box position="relative">
-                  <Icon boxSize={4} as={FiBell} color="blue.600" _hover={{ color: "blue.300" }} />
+                  <Icon boxSize={5} as={FiBell} color="blue.600" _hover={{ color: "blue.300" }} />
                   {unreadCount > 0 && (
-                    <Badge position="absolute" top="-6px" right="-6px" fontSize="2xs" colorScheme="red"
+                    <Badge position="absolute" top="-8px" right="-8px" fontSize="2xs" colorScheme="red"
                       borderRadius="full" minW="16px" px={1} display="flex" alignItems="center" justifyContent="center">
                       {unreadCount > 9 ? "9+" : unreadCount}
                     </Badge>
@@ -277,20 +276,20 @@ const SidebarContent = ({ onClose }) => {
                 </Box>
               </MenuButton>
               <Portal>
-  <MenuList
-    bg="white"
-    color="gray.800"
-    minW="340px"
-    maxW="340px"
-    boxShadow="2xl"
-    p={0}
-    zIndex="tooltip"
-    overflow="hidden"
-    borderRadius="xl"
-  >
-    <NotificationsList maxH="300px" compact={false} />
-  </MenuList>
-</Portal>
+                <MenuList
+                  bg="white"
+                  color="gray.800"
+                  minW="340px"
+                  maxW="340px"
+                  boxShadow="2xl"
+                  p={0}
+                  zIndex="tooltip"
+                  overflow="hidden"
+                  borderRadius="xl"
+                >
+                  <NotificationsList maxH="300px" compact={false} />
+                </MenuList>
+              </Portal>
             </Menu>
             <Icon as={FiLogOut} color="red.600" cursor="pointer" _hover={{ color: "red.400" }} onClick={onLogoutOpen} />
           </Flex>

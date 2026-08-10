@@ -2,186 +2,154 @@
 <html>
 <head>
     <style>
-        body { 
-            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; 
-            font-size: 14px; 
-            line-height: 1.6; 
-            color: #333; 
-            margin: 0; 
-            padding: 20px; 
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+            font-size: 14px;
+            line-height: 1.6;
+            color: #333;
+            margin: 0;
+            padding: 20px;
             background-color: #ffffff;
         }
-        .container { 
-            max-width: 600px; 
-            margin: 0 auto; 
+
+        .container {
+            max-width: 650px;
+            margin: 0 auto;
         }
-        .header { 
-            font-size: 16px; 
-            font-weight: bold; 
-            padding-bottom: 15px; 
-            border-bottom: 1px solid #eaeaea; 
-            margin-bottom: 20px; 
+
+        .header {
+            font-size: 22px;
+            font-weight: bold;
+            color: #1f2937;
+            border-bottom: 2px solid #e5e7eb;
+            padding-bottom: 15px;
+            margin-bottom: 25px;
         }
-        .details { 
-            margin: 25px 0; 
+
+        .details {
+            margin: 25px 0;
         }
-        .details p { 
-            margin: 6px 0; 
+
+        .details p {
+            margin: 8px 0;
         }
-        .summary-row {
-            margin: 6px 0;
-        }
-        .summary-row .count {
-            display: inline-block;
-            min-width: 22px;
+
+        .count {
             font-weight: bold;
         }
-        .attachment-note {
-            background-color: #f5f7fa;
-            border: 1px solid #e2e6ea;
-            border-radius: 6px;
-            padding: 12px 16px;
-            margin: 18px 0;
-        }
-        .attachment-note p {
-            margin: 0;
-        }
+
         .signature {
-            margin-top: 30px;
+            margin-top: 35px;
         }
-        .footer { 
-            font-size: 12px; 
-            color: #888; 
-            margin-top: 40px; 
-            border-top: 1px solid #eaeaea; 
-            padding-top: 15px; 
+
+        .footer {
+            margin-top: 45px;
+            padding-top: 20px;
+            border-top: 1px solid #e5e7eb;
+            font-size: 12px;
+            color: #888;
         }
     </style>
 </head>
+
 <body>
-    <%
-        const formatDate = (value) => {
-            if (!value) return '-';
-            const d = value instanceof Date
-                ? value
-                : new Date(isNaN(value) ? value : Number(value));
-            if (isNaN(d.getTime())) return '-';
 
-            const day = String(d.getDate()).padStart(2, '0');
-            const month = String(d.getMonth() + 1).padStart(2, '0');
-            const year = d.getFullYear();
+<%
+    const formatDate = (value) => {
+        if (!value) return '-';
 
-            return `${day}/${month}/${year}`;
-        };
+        const d = value instanceof Date
+            ? value
+            : new Date(isNaN(value) ? value : Number(value));
 
-        const added = (changeTracking && changeTracking.added) || [];
-        const updated = (changeTracking && changeTracking.updated) || [];
-        const removed = (changeTracking && changeTracking.removed) || [];
-    %>
+        if (isNaN(d.getTime())) return '-';
 
-    <div class="container">
-        <div class="header">
-            Rate Update Notification
-        </div>
+        return `${String(d.getDate()).padStart(2,'0')}/${String(d.getMonth()+1).padStart(2,'0')}/${d.getFullYear()}`;
+    };
 
-        <div class="content">
-            <p>Dear <strong><%= account.accountName %></strong>,</p>
+    const increases = changeTracking?.increases || [];
+    const decreases = changeTracking?.decreases || [];
+    const newDestinations = changeTracking?.newDestinations || [];
+    const noChange = changeTracking?.noChange || [];
 
-            <p>
-                Your rate sheet for trunk <strong><%= trunkName %><% if (typeof trunkPrefix !== 'undefined' && trunkPrefix) { %> (<%= trunkPrefix %>)<% } %></strong>
-                has been updated. Please find the details below:
-            </p>
+    const totalPendingChanges =
+        changeTracking?.totalPendingChanges ??
+        (
+            increases.length +
+            decreases.length +
+            newDestinations.length
+        );
+%>
 
-            <div class="details">
-                <p>
-                    <strong>Account:</strong>
-                    <%= account.accountName %>
-                </p>
+<div class="container">
 
-                <p>
-                    <strong>Trunk:</strong>
-                    <%= trunkName %>
-                </p>
+    
+    <p>
+        Dear <strong><%= account.accountName %></strong>,
+    </p>
 
-                <p>
-                    <strong>Current File:</strong>
-                    <%= currentRate.fileReference || '-' %>
-                    (<%= currentRate.rateData ? currentRate.rateData.length : 0 %> rates)
-                </p>
+    <p>
+        Your rate sheet for
+        <strong><%= trunkName %></strong>
+        has been processed successfully.
+    </p>
 
-                <p>
-                    <strong>Uploaded On:</strong>
-                    <%= formatDate(currentRate.uploadedAt) %>
-                </p>
 
-                <% if (previousRate) { %>
-                <p>
-                    <strong>Compared Against:</strong>
-                    <%= previousRate.fileReference || '-' %>
-                    (<%= previousRate.rateData ? previousRate.rateData.length : 0 %> rates,
-                    uploaded <%= formatDate(previousRate.uploadedAt) %>)
-                </p>
-                <% } else { %>
-                <p>
-                    <strong>Compared Against:</strong>
-                    This is the first rate sheet on file for this trunk — no prior version to compare against.
-                </p>
-                <% } %>
-            </div>
+    <% if (totalPendingChanges > 0) { %>
 
-            <div class="details">
-                <p class="summary-row"><span class="count"><%= added.length %></span> destination(s) added</p>
-                <p class="summary-row"><span class="count"><%= updated.length %></span> destination(s) updated</p>
-                <p class="summary-row"><span class="count"><%= removed.length %></span> destination(s) removed</p>
-            </div>
+   
 
-            <% if (added.length > 0 || updated.length > 0 || removed.length > 0) { %>
-            <div class="attachment-note">
-                <p>
-                    A detailed Excel sheet with the full country-wise rate comparison
-                    (old vs. new billing plan and old vs. new rates for every destination)
-                    is attached to this email.
-                </p>
-            </div>
-            <% } else { %>
-            <p>No differences were found between the two versions.</p>
-            <% } %>
+    <% } else { %>
 
-            <p>
-                Please review the attached rate comparison sheet.
-                If you have any questions regarding these rates, contact the billing team.
-            </p>
+        <p>
+            No rate changes were detected for this rate update.
+        </p>
 
-            <div class="signature">
-                <p>Thank you for choosing our services!</p>
+    <% } %>
 
-                <p>
-                    Best regards,<br>
-                    <strong>Cyvoratech</strong>
-                </p>
+    <p style="margin-top:25px;">
+        Please review the attached report.
+        If you have any questions regarding these rates, kindly contact the rates team.
+    </p>
 
-                <% if (logoSrc) { %>
-                <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin-top: 10px;">
-                    <tr>
-                        <td style="text-align: left;">
-                            <img
-                                src="<%= logoSrc %>"
-                                alt="Cyvora"
-                                style="max-width: 120px; width: 120px; height: auto; display: block;"
-                            />
-                        </td>
-                    </tr>
-                </table>
-                <% } %>
-            </div>
-        </div>
+    <div class="signature">
 
-        <div class="footer">
-            <p>
-                &copy; <%= new Date().getFullYear() %>
-                CDR Billing System. All rights reserved.
-            </p>
-        </div>
+        <p>
+            Thank you for choosing our services.
+        </p>
+
+        <p>
+            Best Regards,<br>
+            <strong>Cyvoratech</strong>
+        </p>
+
+        <% if (logoSrc) { %>
+
+        <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin-top:10px;">
+            <tr>
+                <td>
+
+                    <img
+                        src="<%= logoSrc %>"
+                        alt="Cyvoratech"
+                        style="width:120px; height:auto; display:block;"
+                    >
+
+                </td>
+            </tr>
+        </table>
+
+        <% } %>
+
     </div>
+
+    <div class="footer">
+
+        © <%= new Date().getFullYear() %> CDR Billing System. All rights reserved.
+
+    </div>
+
+</div>
+
 </body>
 </html>

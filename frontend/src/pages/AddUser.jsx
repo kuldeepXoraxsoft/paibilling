@@ -141,22 +141,6 @@ const UsersTab = ({ onAddNew, refreshSignal, onEdit }) => {
 
   return (
     <VStack spacing={4} align="stretch">
-      {/* Stat cards */}
-      {/* <SimpleGrid columns={{ base: 2, md: 3 }} spacing={3}>
-        {[
-          { label: "Total Users",  value: users.length, color: "blue"  },
-          { label: "Admins",       value: adminCount,   color: "red"   },
-          { label: "Active",       value: activeCount,  color: "green" },
-        ].map(({ label, value, color }) => (
-          <Card key={label} bg={cardBg} border="1px" borderColor={border} shadow="sm" borderRadius="10px">
-            <CardBody py={3} px={4}>
-              <Text fontSize="xs" color="gray.500" fontWeight="600" textTransform="uppercase" letterSpacing="0.06em" mb={1}>{label}</Text>
-              <Text fontSize="xl" fontWeight="700" color={`${color}.500`}>{isLoading ? "—" : value}</Text>
-            </CardBody>
-          </Card>
-        ))}
-      </SimpleGrid> */}
-
       {/* Table */}
       <Card bg={cardBg} border="1px" borderColor={border} shadow="sm" borderRadius="12px">
         <CardHeader pb={3}>
@@ -182,7 +166,7 @@ const UsersTab = ({ onAddNew, refreshSignal, onEdit }) => {
                   borderColor={border} color="gray.500" aria-label="Refresh" isLoading={isLoading}
                   onClick={loadUsers} _hover={{ borderColor: "blue.400", color: "blue.500" }} />
               </Tooltip>
-              <Button size="sm" leftIcon={<FiPlus />} colorScheme="blue" borderRadius="8px"
+              <Button px={6} size="sm" leftIcon={<FiPlus />} colorScheme="blue" borderRadius="8px"
                 fontSize="13px" fontWeight="600" boxShadow="0 2px 8px rgba(49,130,206,0.25)" onClick={onAddNew}>
                 Add User
               </Button>
@@ -241,15 +225,15 @@ const UsersTab = ({ onAddNew, refreshSignal, onEdit }) => {
                       {/* User avatar + name */}
                       <Td borderColor={border} py={3} textAlign="center">
                         <HStack spacing={3} justify="center">
-                          {/* <Avatar size="xs" name={`${u.first_name} ${u.last_name}`} bg={`${roleColor(u.role)}.500`} color="white" /> */}
-                          <Text fontSize="13px" fontWeight="500" color="gray.700" textTransform="capitalize" textAlign="center">
+                          <Avatar size="xs" name={`${u.first_name} ${u.last_name}`} bg={`${roleColor(u.role)}.500`} color="white" />
+                          <Text fontSize="13px" fontWeight="600" color="gray.700" textTransform="capitalize" textAlign="center">
                             {u.first_name} {u.last_name}
                           </Text>
                         </HStack>
                       </Td>
                       <Td borderColor={border} py={3} textAlign="center">
                        
-                        <Text fontSize="13px" color="gray.500" textAlign="center">{u.email}</Text>
+                        <Text fontSize="13px" color="gray.600" textAlign="center">{u.email}</Text>
                       </Td>
                        <Td borderColor={border} py={3} textAlign="center">
                        
@@ -258,8 +242,8 @@ const UsersTab = ({ onAddNew, refreshSignal, onEdit }) => {
                       
                       <Td borderColor={border} py={3} textAlign="center">
                         <Badge colorScheme={roleColor(u.role)} variant="subtle" fontSize="xs"
-                          px={2} py={0.5} borderRadius="full" textTransform="capitalize">
-                          {u.role}
+                          px={"8px"} py={"2px"} borderRadius="full" textTransform="capitalize">
+                          ● {u.role}
                         </Badge>
                       </Td>
                       
@@ -303,7 +287,6 @@ const AddUserTab = ({ onSuccess, editingUser, onCancel }) => {
   const toast        = useNotify();
   const cardBg       = useColorModeValue("white", "gray.800");
   const borderColor  = useColorModeValue("gray.200", "gray.700");
-  const labelColor   = useColorModeValue("gray.600", "gray.400");
 
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirm,  setShowConfirm]  = useState(false);
@@ -570,8 +553,8 @@ const AddUserTab = ({ onSuccess, editingUser, onCancel }) => {
                   {form.firstName || form.lastName ? `${form.firstName} ${form.lastName}`.trim() : "Full Name"}
                 </Text>
                 <Text fontSize="xs" color="gray.400" mt={0.5}>{form.email || "email@company.com"}</Text>
-                {form.role && <Badge colorScheme="blue" mt={2} fontSize="xs">{form.role}</Badge>}
-                <Badge colorScheme={form.isActive ? "green" : "gray"} variant="subtle" mt={1} fontSize="xs">
+                {form.role && <Badge borderRadius={"full"} py={"2px"} px={"8px"} colorScheme="blue" mt={2} fontSize="xs">● {form.role}</Badge>}
+                <Badge borderRadius={"full"} py={"2px"} px={"8px"} colorScheme={form.isActive ? "green" : "gray"} variant="subtle" mt={1} fontSize="xs">
                   ● {form.isActive ? "Active" : "Inactive"}
                 </Badge>
               </Flex>

@@ -36,5 +36,8 @@ frontend/.env
 Backend/uploads/
 Backend/fetched_cdrs/
 
+# Persisted rate sheets — content-addressed, not source-controlled
+backend/uploads/rate-sheets/
+
 
 kuldeep 

@@ -7,7 +7,7 @@ const normalizeHeader = (header) =>
     .replace(/[\s_\-/().[\]]/g, "");
 
 const RAW_ALIASES = {
-  areaName: ["areaname", "area", "description", "Area Name"],
+  areaName: ["areaname", "area", "description", "Area Name", "Destination", "destination"],
   areaPrefix: ["areaprefix", "prefix", "code", "codes", "AreaCode", "Area Prefix"],
   rate: [
     "rate",
@@ -30,6 +30,21 @@ const RAW_ALIASES = {
     "ratepermin",
     "rateperminuteusd",
   ],
+  effectiveDate: [
+    "effectivedate",
+    "Effective Date",
+    "EffectiveDate",
+    "effective date",
+    "effdate",
+    "eff date",
+    "EffDate",
+    "startdate",
+    "Start Date",
+    "applicablefrom",
+    "Applicable From",
+    "validfrom",
+    "Valid From",
+  ],
 };
 
 const ALIASES = Object.fromEntries(
@@ -39,6 +54,9 @@ const ALIASES = Object.fromEntries(
   ]),
 );
 
+// NOTE: effectiveDate is intentionally NOT in this list — buildHeaderMap
+// takes its `required` list as a parameter per-call (see CustomerRateParser),
+// so callers decide what's mandatory rather than it being hardcoded here.
 const REQUIRED_FIELDS = ["areaPrefix", "rate"];
 const ALL_FIELDS = Object.keys(RAW_ALIASES);
 
@@ -98,9 +116,12 @@ function resolveHeaderToField(normalizedHeader) {
 
 /**
  * Builds a { originalHeader -> canonicalField } map for one sheet's header
- * row, and reports any REQUIRED_FIELDS that couldn't be resolved.
+ * row, and reports any of `options.required` that couldn't be resolved.
+ * `required` defaults to REQUIRED_FIELDS but callers (e.g. the parser,
+ * since effectiveDate is now mandatory too) can pass their own list.
  */
-function buildHeaderMap(originalHeaders) {
+function buildHeaderMap(originalHeaders, options = {}) {
+  const required = options.required || REQUIRED_FIELDS;
   const headerMap = {};
   const resolvedFields = new Set();
 
@@ -114,7 +135,7 @@ function buildHeaderMap(originalHeaders) {
     }
   }
 
-  const missingRequired = REQUIRED_FIELDS.filter((f) => !resolvedFields.has(f));
+  const missingRequired = required.filter((f) => !resolvedFields.has(f));
 
   return { headerMap, resolvedFields, missingRequired };
 }

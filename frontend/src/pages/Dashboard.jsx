@@ -441,10 +441,11 @@ const Dashboard = () => {
             <StatCard
               title="Total Revenue"
               value={`$${Number(stats?.totalRevenue || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 4 })}`}
-              change="Total revenue"
+              change={`$${Number(financialData?.totalMargin || 0).toFixed(4)}`}
+              helpText="Margin"
               icon={FiDollarSign}
               color="green"
-              trend={Number(stats?.totalRevenue || 0) > 0 ? "up" : "down"}
+              trend={Number(financialData?.totalMargin || 0) > 0 ? "up" : "down"}
               loading={dashLoading}
             />
             <StatCard

@@ -3,6 +3,7 @@ const path = require("path");
 const { Op, fn, col } = require("sequelize");
 const { parsePhoneNumberFromString } = require("libphonenumber-js");
 const puppeteer = require("puppeteer");
+const ejs = require("ejs");
 const moment = require("moment");
 const sequelize = require("../config/db");
 const H = require("../utils/reportHelper");
@@ -41,6 +42,182 @@ const {
 } = require("../utils/trunkUtils");
 const { exposureService } = require("../controllers/ExposureController");
 let hasLoggedPuppeteerExecutablePath = false;
+
+/* ===================== PDF: TEMPLATE / LOGO / CHROMIUM CACHES =====================
+ * These are resolved once per process (not once per invoice) since none of them
+ * change at runtime — avoids repeated disk reads on every PDF generation.
+ */
+const INVOICE_TEMPLATE_PATH = path.resolve(
+  __dirname,
+  "../templates/pdf/invoice.ejs",
+);
+
+let cachedLogoSrc = null; // null = not yet resolved, "" = resolved to "no logo"
+const getCachedLogoSrc = () => {
+  if (cachedLogoSrc !== null) return cachedLogoSrc;
+
+  const logoCandidates = [
+    process.env.INVOICE_LOGO_PATH,
+    path.resolve(process.cwd(), "frontend/public/Cyvora.png"),
+    path.resolve(__dirname, "../../frontend/public/Cyvora.png"),
+    path.resolve(__dirname, "../../../frontend/public/Cyvora.png"),
+  ].filter(Boolean);
+  const logoPath = logoCandidates.find((candidate) => fs.existsSync(candidate));
+
+  if (!logoPath) {
+    logger.warn(
+      "[Invoice PDF] Cyvora logo not found. Checked paths:",
+      logoCandidates.join(", "),
+    );
+    cachedLogoSrc = "";
+    return cachedLogoSrc;
+  }
+
+  const ext = path.extname(logoPath).toLowerCase();
+  const mime = ext === ".jpg" || ext === ".jpeg" ? "image/jpeg" : "image/png";
+  const logoBase64 = fs.readFileSync(logoPath).toString("base64");
+  cachedLogoSrc = `data:${mime};base64,${logoBase64}`;
+  return cachedLogoSrc;
+};
+
+let cachedChromiumExecutablePath; // undefined = not yet resolved, null = resolved to "none found"
+const resolveChromiumExecutablePath = () => {
+  if (cachedChromiumExecutablePath !== undefined) {
+    return cachedChromiumExecutablePath;
+  }
+
+  const envChromiumPath = process.env.PUPPETEER_EXECUTABLE_PATH;
+  let puppeteerDefaultPath = null;
+  try {
+    puppeteerDefaultPath = puppeteer.executablePath();
+  } catch (_error) {
+    // Keep null and continue with system candidates.
+  }
+
+  const chromiumCandidates = [
+    envChromiumPath,
+    "/usr/bin/chromium-browser",
+    "/usr/bin/chromium",
+    "/snap/bin/chromium",
+    "/usr/bin/google-chrome",
+    "/usr/bin/google-chrome-stable",
+    puppeteerDefaultPath,
+  ].filter(Boolean);
+
+  const checkedPaths = [...new Set(chromiumCandidates)];
+  const executablePath = checkedPaths.find((candidate) =>
+    fs.existsSync(candidate),
+  );
+
+  if (executablePath) {
+    try {
+      fs.accessSync(executablePath, fs.constants.X_OK);
+    } catch (permError) {
+      logger.error(
+        "[Puppeteer] ERROR: File exists but not executable:",
+        executablePath,
+      );
+      throw new Error(
+        `Chromium executable found at "${executablePath}" but it's not executable. Try: chmod +x "${executablePath}"`,
+      );
+    }
+
+    if (!hasLoggedPuppeteerExecutablePath) {
+      logger.debug("[Puppeteer] Using executablePath:", executablePath);
+      hasLoggedPuppeteerExecutablePath = true;
+    }
+  } else {
+    logger.warn(
+      "[Puppeteer] No local Chromium executable found in known paths. Will attempt Puppeteer-managed default. Checked:",
+      checkedPaths.join(", "),
+    );
+  }
+
+  cachedChromiumExecutablePath = executablePath || null;
+  return cachedChromiumExecutablePath;
+};
+
+/* ===================== PDF: SHARED BROWSER INSTANCE =====================
+ * Launching Chromium per invoice is the single biggest cost in PDF generation.
+ * Reuse one browser across calls; only open/close a `page` per invoice.
+ */
+let sharedBrowserPromise = null;
+
+const getSharedBrowser = async () => {
+  if (sharedBrowserPromise) {
+    const existing = await sharedBrowserPromise;
+    if (existing && existing.isConnected()) return existing;
+    sharedBrowserPromise = null; // stale/disconnected — relaunch below
+  }
+
+  const executablePath = resolveChromiumExecutablePath();
+  const launchArgs = [
+    "--no-sandbox",
+    "--disable-setuid-sandbox",
+    "--disable-dev-shm-usage",
+    "--disable-gpu",
+    "--disable-software-rasterizer",
+    "--disable-extensions",
+  ];
+  const launchOptions = { headless: true, args: launchArgs };
+  if (executablePath) launchOptions.executablePath = executablePath;
+
+  sharedBrowserPromise = (async () => {
+    let browser;
+    try {
+      browser = await puppeteer.launch(launchOptions);
+    } catch (firstLaunchError) {
+      if (launchOptions.executablePath) {
+        logger.warn(
+          "[Puppeteer] Launch with explicit executablePath failed, retrying with Puppeteer default executable.",
+        );
+        try {
+          browser = await puppeteer.launch({ headless: true, args: launchArgs });
+        } catch (secondLaunchError) {
+          throw buildLaunchError(secondLaunchError, null);
+        }
+      } else {
+        throw buildLaunchError(firstLaunchError, executablePath);
+      }
+    }
+
+    browser.on("disconnected", () => {
+      logger.error("[Puppeteer] Shared browser disconnected unexpectedly");
+      sharedBrowserPromise = null;
+    });
+
+    return browser;
+  })();
+
+  return sharedBrowserPromise;
+};
+
+const buildLaunchError = (launchError, executablePath) => {
+  const launchMsg =
+    launchError && launchError.message
+      ? launchError.message
+      : String(launchError || "Unknown launch error");
+  logger.error("[Puppeteer] ERROR launching browser:", launchMsg);
+
+  const errorLower = launchMsg.toLowerCase();
+  let suggestion = "See https://pptr.dev/troubleshooting for detailed troubleshooting.";
+
+  if (
+    errorLower.includes("libnss3") ||
+    errorLower.includes("libxss") ||
+    errorLower.includes("missing") ||
+    errorLower.includes("library")
+  ) {
+    suggestion =
+      "Missing system dependencies. Try: sudo apt-get install -y libnss3 libxss1 libasound2 libatk1.0-0 libc6 libcairo2 libcups2 libdbus-1-3 libexpat1 libfontconfig1 libgcc1 libgconf-2-4 libgdk-pixbuf2.0-0 libglib2.0-0 libgtk-3-0 libharfbuzz0b libpango-1.0-0 libpangocairo-1.0-0 libstdc++6 libx11-6 libx11-xcb1 libxcb1 libxcomposite1 libxcursor1 libxdamage1 libxext6 libxfixes3 libxi6 libxinerama1 libxrandr2 libxrender1 libxss1 libxtst6";
+  } else if (errorLower.includes("permission") || errorLower.includes("denied")) {
+    suggestion = executablePath
+      ? `Permission denied. Try: chmod +x "${executablePath}"`
+      : "Permission denied while launching Chromium. Ensure browser binary is executable.";
+  }
+
+  return new Error(`Failed to launch browser: ${launchMsg}. ${suggestion}`);
+};
 
 /* ===================== HELPER: FORMAT TIME ===================== */
 const formatTime = (date, hour = 0, isEnd = false) => {
@@ -769,8 +946,6 @@ if (!trunkResolved) {
       ],
     });
 
-    // Do not auto-send invoice emails on generation.
-    // Invoices are sent explicitly via the dedicated send-email endpoint.
 
     createNotification({
       title: "Invoice generated",
@@ -1205,630 +1380,93 @@ exports.getEmailJobsStatus = async (req, res) => {
 };
 /* ===================== HELPER: GENERATE PDF BUFFER ===================== */
 const generateInvoicePDFBuffer = async (invoice) => {
-  let browser;
+  const invoiceData = invoice.toJSON();
+
+  // Format dates for the template
+  const formattedInvoiceDate = moment(parseInt(invoiceData.invoiceDate))
+    .utc()
+    .format("DD-MM-YYYY");
+  const formattedDueDate = moment(parseInt(invoiceData.dueDate))
+    .utc()
+    .format("DD-MM-YYYY");
+  const formattedPeriodStart = moment(parseInt(invoiceData.billingPeriodStart))
+    .utc()
+    .format("DD MMM");
+  const formattedPeriodEnd = moment(parseInt(invoiceData.billingPeriodEnd))
+    .utc()
+    .format("DD MMM YYYY");
+
+  const accountForInvoice = await resolveInvoiceAccount(invoice);
+  const billingClassTag = String(accountForInvoice?.billingClass || "")
+    .trim()
+    .toLowerCase();
+  if (!billingClassTag) {
+    throw new Error("Invoice account billing class is missing");
+  }
+  const billingProfile = await getBillingClassProfile(billingClassTag);
+  if (!billingProfile) {
+    throw new Error(
+      `Billing class profile not configured for tag: ${billingClassTag}`,
+    );
+  }
+
+  const paymentInfo = billingProfile.paymentInfo || {};
+
+  // Footer text is hardcoded server-side. Inject the system billing email into the message.
+  const globalSettings = await getGlobalSettings();
+  const billingEmail = String(globalSettings.billingSmtpEmail || "").trim();
+  const footerText = billingEmail
+    ? `Thank you for your business. For billing enquiries, email ${billingEmail}.`
+    : "Thank you for your business.";
+
+  const templateData = {
+    invoiceNumber: invoiceData.invoiceNumber,
+    customerName: invoiceData.customerName,
+    customerAddress: invoiceData.customerAddress,
+    customerEmail: invoiceData.customerEmail,
+    customerPhone: invoiceData.customerPhone,
+    subtotal: invoiceData.subtotal,
+    totalAmount: invoiceData.totalAmount,
+    items: invoiceData.items || [],
+
+    formattedInvoiceDate,
+    formattedDueDate,
+    formattedPeriodStart,
+    formattedPeriodEnd,
+
+    logoSrc: getCachedLogoSrc(),
+
+    fromCompanyName: billingProfile.companyName || "Cyvora LLC",
+    fromAddressLines: Array.isArray(billingProfile.addressLines)
+      ? billingProfile.addressLines.filter(Boolean)
+      : [],
+    fromEmail: billingProfile.email || "",
+    fromPhone: billingProfile.phone || "",
+
+    beneficiaryName: paymentInfo.beneficiaryName || "",
+    bankName: paymentInfo.bankName || "",
+    swiftCode: paymentInfo.swiftCode || "",
+    accountNo: paymentInfo.accountNo || "",
+    iban: paymentInfo.iban || "",
+    bankAddress: paymentInfo.bankAddress || "",
+    accountCurrency: paymentInfo.accountCurrency || "USD",
+
+    footerText,
+  };
+
+  const invoiceHtml = await ejs.renderFile(INVOICE_TEMPLATE_PATH, templateData);
+
+  const browser = await getSharedBrowser();
+  const page = await browser.newPage();
+
+  page.on("error", (err) => {
+    logger.error(
+      `[Puppeteer] Page crashed while rendering invoice ${invoiceData.invoiceNumber}:`,
+      err.message,
+    );
+  });
+
   try {
-    const invoiceData = invoice.toJSON();
-
-    const escapeHtml = (value) =>
-      String(value ?? "")
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/\"/g, "&quot;")
-        .replace(/'/g, "&#39;");
-
-    const logoCandidates = [
-      process.env.INVOICE_LOGO_PATH,
-      path.resolve(process.cwd(), "frontend/public/Cyvora.png"),
-      path.resolve(__dirname, "../../frontend/public/Cyvora.png"),
-      path.resolve(__dirname, "../../../frontend/public/Cyvora.png"),
-    ].filter(Boolean);
-    const logoPath = logoCandidates.find((candidate) =>
-      fs.existsSync(candidate),
-    );
-
-    let logoSrc = "";
-    if (logoPath) {
-      const ext = path.extname(logoPath).toLowerCase();
-      const mime =
-        ext === ".jpg" || ext === ".jpeg" ? "image/jpeg" : "image/png";
-      const logoBase64 = fs.readFileSync(logoPath).toString("base64");
-      logoSrc = `data:${mime};base64,${logoBase64}`;
-    } else {
-      logger.warn(
-        "[Invoice PDF] Cyvora logo not found. Checked paths:",
-        logoCandidates.join(", "),
-      );
-    }
-
-    // Format dates for the template
-    const formattedInvoiceDate = moment(parseInt(invoiceData.invoiceDate))
-      .utc()
-      .format("DD-MM-YYYY");
-    const formattedDueDate = moment(parseInt(invoiceData.dueDate))
-      .utc()
-      .format("DD-MM-YYYY");
-    const formattedPeriodStart = moment(
-      parseInt(invoiceData.billingPeriodStart),
-    )
-      .utc()
-      .format("DD MMM");
-    const formattedPeriodEnd = moment(parseInt(invoiceData.billingPeriodEnd))
-      .utc()
-      .format("DD MMM YYYY");
-
-    const accountForInvoice = await resolveInvoiceAccount(invoice);
-    const billingClassTag = String(accountForInvoice?.billingClass || "")
-      .trim()
-      .toLowerCase();
-    if (!billingClassTag) {
-      throw new Error("Invoice account billing class is missing");
-    }
-    const billingProfile = await getBillingClassProfile(billingClassTag);
-    if (!billingProfile) {
-      throw new Error(
-        `Billing class profile not configured for tag: ${billingClassTag}`,
-      );
-    }
-
-    const fromCompanyName = escapeHtml(
-      billingProfile.companyName || "Cyvora LLC",
-    );
-    const fromAddressHtml = (
-      Array.isArray(billingProfile.addressLines)
-        ? billingProfile.addressLines
-        : []
-    )
-      .filter(Boolean)
-      .map((line) => escapeHtml(line))
-      .join("<br>");
-    const fromEmail = escapeHtml(billingProfile.email || "");
-    const fromPhone = escapeHtml(billingProfile.phone || "");
-
-    const paymentInfo = billingProfile.paymentInfo || {};
-    const beneficiaryName = escapeHtml(paymentInfo.beneficiaryName || "");
-    const bankName = escapeHtml(paymentInfo.bankName || "");
-    const swiftCode = escapeHtml(paymentInfo.swiftCode || "");
-    const accountNo = escapeHtml(paymentInfo.accountNo || "");
-    const iban = escapeHtml(paymentInfo.iban || "");
-    const bankAddress = escapeHtml(paymentInfo.bankAddress || "");
-    const accountCurrency = escapeHtml(paymentInfo.accountCurrency || "USD");
-    // Footer text is hardcoded server-side. Inject the system billing email into the message.
-    const globalSettings = await getGlobalSettings();
-    const billingEmailRaw = String(
-      globalSettings.billingSmtpEmail || "",
-    ).trim();
-    const billingEmail = escapeHtml(billingEmailRaw);
-    const footerText = billingEmail
-      ? `Thank you for your business. For billing enquiries, email ${billingEmail}.`
-      : "Thank you for your business.";
-
-    const invoiceHtml = `
-      <html>
-        <head>
-          <title>Invoice ${invoiceData.invoiceNumber}</title>
-          <style>
-            @page {
-              size: A4;
-              margin: 15mm 15mm;
-            }
-
-            * {
-              box-sizing: border-box;
-            }
-
-            body { 
-              font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; 
-              margin: 0; 
-              padding: 0;
-              color: #333;
-              background-color: #fff;
-            }
-
-            .invoice-container {
-              padding: 30px;
-              max-width: 800px;
-              margin: 0 auto;
-            }
-
-            /* ── Header ── */
-            .invoice-header {
-              display: flex;
-              justify-content: space-between;
-              align-items: flex-start;
-              margin-bottom: 30px;
-              border-bottom: 3px solid #1a365d;
-              padding-bottom: 20px;
-              page-break-inside: avoid;
-              break-inside: avoid;
-            }
-
-            .company-logo {
-              height: 65px;
-              width: auto;
-              display: block;
-              object-fit: contain;
-            }
-
-            .invoice-title {
-              font-size: 20px;
-              font-weight: bold;
-              color: #2d3748;
-              text-align: right;
-            }
-
-            /* ── Address Section ── */
-            .address-section {
-              display: flex;
-              justify-content: space-between;
-              margin-bottom: 30px;
-              page-break-inside: avoid;
-              break-inside: avoid;
-            }
-
-            .address-box {
-              width: 45%;
-            }
-
-            .address-label {
-              font-weight: bold;
-              color: #4a5568;
-              text-transform: uppercase;
-              font-size: 12px;
-              margin-bottom: 8px;
-              border-bottom: 1px solid #e2e8f0;
-              padding-bottom: 4px;
-            }
-
-            .address-content {
-              font-size: 14px;
-              line-height: 1.6;
-            }
-
-            /* ── Details Grid ── */
-            .details-grid {
-              display: grid;
-              grid-template-columns: repeat(4, 1fr);
-              gap: 20px;
-              background-color: #f7fafc;
-              padding: 20px;
-              border-radius: 8px;
-              margin-bottom: 30px;
-              border: 1px solid #e2e8f0;
-              page-break-inside: avoid;
-              break-inside: avoid;
-            }
-
-            .detail-item {
-              display: flex;
-              flex-direction: column;
-            }
-
-            .detail-label {
-              font-size: 11px;
-              color: #718096;
-              text-transform: uppercase;
-              font-weight: bold;
-            }
-
-            .detail-value {
-              font-size: 14px;
-              color: #2d3748;
-              font-weight: 600;
-            }
-
-            /* ── Table ── */
-            .table-section {
-              margin-bottom: 30px;
-              /* Allow section itself to span pages */
-              page-break-inside: auto;
-              break-inside: auto;
-            }
-
-            .invoice-table {
-              width: 100%;
-              border-collapse: collapse;
-              font-size: 12px;
-              table-layout: fixed;
-              /* Allow table to flow across pages, but control row breaks */
-              page-break-inside: auto;
-              break-inside: auto;
-            }
-
-            /* Repeat header row on every new page */
-            .invoice-table thead {
-              display: table-header-group;
-            }
-
-            /* Keep footer pinned to bottom of table */
-            .invoice-table tfoot {
-              display: table-footer-group;
-            }
-
-            .invoice-table th {
-              background-color: #1a365d;
-              color: white;
-              text-align: left;
-              padding: 12px 8px;
-              text-transform: uppercase;
-              font-weight: 600;
-            }
-
-            .invoice-table td {
-              padding: 10px 8px;
-              border-bottom: 1px solid #e2e8f0;
-              word-break: break-word;
-            }
-
-            /* Never split a single row across pages */
-            .invoice-table tbody tr {
-              page-break-inside: avoid;
-              break-inside: avoid;
-            }
-
-            .invoice-table tr:nth-child(even) {
-              background-color: #f8fafc;
-            }
-
-            .text-right { text-align: right; }
-
-            .invoice-table th:nth-child(4),
-            .invoice-table th:nth-child(5),
-            .invoice-table th:nth-child(6),
-            .invoice-table th:nth-child(7),
-            .invoice-table td:nth-child(4),
-            .invoice-table td:nth-child(5),
-            .invoice-table td:nth-child(6),
-            .invoice-table td:nth-child(7) {
-              text-align: right;
-            }
-
-            /* ── Totals ── */
-            .totals-section {
-              display: flex;
-              justify-content: flex-end;
-              margin-bottom: 30px;
-              page-break-inside: avoid;
-              break-inside: avoid;
-            }
-
-            .totals-box {
-              width: 250px;
-              page-break-inside: avoid;
-              break-inside: avoid;
-            }
-
-            .total-row {
-              display: flex;
-              justify-content: space-between;
-              padding: 8px 0;
-              font-size: 14px;
-            }
-
-            .total-grand {
-              border-top: 2px solid #1a365d;
-              margin-top: 8px;
-              padding-top: 12px;
-              font-weight: bold;
-              font-size: 18px;
-              color: #1a365d;
-            }
-
-            /* ── Bank / Payment ── */
-            .bank-section {
-              background-color: #f8fafc;
-              padding: 20px;
-              border-radius: 8px;
-              border-left: 4px solid #1a365d;
-              font-size: 12px;
-              margin-bottom: 20px;
-              page-break-inside: avoid;
-              break-inside: avoid;
-            }
-
-            .bank-title {
-              font-weight: bold;
-              margin-bottom: 10px;
-              color: #1a365d;
-              text-transform: uppercase;
-            }
-
-            /* ── Footer ── */
-            .footer {
-              margin-top: 40px;
-              text-align: center;
-              font-size: 11px;
-              color: #3c3c3d;
-              border-top: 1px solid #e2e8f0;
-              padding-top: 20px;
-              page-break-inside: avoid;
-              break-inside: avoid;
-            }
-
-            /* ── Print overrides ── */
-            @media print {
-              body {
-                margin: 0;
-                padding: 0;
-                -webkit-print-color-adjust: exact;
-                print-color-adjust: exact;
-              }
-
-              .invoice-container {
-                padding: 0;
-                max-width: 100%;
-              }
-
-              /* Tighten spacing slightly for print */
-              .invoice-header,
-              .address-section,
-              .details-grid,
-              .table-section,
-              .totals-section,
-              .bank-section {
-                margin-bottom: 20px;
-              }
-            }
-          </style>
-        </head>
-        <body>
-          <div class="invoice-container">
-
-            <!-- Header -->
-            <div class="invoice-header">
-              <div>
-                ${
-                  logoSrc
-                    ? `<img class="company-logo" src="${logoSrc}" alt="Cyvora Logo" />`
-                    : `<h2 style="color: #1a365d; margin: 0;">${fromCompanyName}</h2>`
-                }
-              </div>
-              <div class="invoice-title">${invoiceData.invoiceNumber || "INVOICE"}</div>
-            </div>
-
-            <!-- Addresses -->
-            <div class="address-section">
-              <div class="address-box">
-                <div class="address-label">From</div>
-                <div class="address-content">
-                  <strong>${fromCompanyName}</strong><br>
-                  ${fromAddressHtml}
-                  ${fromEmail ? `<br>Email: ${fromEmail}` : ""}
-                  ${fromPhone ? `<br>Phone: ${fromPhone}` : ""}
-                </div>
-              </div>
-              <div class="address-box">
-                <div class="address-label">Bill To</div>
-                <div class="address-content">
-                  <strong>${invoiceData.customerName || "Customer"}</strong><br>
-                  ${invoiceData.customerAddress || ""}<br>
-                  ${invoiceData.customerEmail || ""}<br>
-                  ${invoiceData.customerPhone || ""}
-                </div>
-              </div>
-            </div>
-
-            <!-- Invoice Meta -->
-            <div class="details-grid">
-              <div class="detail-item">
-                <span class="detail-label">Invoice Number</span>
-                <span class="detail-value">${invoiceData.invoiceNumber}</span>
-              </div>
-              <div class="detail-item">
-                <span class="detail-label">Invoice Date</span>
-                <span class="detail-value">${formattedInvoiceDate}</span>
-              </div>
-              <div class="detail-item">
-                <span class="detail-label">Due Date</span>
-                <span class="detail-value">${formattedDueDate}</span>
-              </div>
-              <div class="detail-item">
-                <span class="detail-label">Billing Period</span>
-                <span class="detail-value">${formattedPeriodStart} - ${formattedPeriodEnd}</span>
-              </div>
-            </div>
-
-            <!-- Line Items Table -->
-            <div class="table-section">
-              <table class="invoice-table">
-                <colgroup>
-                  <col style="width: 14%;" />
-                  <col style="width: 10%;" />
-                  <col style="width: 26%;" />
-                  <col style="width: 10%;" />
-                  <col style="width: 20%;" />
-                  <col style="width: 12%;" />
-                  <col style="width: 14%;" />
-                </colgroup>
-                <thead>
-                  <tr>
-                    <th>Trunk</th>
-                    <th>Prefix</th>
-                    <th>Destination</th>
-                    <th class="text-right">Calls</th>
-                    <th class="text-right">Duration (Min)</th>
-                    <th class="text-right">Rate</th>
-                    <th class="text-right">Amount</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  ${invoiceData.items
-                    ?.map(
-                      (item) => `
-                    <tr>
-                      <td>${item.trunk || "-"}</td>
-                      <td>${item.prefix || "-"}</td>
-                      <td>${item.destination || "-"}</td>
-                      <td class="text-right">${item.totalCalls}</td>
-                      <td class="text-right">${(item.duration / 60).toFixed(2)}</td>
-                      <td class="text-right">$${parseFloat(item.unitPrice).toFixed(4)}</td>
-                      <td class="text-right">$${parseFloat(item.amount).toFixed(4)}</td>
-                    </tr>
-                  `,
-                    )
-                    .join("")}
-                </tbody>
-              </table>
-            </div>
-
-            <!-- Totals -->
-            <div class="totals-section">
-              <div class="totals-box">
-                <div class="total-row">
-                  <span>Subtotal</span>
-                  <span>$${parseFloat(invoiceData.subtotal).toFixed(4)}</span>
-                </div>
-                <div class="total-row total-grand">
-                  <span>Total Amount</span>
-                  <span>$${parseFloat(invoiceData.totalAmount).toFixed(4)}</span>
-                </div>
-              </div>
-            </div>
-
-            <!-- Payment Info -->
-            <div class="bank-section">
-              <div class="bank-title">Payment Information</div>
-              <strong>Beneficiary Name:</strong> ${beneficiaryName}<br>
-              <strong>Bank Name:</strong> ${bankName}<br>
-              <strong>SWIFT Code:</strong> ${swiftCode}<br>
-              <strong>Account No:</strong> ${accountNo}<br>
-              <strong>IBAN:</strong> ${iban}<br>
-              <strong>Bank Address:</strong> ${bankAddress}<br>
-              <strong>Account Currency:</strong> ${accountCurrency}
-            </div>
-
-            <!-- Footer -->
-            <div class="footer">
-              ${footerText}
-            </div>
-
-          </div>
-        </body>
-      </html>
-    `;
-    const envChromiumPath = process.env.PUPPETEER_EXECUTABLE_PATH;
-    let puppeteerDefaultPath = null;
-    try {
-      puppeteerDefaultPath = puppeteer.executablePath();
-    } catch (_error) {
-      // Keep null and continue with system candidates.
-    }
-
-    const chromiumCandidates = [
-      envChromiumPath,
-      "/usr/bin/chromium-browser",
-      "/usr/bin/chromium",
-      "/snap/bin/chromium",
-      "/usr/bin/google-chrome",
-      "/usr/bin/google-chrome-stable",
-      puppeteerDefaultPath,
-    ].filter(Boolean);
-
-    const checkedPaths = [...new Set(chromiumCandidates)];
-    let executablePath = checkedPaths.find((candidate) =>
-      fs.existsSync(candidate),
-    );
-
-    if (executablePath) {
-      // Check if executable has execute permissions.
-      try {
-        fs.accessSync(executablePath, fs.constants.X_OK);
-      } catch (permError) {
-        logger.error(
-          "[Puppeteer] ERROR: File exists but not executable:",
-          executablePath,
-        );
-        throw new Error(
-          `Chromium executable found at "${executablePath}" but it's not executable. Try: chmod +x "${executablePath}"`,
-        );
-      }
-
-      if (!hasLoggedPuppeteerExecutablePath) {
-        logger.debug("[Puppeteer] Using executablePath:", executablePath);
-        hasLoggedPuppeteerExecutablePath = true;
-      }
-    } else {
-      logger.warn(
-        "[Puppeteer] No local Chromium executable found in known paths. Will attempt Puppeteer-managed default. Checked:",
-        checkedPaths.join(", "),
-      );
-    }
-
-    const launchArgs = [
-      "--no-sandbox",
-      "--disable-setuid-sandbox",
-      "--disable-dev-shm-usage",
-      "--disable-gpu",
-      "--no-zygote",
-      "--single-process",
-    ];
-
-    const launchOptions = {
-      headless: true,
-      args: launchArgs,
-    };
-
-    if (executablePath) {
-      launchOptions.executablePath = executablePath;
-    }
-
-    let launchError = null;
-    try {
-      browser = await puppeteer.launch(launchOptions);
-    } catch (firstLaunchError) {
-      launchError = firstLaunchError;
-
-      // Retry without forcing executablePath in case system chrome exists but is broken.
-      if (launchOptions.executablePath) {
-        logger.warn(
-          "[Puppeteer] Launch with explicit executablePath failed, retrying with Puppeteer default executable.",
-        );
-        try {
-          browser = await puppeteer.launch({
-            headless: true,
-            args: launchArgs,
-          });
-          launchError = null;
-          executablePath = null;
-        } catch (secondLaunchError) {
-          launchError = secondLaunchError;
-        }
-      }
-    }
-
-    if (launchError || !browser) {
-      const launchMsg =
-        launchError && launchError.message
-          ? launchError.message
-          : String(launchError || "Unknown launch error");
-      logger.error("[Puppeteer] ERROR launching browser:", launchMsg);
-      // Check if it's a common system dependency issue.
-      const errorLower = launchMsg.toLowerCase();
-      let suggestion =
-        "See https://pptr.dev/troubleshooting for detailed troubleshooting.";
-
-      if (
-        errorLower.includes("libnss3") ||
-        errorLower.includes("libxss") ||
-        errorLower.includes("missing") ||
-        errorLower.includes("library")
-      ) {
-        suggestion =
-          "Missing system dependencies. Try: sudo apt-get install -y libnss3 libxss1 libasound2 libatk1.0-0 libc6 libcairo2 libcups2 libdbus-1-3 libexpat1 libfontconfig1 libgcc1 libgconf-2-4 libgdk-pixbuf2.0-0 libglib2.0-0 libgtk-3-0 libharfbuzz0b libpango-1.0-0 libpangocairo-1.0-0 libstdc++6 libx11-6 libx11-xcb1 libxcb1 libxcomposite1 libxcursor1 libxdamage1 libxext6 libxfixes3 libxi6 libxinerama1 libxrandr2 libxrender1 libxss1 libxtst6";
-      } else if (
-        errorLower.includes("permission") ||
-        errorLower.includes("denied")
-      ) {
-        suggestion = executablePath
-          ? `Permission denied. Try: chmod +x "${executablePath}"`
-          : "Permission denied while launching Chromium. Ensure browser binary is executable.";
-      }
-
-      throw new Error(`Failed to launch browser: ${launchMsg}. ${suggestion}`);
-    }
-
-    const page = await browser.newPage();
-
     try {
       await page.setContent(invoiceHtml, {
         waitUntil: "networkidle0",
@@ -1842,26 +1480,23 @@ const generateInvoicePDFBuffer = async (invoice) => {
       // Continue anyway - networkidle0 might fail but HTML can still render
     }
 
-    try {
-      const pdf = await page.pdf({
-        format: "A4",
-        printBackground: true,
-        margin: {
-          top: "20px",
-          right: "20px",
-          bottom: "20px",
-          left: "20px",
-        },
-      });
-      await browser.close();
-      return pdf;
-    } catch (pdfError) {
-      await browser.close();
-      throw new Error(`PDF rendering failed: ${pdfError.message}`);
-    }
-  } catch (error) {
-    if (browser) await browser.close();
-    throw error;
+    const pdf = await page.pdf({
+      format: "A4",
+      printBackground: true,
+      timeout: 30000,
+      margin: {
+        top: "20px",
+        right: "20px",
+        bottom: "20px",
+        left: "20px",
+      },
+    });
+    return pdf;
+  } catch (pdfError) {
+    throw new Error(`PDF rendering failed: ${pdfError.message}`);
+  } finally {
+    // Only the page is closed — the shared browser stays alive for the next invoice.
+    await page.close().catch(() => {});
   }
 };
 

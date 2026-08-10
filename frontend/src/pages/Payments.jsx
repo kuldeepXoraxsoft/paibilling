@@ -35,6 +35,7 @@ import {
   fetchUsers,
 } from "../utils/api";
 import { format } from "date-fns";
+import { formatDate } from "../utils/formatDate";
 
 const Payments = () => {
   const [payments, setPayments] = useState([]);
@@ -118,7 +119,6 @@ const Payments = () => {
     try {
       const usersData = await fetchUsers();
       if (Array.isArray(usersData)) setAccountOwners(usersData);
-      console.log("Loaded users:", usersData);
     } catch (error) {
       console.error("Error loading users:", error);
       toast({
@@ -167,13 +167,6 @@ const Payments = () => {
   };
 
   const handlePaymentSuccess = (newBalance) => {
-    toast({
-      title: "Payment recorded",
-      description: "The payment has been successfully recorded.",
-      status: "success",
-      duration: 3000,
-      isClosable: true,
-    });
     loadPayments();
   };
 
@@ -265,6 +258,9 @@ const Payments = () => {
       header: "Payment Date",
       key: "recordedDate",
       type: "date",
+      render: (value) => (
+        <Text size={"sm"}>{formatDate(value)}</Text>
+      )
     },
     {
       header: "Amount",
@@ -277,9 +273,8 @@ const Payments = () => {
       header: "Method",
       key: "paymentMethod",
       render: (value) => (
-        <Badge
+        <Text
           borderRadius="full"
-          mt={2}
           display="inline-flex"
           alignItems="center"
           gap={1}
@@ -289,7 +284,7 @@ const Payments = () => {
           textTransform="capitalize"
         >
           {value?.replace("_", " ")}
-        </Badge>
+        </Text>
       ),
     },
     
@@ -392,10 +387,7 @@ const Payments = () => {
               <option value="other">Other</option>
             </Select>
 
-            <Button
-              colorScheme="red"
-              size="sm"
-              variant="outline"
+            <Button color={"red.600"} fontWeight={600} border={"1px solid"} borderColor={"red.600"} size="sm" bg={"red.50"} _hover={{bg: "red.100"}} borderRadius={"8px"}
               onClick={handleClearFilters}
               isDisabled={
                 !searchTerm && !paymentDirectionFilter && !paymentMethodFilter
@@ -418,8 +410,8 @@ const Payments = () => {
           height={{ base: "calc(100vh - 360px)", md: "calc(100vh - 250px)" }}
           rowActions={(row) => (
             <IconButton
-              size="xs"
-              colorScheme="gray"
+              size="sm"
+              colorScheme="blue"
               variant="ghost"
               icon={<FiEye />}
               onClick={() => handleViewDetails(row)}

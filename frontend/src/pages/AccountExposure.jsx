@@ -20,6 +20,7 @@ import {
   DrawerCloseButton,
   Tabs,
   TabList,
+  Icon,
   TabPanels,
   Tab,
   TabPanel,
@@ -38,7 +39,7 @@ import {
   fetchUsers,
   exportAccountExposure,
 } from "../utils/api";
-import { FiClock } from "react-icons/fi";
+import { FiClock, FiPrinter } from "react-icons/fi";
 const formatAmount = (amount) =>
   Number(amount || 0).toLocaleString("en-US", {
     minimumFractionDigits: 4,
@@ -201,15 +202,15 @@ const buildColumns = (openAuditTrail) => [
         borderRadius="full"
         px="8px"
         py="3px"
-        fontWeight="600"
+        fontWeight="500"
         fontSize="13px"
         bg={
           row.accountRole === "customer"
             ? "green"
             : row.accountRole === "vendor"
-              ? "orange"
+              ? "orange.500"
               : row.accountRole === "both"
-                ? "blue"
+                ? "blue.500"
                 : "gray"
         }
         color={"white"}
@@ -245,8 +246,8 @@ const buildColumns = (openAuditTrail) => [
     header: "Position",
     render: (value) => {
       const map = {
-        receivable: { label: "Receivable", color: "green" },
-        payable: { label: "Payable", color: "orange" },
+        receivable: { label: "Receivable", color: "green.500" },
+        payable: { label: "Payable", color: "orange.500" },
         balanced: { label: "Balanced", color: "gray " },
       };
       const badge = map[value] || map.balanced;
@@ -254,7 +255,7 @@ const buildColumns = (openAuditTrail) => [
         <Badge
           bg={badge.color}
           fontSize="13px"
-          fontWeight="600"
+          fontWeight="500"
           px={3}
           py="3px"
           color="white"
@@ -503,21 +504,20 @@ const AccountExposure = () => {
           <Menu>
             <MenuButton
               as={Button}
-              size="sm"
-              leftIcon={<DownloadIcon />}
-              rightIcon={<ChevronDownIcon />}
-              colorScheme="green"
+              minW={"150px"} w={"150px"} size="sm" border="1px solid" borderColor="purple.500" bg="purple.100"
+                                   _hover={{ bg: "purple.200" }} borderRadius="8px" color="purple.700" fontWeight={600}
+                                   leftIcon={<Icon as={FiPrinter} color="purple.500" />}
               isLoading={exporting}
               isDisabled={!hasCalculated || data.length === 0}
             >
-              Export
+              Download sheet
             </MenuButton>
             <MenuList minW="160px">
-              <MenuItem icon={<FaFileCsv />} onClick={() => handleExport("csv")}>
+              <MenuItem icon={<FaFileCsv color="purple" />} onClick={() => handleExport("csv")}>
                 Export as CSV
               </MenuItem>
-              <MenuItem icon={<FaFileExcel />} onClick={() => handleExport("excel")}>
-                Export as Excel
+              <MenuItem icon={<FaFileExcel color="green" />} onClick={() => handleExport("excel")}>
+               Export as Excel
               </MenuItem>
             </MenuList>
           </Menu>

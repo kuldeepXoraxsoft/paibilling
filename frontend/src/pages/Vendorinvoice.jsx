@@ -997,11 +997,7 @@ const InvoicesTab = ({ onAddNew, onVendorDataChanged }) => {
 
         {/* Right side: Clear + New Invoice */}
         <HStack spacing={2} w={{ base: "full", md: "auto" }}>
-          <Button
-            colorScheme="red"
-            size="sm"
-            flex={{ base: 1, md: "none" }}
-            variant="outline"
+                    <Button color={"red.600"} fontWeight={600} border={"1px solid"} borderColor={"red.600"} size="sm" bg={"red.50"} _hover={{bg: "red.100"}} borderRadius={"8px"}
             onClick={handleClearFilters}
             isDisabled={!search && statusFilter === "all"}
           >

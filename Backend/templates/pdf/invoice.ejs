@@ -1,0 +1,391 @@
+<html>
+  <head>
+    <title>Invoice <%= invoiceNumber %></title>
+    <style>
+      @page {
+        size: A4;
+        margin: 15mm 15mm;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        margin: 0;
+        padding: 0;
+        color: #333;
+        background-color: #fff;
+      }
+
+      .invoice-container {
+        padding: 30px;
+        max-width: 800px;
+        margin: 0 auto;
+      }
+
+      /* ── Header ── */
+      .invoice-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        margin-bottom: 30px;
+        border-bottom: 3px solid #1a365d;
+        padding-bottom: 20px;
+        page-break-inside: avoid;
+        break-inside: avoid;
+      }
+
+      .company-logo {
+        height: 65px;
+        width: auto;
+        display: block;
+        object-fit: contain;
+      }
+
+      .invoice-title {
+        font-size: 20px;
+        font-weight: bold;
+        color: #2d3748;
+        text-align: right;
+      }
+
+      /* ── Address Section ── */
+      .address-section {
+        display: flex;
+        justify-content: space-between;
+        margin-bottom: 30px;
+        page-break-inside: avoid;
+        break-inside: avoid;
+      }
+
+      .address-box {
+        width: 45%;
+      }
+
+      .address-label {
+        font-weight: bold;
+        color: #4a5568;
+        text-transform: uppercase;
+        font-size: 12px;
+        margin-bottom: 8px;
+        border-bottom: 1px solid #e2e8f0;
+        padding-bottom: 4px;
+      }
+
+      .address-content {
+        font-size: 14px;
+        line-height: 1.6;
+      }
+
+      /* ── Details Grid ── */
+      .details-grid {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 20px;
+        background-color: #f7fafc;
+        padding: 20px;
+        border-radius: 8px;
+        margin-bottom: 30px;
+        border: 1px solid #e2e8f0;
+        page-break-inside: avoid;
+        break-inside: avoid;
+      }
+
+      .detail-item {
+        display: flex;
+        flex-direction: column;
+      }
+
+      .detail-label {
+        font-size: 11px;
+        color: #718096;
+        text-transform: uppercase;
+        font-weight: bold;
+      }
+
+      .detail-value {
+        font-size: 14px;
+        color: #2d3748;
+        font-weight: 600;
+      }
+
+      /* ── Table ── */
+      .table-section {
+        margin-bottom: 30px;
+        page-break-inside: auto;
+        break-inside: auto;
+      }
+
+      .invoice-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 12px;
+        table-layout: fixed;
+        page-break-inside: auto;
+        break-inside: auto;
+      }
+
+      .invoice-table thead {
+        display: table-header-group;
+      }
+
+      .invoice-table tfoot {
+        display: table-footer-group;
+      }
+
+      .invoice-table th {
+        background-color: #1a365d;
+        color: white;
+        text-align: left;
+        padding: 12px 8px;
+        text-transform: uppercase;
+        font-weight: 600;
+      }
+
+      .invoice-table td {
+        padding: 10px 8px;
+        border-bottom: 1px solid #e2e8f0;
+        word-break: break-word;
+      }
+
+      .invoice-table tbody tr {
+        page-break-inside: avoid;
+        break-inside: avoid;
+      }
+
+      .invoice-table tr:nth-child(even) {
+        background-color: #f8fafc;
+      }
+
+      .text-right { text-align: right; }
+
+      .invoice-table th:nth-child(4),
+      .invoice-table th:nth-child(5),
+      .invoice-table th:nth-child(6),
+      .invoice-table th:nth-child(7),
+      .invoice-table td:nth-child(4),
+      .invoice-table td:nth-child(5),
+      .invoice-table td:nth-child(6),
+      .invoice-table td:nth-child(7) {
+        text-align: right;
+      }
+
+      /* ── Totals ── */
+      .totals-section {
+        display: flex;
+        justify-content: flex-end;
+        margin-bottom: 30px;
+        page-break-inside: avoid;
+        break-inside: avoid;
+      }
+
+      .totals-box {
+        width: 250px;
+        page-break-inside: avoid;
+        break-inside: avoid;
+      }
+
+      .total-row {
+        display: flex;
+        justify-content: space-between;
+        padding: 8px 0;
+        font-size: 14px;
+      }
+
+      .total-grand {
+        border-top: 2px solid #1a365d;
+        margin-top: 8px;
+        padding-top: 12px;
+        font-weight: bold;
+        font-size: 18px;
+        color: #1a365d;
+      }
+
+      /* ── Bank / Payment ── */
+      .bank-section {
+        background-color: #f8fafc;
+        padding: 20px;
+        border-radius: 8px;
+        border-left: 4px solid #1a365d;
+        font-size: 12px;
+        margin-bottom: 20px;
+        page-break-inside: avoid;
+        break-inside: avoid;
+      }
+
+      .bank-title {
+        font-weight: bold;
+        margin-bottom: 10px;
+        color: #1a365d;
+        text-transform: uppercase;
+      }
+
+      /* ── Footer ── */
+      .footer {
+        margin-top: 40px;
+        text-align: center;
+        font-size: 11px;
+        color: #3c3c3d;
+        border-top: 1px solid #e2e8f0;
+        padding-top: 20px;
+        page-break-inside: avoid;
+        break-inside: avoid;
+      }
+
+      /* ── Print overrides ── */
+      @media print {
+        body {
+          margin: 0;
+          padding: 0;
+          -webkit-print-color-adjust: exact;
+          print-color-adjust: exact;
+        }
+
+        .invoice-container {
+          padding: 0;
+          max-width: 100%;
+        }
+
+        .invoice-header,
+        .address-section,
+        .details-grid,
+        .table-section,
+        .totals-section,
+        .bank-section {
+          margin-bottom: 20px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="invoice-container">
+
+      <!-- Header -->
+      <div class="invoice-header">
+        <div>
+          <% if (logoSrc) { %>
+            <img class="company-logo" src="<%- logoSrc %>" alt="Cyvora Logo" />
+          <% } else { %>
+            <h2 style="color: #1a365d; margin: 0;"><%= fromCompanyName %></h2>
+          <% } %>
+        </div>
+        <div class="invoice-title"><%= invoiceNumber || "INVOICE" %></div>
+      </div>
+
+      <!-- Addresses -->
+      <div class="address-section">
+        <div class="address-box">
+          <div class="address-label">From</div>
+          <div class="address-content">
+            <strong><%= fromCompanyName %></strong><br>
+            <% (fromAddressLines || []).forEach((line) => { %><%= line %><br><% }) %>
+            <% if (fromEmail) { %><br>Email: <%= fromEmail %><% } %>
+            <% if (fromPhone) { %><br>Phone: <%= fromPhone %><% } %>
+          </div>
+        </div>
+        <div class="address-box">
+          <div class="address-label">Bill To</div>
+          <div class="address-content">
+            <strong><%= customerName || "Customer" %></strong><br>
+            <%= customerAddress || "" %><br>
+            <%= customerEmail || "" %><br>
+            <%= customerPhone || "" %>
+          </div>
+        </div>
+      </div>
+
+      <!-- Invoice Meta -->
+      <div class="details-grid">
+        <div class="detail-item">
+          <span class="detail-label">Invoice Number</span>
+          <span class="detail-value"><%= invoiceNumber %></span>
+        </div>
+        <div class="detail-item">
+          <span class="detail-label">Invoice Date</span>
+          <span class="detail-value"><%= formattedInvoiceDate %></span>
+        </div>
+        <div class="detail-item">
+          <span class="detail-label">Due Date</span>
+          <span class="detail-value"><%= formattedDueDate %></span>
+        </div>
+        <div class="detail-item">
+          <span class="detail-label">Billing Period</span>
+          <span class="detail-value"><%= formattedPeriodStart %> - <%= formattedPeriodEnd %></span>
+        </div>
+      </div>
+
+      <!-- Line Items Table -->
+      <div class="table-section">
+        <table class="invoice-table">
+          <colgroup>
+            <col style="width: 14%;" />
+            <col style="width: 10%;" />
+            <col style="width: 26%;" />
+            <col style="width: 10%;" />
+            <col style="width: 20%;" />
+            <col style="width: 12%;" />
+            <col style="width: 14%;" />
+          </colgroup>
+          <thead>
+            <tr>
+              <th>Trunk</th>
+              <th>Prefix</th>
+              <th>Destination</th>
+              <th class="text-right">Calls</th>
+              <th class="text-right">Duration (Min)</th>
+              <th class="text-right">Rate</th>
+              <th class="text-right">Amount</th>
+            </tr>
+          </thead>
+          <tbody>
+            <% (items || []).forEach((item) => { %>
+              <tr>
+                <td><%= item.trunk || "-" %></td>
+                <td><%= item.prefix || "-" %></td>
+                <td><%= item.destination || "-" %></td>
+                <td class="text-right"><%= item.totalCalls %></td>
+                <td class="text-right"><%= (item.duration / 60).toFixed(2) %></td>
+                <td class="text-right">$<%= parseFloat(item.unitPrice).toFixed(4) %></td>
+                <td class="text-right">$<%= parseFloat(item.amount).toFixed(4) %></td>
+              </tr>
+            <% }) %>
+          </tbody>
+        </table>
+      </div>
+
+      <!-- Totals -->
+      <div class="totals-section">
+        <div class="totals-box">
+          <div class="total-row">
+            <span>Subtotal</span>
+            <span>$<%= parseFloat(subtotal).toFixed(4) %></span>
+          </div>
+          <div class="total-row total-grand">
+            <span>Total Amount</span>
+            <span>$<%= parseFloat(totalAmount).toFixed(4) %></span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Payment Info -->
+      <div class="bank-section">
+        <div class="bank-title">Payment Information</div>
+        <strong>Beneficiary Name:</strong> <%= beneficiaryName %><br>
+        <strong>Bank Name:</strong> <%= bankName %><br>
+        <strong>SWIFT Code:</strong> <%= swiftCode %><br>
+        <strong>Account No:</strong> <%= accountNo %><br>
+        <strong>IBAN:</strong> <%= iban %><br>
+        <strong>Bank Address:</strong> <%= bankAddress %><br>
+        <strong>Account Currency:</strong> <%= accountCurrency %>
+      </div>
+
+      <!-- Footer -->
+      <div class="footer">
+        <%= footerText %>
+      </div>
+
+    </div>
+  </body>
+</html>

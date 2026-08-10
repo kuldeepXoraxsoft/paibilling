@@ -20,12 +20,14 @@ import {
   Spinner,
   Tooltip,
   Flex,
+  Avatar,
 } from "@chakra-ui/react";
 import {
   MemoizedInput as Input,
   MemoizedSelect as Select,
 } from "../components/memoizedinput/memoizedinput";
 import PageNavBar from "../components/PageNavBar";
+import { formatDate } from "../utils/formatDate";
 import {
   FiPlus,
   FiEdit2,
@@ -395,9 +397,14 @@ const Accounts = () => {
       header: "Account Owner",
       minWidth: "120px",
       render: (value, row) => {
-        if (row.owner) return `${row.owner.first_name} ${row.owner.last_name}`;
-        const u = userMap[value];
-        return u ? `${u.first_name} ${u.last_name}` : (value ?? "-");
+         const owner = row.owner ?? userMap[value];
+        if (!owner) return value ?? "—";
+         const fullName = `${owner.first_name ?? ""} ${owner.last_name ?? ""}`.trim();
+        return (
+         <HStack spacing={2}>
+           <Text fontSize="sm">{fullName || "—"}</Text>
+         </HStack>
+       );
       },
     },
     {
@@ -407,10 +414,9 @@ const Accounts = () => {
       render: (value) => {
         const label = accountRoleOptions.find((r) => r.value === value)?.label ?? value ?? "-";
         return (
-          <Badge borderRadius="full" px="8px" py="2px" fontWeight="500" fontSize="11px"
-            colorScheme={roleColorScheme[value] ?? "gray"}>
-            {label}
-          </Badge>
+          <Badge border="1px solid" borderColor={`${roleColorScheme[value] ?? "gray"}.500`} borderRadius="full" px="8px" py="2px" fontWeight="500" fontSize="11px" colorScheme={roleColorScheme[value] ?? "gray"}>
+  ● {label}
+</Badge>
         );
       },
     },
@@ -419,14 +425,8 @@ const Accounts = () => {
       header: "Account Name",
       maxWidth: "200px",
       render: (value, row) => (
-        <Box>
           <Text fontWeight="medium" fontSize="sm" noOfLines={2}>{value}</Text>
-          <HStack spacing={1} mt={1}>
-            {row.customerCode && <Badge borderRadius="full" px="8px" py="2px" fontWeight="500" fontSize="11px">{row.customerCode}</Badge>}
-            {row.vendorCode   && <Badge borderRadius="full" px="8px" py="2px" fontWeight="500" fontSize="11px">{row.vendorCode}</Badge>}
-          </HStack>
-        </Box>
-      ),
+        ),
     },
     {
       key: "billingType",
@@ -435,9 +435,9 @@ const Accounts = () => {
       render: (value) => {
         const opt = billingTypeOptions.find((b) => b.value === value);
         return (
-          <Badge borderRadius="full" px="8px" py="2px" fontWeight="500" fontSize="11px"
-            colorScheme={opt?.color ?? "gray"} variant="subtle">
-            {opt?.label ?? "-"}
+          <Badge border={"1px solid"} borderColor={`${opt?.color?? "gray"}.400`} borderRadius="full" px="8px" py="2px" fontWeight="500" fontSize="11px"
+            colorScheme={opt?.color ?? "gray"}  variant="subtle">
+            ● {opt?.label ?? "-"}
           </Badge>
         );
       },
@@ -448,7 +448,7 @@ const Accounts = () => {
       minWidth: "110px",
       isNumeric: true,
       render: (value) => (
-        <Text fontWeight="medium" textAlign="right" color={parseFloat(value) < 0 ? "red.600" : "green.600"}>
+        <Text fontWeight="medium" color={parseFloat(value) < 0 ? "red.600" : "green.600"}>
           ${parseFloat(value ?? 0).toFixed(4)}
         </Text>
       ),
@@ -459,7 +459,7 @@ const Accounts = () => {
       maxWidth: "100px",
       render: (value, row) => {
         const cust = row.customerLastBillingDate ?? row.lastbillingdate ?? "-";
-        return <Text fontSize="sm">{cust}</Text>;
+        return <Text fontSize="sm">{formatDate(cust)}</Text>;
       },
     },
     {
@@ -468,7 +468,7 @@ const Accounts = () => {
       maxWidth: "100px",
       render: (value, row) => {
         const cust = row.customerNextBillingDate ?? row.nextbillingdate ?? "-";
-        return <Text fontSize="sm">{cust}</Text>;
+        return <Text fontSize="sm">{formatDate(cust)}</Text>;
       },
     },
   ], [userMap]);
@@ -564,7 +564,7 @@ const Accounts = () => {
             )}
           </InputGroup>
 
-          <Button colorScheme="red" size="sm" variant="outline"
+          <Button color={"red.600"} fontWeight={600} border={"1px solid"} borderColor={"red.600"} size="sm" bg={"red.50"} _hover={{bg: "red.100"}} borderRadius={"8px"}
             onClick={handleClearFilters} isDisabled={!isFiltersActive}>
             Clear Filters
           </Button>
@@ -587,8 +587,8 @@ const Accounts = () => {
           isPaginationDisabled={loading}
           rowActions={(row) => (
             <HStack spacing={2}>
-              <IconButton size="xs" colorScheme="gray" variant="ghost" icon={<FiEye />} onClick={() => handleView(row)} />
-              <IconButton size="xs" colorScheme="blue" variant="ghost" icon={<FiEdit2 />} onClick={() => handleEdit(row)} />
+              <IconButton size="sm" colorScheme="blue" variant="ghost" icon={<FiEye />} onClick={() => handleView(row)} />
+              <IconButton size="sm" colorScheme="blue" variant="ghost" icon={<FiEdit2 />} onClick={() => handleEdit(row)} />
             </HStack>
           )}
           striped

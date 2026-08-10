@@ -68,11 +68,11 @@ const TablePagination = ({
       </Select>
     </HStack>
 
-    <HStack spacing={1}>
+    <HStack spacing={0}>
       <IconButton
         size="sm"
         icon={<FiChevronLeft />}
-        variant="outline"
+        variant="ghost"
         onClick={() => goTo(currentPage - 1)}
         isDisabled={isDisabled || currentPage === 1}
         aria-label="Previous page"
@@ -83,7 +83,7 @@ const TablePagination = ({
       <IconButton
         size="sm"
         icon={<FiChevronRight />}
-        variant="outline"
+        variant="ghost"
         onClick={() => goTo(currentPage + 1)}
         isDisabled={isDisabled || currentPage >= totalPages}
         aria-label="Next page"

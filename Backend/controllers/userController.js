@@ -40,7 +40,7 @@ exports.createUser = async (req, res) => {
 
     const assignedRole = typeof role === 'string' && role.trim()
       ? role.trim().toLowerCase()
-      : 'user';
+      : 'admin';
 
     const user = await User.create({
       email: normalizedEmail,
@@ -148,7 +148,8 @@ exports.deleteUser = async (req, res) => {
 
 // Admin-only gate middleware (was inline router.use in the original route file)
 exports.requireAdmin = (req, res, next) => {
-  if (req.user?.role !== 'admin') {
+  const allowedRoles = ['admin', 'rates-dept'];
+  if (!allowedRoles.includes(req.user?.role)) {
     return res.status(403).json({ error: 'Admin access required' });
   }
   next();

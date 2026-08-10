@@ -4,7 +4,10 @@ const multer = require('multer');
 const path = require('path');
 const crypto = require('crypto');
 const { ensureDirSync } = require('../config/storage');
-const controller = require('../controllers/customerRatesController');
+const controller = require('../controllers/ratesController');
+const injectRateType = require('../middleware/injectRateType');
+
+const rateType = injectRateType('customer');
 
 // Configure upload directory for customer rates Excel files
 const customerRatesUploadDir = path.join(__dirname, '../uploads/customer_rates');
@@ -36,23 +39,27 @@ const customerRatesUpload = multer({
   },
 });
 
-// Upload a new rate sheet (optionally pass sendEmail=true in the body to notify immediately)
-router.post('/upload', customerRatesUpload.single('file'), controller.uploadRates);
+// NOTE: rateType middleware runs AFTER multer here — multer reconstructs
+// req.body from the multipart form fields, which would wipe out anything
+// set on req.body beforehand.
+router.post('/upload', customerRatesUpload.single('file'), rateType, controller.uploadRates);
+router.post('/', rateType, controller.createRate);
 
-// List / fetch
-router.get('/', controller.listRates);
-router.get('/history/:accountId', controller.getHistory);
-router.get('/:accountId/:trunk/changes', controller.getChanges);
-router.get('/:id', controller.getRateById);
+router.get('/', rateType, controller.listActiveRates);
+router.get('/export', rateType, controller.exportRates);
 
-// Mutations
-router.put('/:id', controller.updateRates);
-router.post('/:id/revert', controller.revertRate);
-router.delete('/:id', controller.deleteRate);
-router.patch("/:id/rate", controller.patchSingleRate);
-router.delete("/:id/rate", controller.deleteSingleRate);
+router.get('/history/:accountId/:areaPrefix', rateType, controller.getHistory);
+router.get('/:accountId/:trunk/changes', rateType, controller.getChanges);
 
-// Email
-router.post('/:accountId/:trunk/send-email', controller.sendRatesEmail);
+router.patch('/rate/bulk', rateType, controller.patchRates);
+router.delete('/rate/bulk', rateType, controller.deleteRates);
+router.patch('/:id/rate', rateType, controller.patchRates);
+router.delete('/:id/rate', rateType, controller.deleteRates);
+
+// Email — customer only, kept here as before.
+router.post('/:accountId/:trunk/send-email', rateType, controller.sendRatesEmail);
+
+router.get('/upload-history', rateType, controller.getUploadHistory);
+router.get('/upload-history/:id/download', controller.downloadUploadedRateSheet);
 
 module.exports = router;

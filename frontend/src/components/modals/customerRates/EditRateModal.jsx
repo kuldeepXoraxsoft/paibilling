@@ -18,122 +18,91 @@ import {
   NumberDecrementStepper,
   Text,
   Button,
+  Box,
+  Table,
+  Thead,
+  Tbody,
+  Tr,
+  Th,
+  Td,
+  TableContainer,
   useColorModeValue,
 } from "@chakra-ui/react";
-import { FiSave } from "react-icons/fi";
+import { FiEdit, FiEdit2 } from "react-icons/fi";
 import { MemoizedInput as Input } from "../../memoizedinput/memoizedinput";
 
+const todayISO = () => new Date().toISOString().slice(0, 10);
+
+const isRowValid = (draft) =>
+  !!draft.areaName?.trim() &&
+  !!draft.effectiveDate &&
+  !Number.isNaN(parseFloat(draft.rate)) &&
+  parseFloat(draft.rate) >= 0 &&
+  parseFloat(draft.rate) <= 100 &&
+  !Number.isNaN(parseInt(draft.initialIncrement, 10)) &&
+  parseInt(draft.initialIncrement, 10) > 0 &&
+  !Number.isNaN(parseInt(draft.subsequentIncrement, 10)) &&
+  parseInt(draft.subsequentIncrement, 10) > 0;
+
 /**
- * Single-row edit modal.
- *
- * Props:
- *  - isOpen, onClose, loading
- *  - editingRateData, setEditingRateData — holds destination/areaName/areaPrefix
- *    (plain text, safe to keep controlled directly against parent state)
- *  - onSave(finalizedRow) — modal builds the final row itself (parsing rate/
- *    increments from local input state) and hands it up; parent no longer
- *    needs to know about idx.
- *
- * NOTE on rate/initialIncrement/subsequentIncrement: these are kept as LOCAL
- * raw-string state inside this modal, synced from editingRateData only when
- * the modal opens (isOpen flips true). If we controlled the NumberInput
- * directly off a parsed numeric value in parent state, every keystroke would
- * immediately reformat the displayed text (Chakra's classic decimal-typing
- * bug — typing "0." collapses back to "0", dropping the trailing dot). By
- * keeping the raw string local and only parsing to a number on Save, typing
- * decimals works normally.
+ * rows: array of the original rate rows being edited (length 1 for a single
+ * row edit, length N for an "edit selected" batch). Each row keeps its own
+ * editable fields — on save, one PATCH is issued per row against the same
+ * single-row endpoint (no bulk endpoint involved).
  */
-const EditRateModal = ({
-  isOpen,
-  onClose,
-  editingRateData,
-  setEditingRateData,
-  onSave,
-  loading,
-}) => {
+const EditRateModal = ({ isOpen, onClose, rows = [], onSave, loading }) => {
   const borderColor = useColorModeValue("gray.200", "gray.700");
+  const [drafts, setDrafts] = useState([]);
+  const isBatch = rows.length > 1;
 
-  const [rateInput, setRateInput] = useState("");
-  const [initialIncrementInput, setInitialIncrementInput] = useState("");
-  const [subsequentIncrementInput, setSubsequentIncrementInput] = useState("");
-
-  // Reset local input state ONLY when the modal transitions open — not on
-  // every editingRateData change (which happens on every keystroke for
-  // destination/areaName/areaPrefix too, and would otherwise wipe out
-  // whatever the user is mid-typing in the numeric fields).
   useEffect(() => {
     if (isOpen) {
-      setRateInput(
-        editingRateData.rate !== undefined && editingRateData.rate !== null
-          ? String(editingRateData.rate)
-          : "0",
+      setDrafts(
+        rows.map((row) => ({
+          id: row.id,
+          destination: row.destination,
+          areaPrefix: row.areaPrefix,
+          areaName: row.areaName || "",
+          rate: row.rate !== undefined && row.rate !== null ? String(row.rate) : "0",
+          initialIncrement:
+            row.initialIncrement !== undefined && row.initialIncrement !== null
+              ? String(row.initialIncrement)
+              : "",
+          subsequentIncrement:
+            row.subsequentIncrement !== undefined && row.subsequentIncrement !== null
+              ? String(row.subsequentIncrement)
+              : "",
+          effectiveDate: row.effectiveDate || todayISO(),
+        })),
       );
-      setInitialIncrementInput(
-        editingRateData.initialIncrement !== undefined &&
-          editingRateData.initialIncrement !== null
-          ? String(editingRateData.initialIncrement)
-          : "",
-      );
-      setSubsequentIncrementInput(
-        editingRateData.subsequentIncrement !== undefined &&
-          editingRateData.subsequentIncrement !== null
-          ? String(editingRateData.subsequentIncrement)
-          : "",
-      );
+    } else {
+      setDrafts([]);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen]);
+  }, [isOpen, rows]);
 
-  useEffect(() => {
-  if (!isOpen) {
-    setRateInput("");
-    setInitialIncrementInput("");
-    setSubsequentIncrementInput("");
-  }
-}, [isOpen]);
+  const updateDraft = (index, patch) => {
+    setDrafts((prev) => prev.map((d, i) => (i === index ? { ...d, ...patch } : d)));
+  };
 
-  const billingCyclePreview =
-    initialIncrementInput !== "" && subsequentIncrementInput !== ""
-      ? `${initialIncrementInput}/${subsequentIncrementInput}`
-      : "—";
+  const allValid = drafts.length > 0 && drafts.every(isRowValid)
 
   const handleSaveClick = () => {
+    if (!allValid) return;
 
-    if (!editingRateData.areaName?.trim())
-        return;
+    const finalizedRows = drafts.map((draft) => ({
+      id: draft.id,
+      areaName: draft.areaName.trim(),
+      rate: parseFloat(draft.rate),
+      initialIncrement: parseInt(draft.initialIncrement, 10),
+      subsequentIncrement: parseInt(draft.subsequentIncrement, 10),
+      effectiveDate: draft.effectiveDate,
+    }));
 
-    if (!editingRateData.areaPrefix?.trim())
-        return;
-
-    if (parseFloat(rateInput) < 0)
-        return;
-
-    if (parseInt(initialIncrementInput) <= 0)
-        return;
-
-    if (parseInt(subsequentIncrementInput) <= 0)
-        return;
-    const parsedRate = parseFloat(rateInput);
-    const parsedInitial = parseInt(initialIncrementInput, 10);
-    const parsedSubsequent = parseInt(subsequentIncrementInput, 10);
-
-    const finalizedRow = {
-      ...editingRateData,
-      rate: Number.isNaN(parsedRate) ? 0 : parsedRate,
-      initialIncrement: Number.isNaN(parsedInitial) ? 60 : parsedInitial,
-      subsequentIncrement: Number.isNaN(parsedSubsequent)
-        ? 60
-        : parsedSubsequent,
-    };
-    if (parseFloat(rateInput) > 100) {
-    return;
-}
-
-    onSave(finalizedRow);
+    onSave(finalizedRows);
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} size="md" isCentered>
+    <Modal isOpen={isOpen} onClose={onClose} size={isBatch ? "3xl" : "md"} isCentered>
       <ModalOverlay backdropFilter="blur(1px)" />
       <ModalContent borderRadius="xl" overflow="hidden">
         <ModalHeader
@@ -144,144 +113,218 @@ const EditRateModal = ({
           fontWeight="700"
           color="white"
         >
-          Edit Customer Rate
+          {isBatch ? `Edit ${rows.length} Selected Rates` : "Edit Customer Rate"}
         </ModalHeader>
         <ModalCloseButton color="white" />
         <ModalBody py={5}>
           <VStack spacing={4} align="stretch">
-            <FormControl>
-              <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>
-                Destination
-              </FormLabel>
-              <Input
-                isReadOnly
-                size="sm"
-                value={editingRateData.destination || ""}
-                onChange={(e) =>
-                  setEditingRateData((p) => ({
-                    ...p,
-                    destination: e.target.value,
-                  }))
-                }
-                placeholder="e.g., US-001"
-              />
-            </FormControl>
-            <Text
-                  fontSize="xs"
-                  color="gray.500"
-              >
-              Destination cannot be modified because it is used as the unique identifier.
+            {isBatch && (
+              <Text fontSize="xs" color="gray.500">
+                Each row keeps its own rate, increments, and effective date —
+                update only what needs to change per destination.
               </Text>
+            )}
 
-            <FormControl>
-              <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>
-                Area Name
-              </FormLabel>
-              <Input
-                size="sm"
-                value={editingRateData.areaName || ""}
-                onChange={(e) =>
-                  setEditingRateData((p) => ({
-                    ...p,
-                    areaName: e.target.value,
-                  }))
-                }
-                placeholder="e.g., United States - Mobile"
-              />
-            </FormControl>
+            {isBatch ? (
+              <TableContainer maxH="360px" overflowY="auto" border="1px solid" borderColor={borderColor} borderRadius="md">
+                <Table size="sm" variant="simple">
+                  <Thead position="sticky" top={0} bg="gray.50" zIndex={1}>
+                    <Tr>
+                      <Th>Destination</Th>
+                      <Th>Area Name</Th>
+                      <Th isNumeric>Rate</Th>
+                      <Th isNumeric>Initial</Th>
+                      <Th isNumeric>Subsequent</Th>
+                      <Th>Effective Date</Th>
+                    </Tr>
+                  </Thead>
+                  <Tbody>
+                    {drafts.map((draft, index) => (
+                      <Tr key={draft.id}>
+                        <Td whiteSpace="nowrap">
+                          <Text fontSize="sm">{draft.destination || "—"}</Text>
+                          <Text fontSize="xs" color="gray.500">{draft.areaPrefix}</Text>
+                        </Td>
+                        <Td minW="180px">
+                          <Input
+                            size="sm"
+                            value={draft.areaName}
+                            onChange={(e) => updateDraft(index, { areaName: e.target.value })}
+                          />
+                        </Td>
+                        <Td minW="130px">
+                          <NumberInput
+                            size="sm"
+                            value={draft.rate}
+                            min={0}
+                            max={100}
+                            precision={5}
+                            step={0.0001}
+                            onChange={(v) => updateDraft(index, { rate: v })}
+                          >
+                            <NumberInputField />
+                          </NumberInput>
+                        </Td>
+                        <Td minW="100px">
+                          <NumberInput
+                            size="sm"
+                            value={draft.initialIncrement}
+                            min={1}
+                            step={1}
+                            onChange={(v) => updateDraft(index, { initialIncrement: v })}
+                          >
+                            <NumberInputField />
+                          </NumberInput>
+                        </Td>
+                        <Td minW="100px">
+                          <NumberInput
+                            size="sm"
+                            value={draft.subsequentIncrement}
+                            min={1}
+                            step={1}
+                            onChange={(v) => updateDraft(index, { subsequentIncrement: v })}
+                          >
+                            <NumberInputField />
+                          </NumberInput>
+                        </Td>
+                        <Td minW="150px">
+                        <Input
+                          type="date"
+                          size="sm"
+                          value={draft.effectiveDate}
+                          onChange={(e) => updateDraft(index, { effectiveDate: e.target.value })}
+                        />
+                       </Td>
+                      </Tr>
+                    ))}
+                  </Tbody>
+                </Table>
+              </TableContainer>
+            ) : (
+              drafts[0] && (
+                <>
+                  <FormControl>
+                    <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>
+                      Destination
+                    </FormLabel>
+                    <Input isDisabled size="sm" value={drafts[0].destination || ""} />
+                  </FormControl>
 
-            <FormControl>
-              <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>
-                Area Prefix
-              </FormLabel>
-              <Input
-                size="sm"
-                value={editingRateData.areaPrefix || ""}
-                onChange={(e) =>
-                  setEditingRateData((p) => ({
-                    ...p,
-                    areaPrefix: e.target.value,
-                  }))
-                }
-                placeholder="e.g., 3245"
-              />
-            </FormControl>
+                  <FormControl>
+                    <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>
+                      Area Prefix
+                    </FormLabel>
+                    <Input isDisabled size="sm" value={drafts[0].areaPrefix || ""} />
+                  </FormControl>
 
-            <FormControl>
-              <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>
-                Rate (per minute)
-              </FormLabel>
-              <NumberInput
-                size="sm"
-                value={rateInput}
-                min={0}
-                precision={5}
-                step={0.0001}
-                onChange={(valueString) => setRateInput(valueString)}
-              >
-                <NumberInputField />
-                <NumberInputStepper>
-                  <NumberIncrementStepper />
-                  <NumberDecrementStepper />
-                </NumberInputStepper>
-              </NumberInput>
-            </FormControl>
+                  <FormControl>
+                    <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>
+                      Area Name
+                    </FormLabel>
+                    <Input
+                      size="sm"
+                      value={drafts[0].areaName}
+                      onChange={(e) => updateDraft(0, { areaName: e.target.value })}
+                      placeholder="e.g., United States - Mobile"
+                    />
+                  </FormControl>
 
-            <HStack spacing={4} align="flex-start">
-              <FormControl>
-                <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>
-                  Initial Increment
-                </FormLabel>
-                <NumberInput
-                  size="sm"
-                  value={initialIncrementInput}
-                  min={0}
-                  step={1}
-                  onChange={(valueString) => setInitialIncrementInput(valueString)}
-                >
-                  <NumberInputField />
-                  <NumberInputStepper>
-                    <NumberIncrementStepper />
-                    <NumberDecrementStepper />
-                  </NumberInputStepper>
-                </NumberInput>
-              </FormControl>
+                  <FormControl>
+                    <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>
+                      Rate (per minute)
+                    </FormLabel>
+                    <NumberInput
+                      size="sm"
+                      value={drafts[0].rate}
+                      min={0}
+                      max={100}
+                      precision={5}
+                      step={0.0001}
+                      onChange={(v) => updateDraft(0, { rate: v })}
+                    >
+                      <NumberInputField />
+                      <NumberInputStepper>
+                        <NumberIncrementStepper />
+                        <NumberDecrementStepper />
+                      </NumberInputStepper>
+                    </NumberInput>
+                  </FormControl>
 
-              <FormControl>
-                <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>
-                  Subsequent Increment
-                </FormLabel>
-                <NumberInput
-                  size="sm"
-                  value={subsequentIncrementInput}
-                  min={0}
-                  step={1}
-                  onChange={(valueString) => setSubsequentIncrementInput(valueString)}
-                >
-                  <NumberInputField />
-                  <NumberInputStepper>
-                    <NumberIncrementStepper />
-                    <NumberDecrementStepper />
-                  </NumberInputStepper>
-                </NumberInput>
-              </FormControl>
-            </HStack>
+                  <HStack spacing={4} align="flex-start">
+                    <FormControl>
+                      <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>
+                        Initial Increment
+                      </FormLabel>
+                      <NumberInput
+                        size="sm"
+                        value={drafts[0].initialIncrement}
+                        min={1}
+                        step={1}
+                        onChange={(v) => updateDraft(0, { initialIncrement: v })}
+                      >
+                        <NumberInputField />
+                        <NumberInputStepper>
+                          <NumberIncrementStepper />
+                          <NumberDecrementStepper />
+                        </NumberInputStepper>
+                      </NumberInput>
+                    </FormControl>
+
+                    <FormControl>
+                      <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>
+                        Subsequent Increment
+                      </FormLabel>
+                      <NumberInput
+                        size="sm"
+                        value={drafts[0].subsequentIncrement}
+                        min={1}
+                        step={1}
+                        onChange={(v) => updateDraft(0, { subsequentIncrement: v })}
+                      >
+                        <NumberInputField />
+                        <NumberInputStepper>
+                          <NumberIncrementStepper />
+                          <NumberDecrementStepper />
+                        </NumberInputStepper>
+                      </NumberInput>
+                    </FormControl>
+                  </HStack>
+                  <FormControl>
+                    <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>
+                      Effective Date
+                    </FormLabel>
+                    <Input
+                      type="date"
+                      size="sm"
+                      value={drafts[0].effectiveDate}
+                      onChange={(e) => updateDraft(0, { effectiveDate: e.target.value })}
+                    />
+                    <Text fontSize="xs" color="gray.500" mt={1}>
+                      {drafts[0].effectiveDate && drafts[0].effectiveDate <= todayISO()
+                        ? "Today or earlier — becomes active immediately."
+                        : "A future date — stays pending until then."}
+                    </Text>
+                  </FormControl>
+                </>
+              )
+            )}
           </VStack>
         </ModalBody>
         <ModalFooter borderTop="1px solid" borderColor={borderColor} gap={3}>
-          <Button size={"sm"} variant="ghost" onClick={onClose}>
+          <Button size="sm" variant="ghost" onClick={onClose}>
             Cancel
           </Button>
           <Button
             size="sm"
             colorScheme="blue"
-            leftIcon={<FiSave />}
+            leftIcon={isBatch ? <FiEdit2 /> : <FiEdit2 />}
             onClick={handleSaveClick}
             isLoading={loading}
             loadingText="Saving..."
+            isDisabled={!allValid}
             fontWeight="600"
           >
-            Update Rate
+            {isBatch ? `Update ${rows.length} Rate${rows.length !== 1 ? "s" : ""}` : "Update Rate"}
           </Button>
         </ModalFooter>
       </ModalContent>

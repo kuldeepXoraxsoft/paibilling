@@ -318,7 +318,7 @@ const Account = sequelize.define('Account', {
   },
   
   billingCycle: {
-    type: DataTypes.ENUM('daily', 'weekly', 'monthly', 'quarterly', 'annually'),
+    type: DataTypes.ENUM('daily', 'weekly','biweekly', 'monthly', 'quarterly', 'annually'),
     defaultValue: 'monthly'
   },
 

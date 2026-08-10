@@ -85,24 +85,24 @@ const worker = new Worker(
       cc
     );
 
-    if (
-      String(invoice.status || "").toLowerCase() !== "paid"
-    ) {
-      await invoice.update({
-        status: "sent",
-      });
+    const updates = { sentDate: Date.now() };
+    if (String(invoice.status || "").toLowerCase() !== "paid") {
+      updates.status = "sent";
     }
+    await invoice.update(updates);
 
     logger.debug("Invoice email sent successfully", {
       invoiceId,
       sentTo: recipients,
       cc,
+      sentDate: updates.sentDate,
     });
 
     return {
       invoiceId,
       sentTo: recipients,
       cc,
+      sentDate: updates.sentDate,
     };
   },
   {
@@ -110,6 +110,7 @@ const worker = new Worker(
     concurrency: 1, // equivalent to process(1)
   }
 );
+
 worker.on("completed", (job) => {
   logger.info("Invoice email job completed", {
     jobId: job.id,

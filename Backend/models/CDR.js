@@ -81,19 +81,29 @@ const CDR = sequelize.define('CDR', {
     allowNull: true
   },
   customerExposureProcessed: {
-  type: DataTypes.BOOLEAN,
-  allowNull: false,
-  defaultValue: false,
-},
-
-vendorExposureProcessed: {
-  type: DataTypes.BOOLEAN,
-  allowNull: false,
-  defaultValue: false,
-},
+    type: DataTypes.BOOLEAN,
+    allowNull: false,
+    defaultValue: false,
+  },
+  vendorExposureProcessed: {
+    type: DataTypes.BOOLEAN,
+    allowNull: false,
+    defaultValue: false,
+  },
 }, {
   tableName: 'cdrs',
-  timestamps: true
+  timestamps: true,
+  indexes: [
+    {
+      name: 'cdrs_flowno_idx',
+      fields: ['flowno'],
+    },
+    {
+      name: 'cdrs_source_file_flowno_unique',
+      unique: true,
+      fields: ['source_file', 'flowno'],
+    },
+  ],
 });
 
 module.exports = CDR;

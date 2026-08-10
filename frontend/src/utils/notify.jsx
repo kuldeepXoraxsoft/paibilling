@@ -63,12 +63,12 @@ export default function useNotify() {
     const status = options.status || 'info';
     const title = options.title || '';
     const description = options.description || '';
-    const duration = options.duration !== undefined ? options.duration : 2000;
+    const duration =  3000;
     const isClosable = options.isClosable !== undefined ? options.isClosable : true;
     const action = options.action;
     
     // Defaulting to bottom positions makes the most sense for slide-up animations
-    const position = options.position || 'bottom-left'; 
+    const position = options.position || 'bottom-right'; 
     const theme = TOAST_THEME[status] || TOAST_THEME.info;
 
     toast({
@@ -77,7 +77,6 @@ export default function useNotify() {
       isClosable,
       ...options,
       render: ({ onClose }) => (
-        // --- Framer Motion Wrapper for Animation ---
         <motion.div
           layout
           initial={{ opacity: 0, y: 50, scale: 0.95 }} // Start 50px down, slightly scaled down

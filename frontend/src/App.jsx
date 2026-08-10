@@ -20,6 +20,7 @@ import Unauthorized from './pages/Unauthorized';
 import { useAuth } from './context/AuthContext';
 import AccountExposure from './pages/AccountExposure';
 import CustomerRates from './pages/CustomerRates';
+import RateUploadHistory from './pages/RatesHistory';
 
 const AppLayout = () => (
   <ProtectedRoute allowedRoles={["admin", "sales-manager", "rates-dept", "noc-dept", "view only"]}>
@@ -129,9 +130,14 @@ function App() {
                 <AccountExposure />
               </ProtectedRoute>
             } />
-            <Route path="/customer-rates" element={
+            <Route path="/rates" element={
               <ProtectedRoute allowedRoles={["admin", "rates-dept", "view only"]}>
                 <CustomerRates />
+              </ProtectedRoute>
+            } />
+            <Route path='/rates-history' element={
+              <ProtectedRoute allowedRoles={["admin", "rates-dept", "view only"]}>
+                <RateUploadHistory />
               </ProtectedRoute>
             } />
 

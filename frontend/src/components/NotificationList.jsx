@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from "react";
+import React, { useState, useCallback, useEffect } from "react";
 import {
   Box,
   Flex,
@@ -11,6 +11,7 @@ import {
   IconButton,
   HStack,
   Tooltip,
+  useColorModeValue,
 } from "@chakra-ui/react";
 import {
   FiBell,
@@ -31,9 +32,8 @@ import {
   deleteAllNotifications,
 } from "../utils/api";
 import { formatNotificationTime } from "../utils/notificationTime";
-
-// ─── Constants ────────────────────────────────────────────────────────────────
-
+import useNotify from "../utils/notify";
+import ConfirmDialog from "../components/modals/ConfirmDialog";
 
 // ─── Type → icon / colour helpers ────────────────────────────────────────────
 
@@ -44,18 +44,11 @@ function notifIcon(type) {
   return FiBell;
 }
 
-function notifBg(type) {
-  if (type === "payment") return "green.50";
-  if (type === "alert")   return "red.50";
-  if (type === "invoice") return "orange.50";
-  return "blue.50";
-}
-
-function notifColor(type) {
-  if (type === "payment") return "green.600";
-  if (type === "alert")   return "red.600";
-  if (type === "invoice") return "orange.500";
-  return "blue.600";
+function notifBgKey(type) {
+  if (type === "payment") return "green";
+  if (type === "alert")   return "red";
+  if (type === "invoice") return "orange";
+  return "blue";
 }
 
 // ─── NotificationsList ────────────────────────────────────────────────────────
@@ -65,42 +58,99 @@ function notifColor(type) {
 //   maxH      string   — max-height of the scrollable list area (default "300px")
 
 const NotificationsList = ({ compact = false, maxH = "300px" }) => {
-  const { notifications,unreadCount,loading,refresh,page,setPage,pagination, } = useNotifications();
+  const notify = useNotify();
+  const { notifications, unreadCount, loading, refresh, page, setPage, pagination } = useNotifications();
+
   const [deletingId, setDeletingId]   = useState(null);
   const [deletingAll, setDeletingAll] = useState(false);
   const [markingAll, setMarkingAll]   = useState(false);
+  const [confirmDeleteAllOpen, setConfirmDeleteAllOpen] = useState(false);
 
-  
+  // ── Guard: if a delete (single or "delete all") empties out whatever
+  // page we're currently on, step back one page automatically instead of
+  // sitting on a now-empty/stale page. This fires whenever `notifications`
+  // settles to zero for a page > 1 — regardless of which action caused it
+  // — so it covers both "deleted the last item on this page" and "deleted
+  // everything while on page 3" in one place. Relies on `setPage`
+  // triggering NotificationsContext to re-fetch for the new page number;
+  // if it doesn't, the fetch/refresh wiring inside NotificationsContext
+  // itself needs fixing too (see chat).
+  useEffect(() => {
+    if (!loading && notifications.length === 0 && page > 1) {
+      setPage(page - 1);
+    }
+  }, [loading, notifications.length, page, setPage]);
 
-  // ── Actions ─────────────────────────────────────────────────────────────────
+  // ── Dark-mode-safe color tokens ─────────────────────────────────────────────
+  const unreadRowBg   = useColorModeValue(compact ? "blue.50" : "gray.100", compact ? "blue.900" : "gray.700");
+  const unreadHoverBg = useColorModeValue(compact ? "blue.100" : "gray.200", compact ? "blue.800" : "gray.600");
+  const readRowBg      = useColorModeValue("white", "gray.800");
+  const readHoverBg    = useColorModeValue("gray.50", "gray.700");
+  const borderColor    = useColorModeValue("gray.100", "gray.700");
+  const titleColor     = useColorModeValue("gray.800", "gray.100");
+  const bodyColor      = useColorModeValue("gray.600", "gray.400");
+  const timeColor      = useColorModeValue("gray.500", "gray.500");
+  const emptyIconColor = useColorModeValue("gray.300", "gray.600");
+  const emptyTextColor = useColorModeValue("gray.400", "gray.500");
+  const scrollThumb    = useColorModeValue("#CBD5E0", "#4A5568");
+  const iconBg = (type) => useColorModeValue(`${notifBgKey(type)}.50`, `${notifBgKey(type)}.900`);
+  const iconColor = (type) => useColorModeValue(`${notifBgKey(type)}.600`, `${notifBgKey(type)}.300`);
+
+  // ── Actions — all now surface errors to the user instead of swallowing them ──
 
   const handleMarkRead = useCallback(async (id) => {
-    try { await markNotificationRead(id); await refresh(); } catch (e) { console.error(e); }
-  }, [refresh]);
+    try {
+      await markNotificationRead(id);
+      await refresh();
+    } catch (error) {
+      notify("error", `Failed to mark notification as read: ${error.message}`);
+    }
+  }, [refresh, notify]);
 
   const handleMarkAllRead = useCallback(async () => {
     setMarkingAll(true);
-    try { await markAllNotificationsRead(); await refresh(); }
-    catch (e) { console.error(e); }
-    finally { setMarkingAll(false); }
-  }, [refresh]);
+    try {
+      await markAllNotificationsRead();
+      await refresh();
+    } catch (error) {
+      notify("error", `Failed to mark all as read: ${error.message}`);
+    } finally {
+      setMarkingAll(false);
+    }
+  }, [refresh, notify]);
 
   const handleDelete = useCallback(async (e, id) => {
     e.stopPropagation();
     setDeletingId(id);
-    try { await deleteNotification(id); await refresh(); }
-    catch (e) { console.error(e); }
-    finally { setDeletingId(null); }
-  }, [refresh]);
+    try {
+      await deleteNotification(id);
+      await refresh();
+    } catch (error) {
+      notify("error", `Failed to delete notification: ${error.message}`);
+    } finally {
+      setDeletingId(null);
+    }
+  }, [refresh, notify]);
 
-  const handleDeleteAll = useCallback(async () => {
+  // Delete-all is destructive and irreversible — confirm before firing.
+  const handleDeleteAllClick = useCallback(() => {
+    
+    setConfirmDeleteAllOpen(true);
+  }, []);
+
+  const handleDeleteAllConfirmed = useCallback(async () => {
     setDeletingAll(true);
-    try {await deleteAllNotifications(); await refresh(); }
-    catch (e) { console.error(e); }
-    finally { setDeletingAll(false); }
-  }, [refresh]);
-
- 
+    try {
+      await deleteAllNotifications();
+      await refresh();
+      notify("success", "All notifications deleted.");
+    } catch (error) {
+      notify("error", `Failed to delete all notifications: ${error.message}`);
+    } finally {
+      setDeletingAll(false);
+      setConfirmDeleteAllOpen(false);
+    }
+  }, [refresh, notify]);
 
   // ── Sizes depending on compact prop ─────────────────────────────────────────
 
@@ -108,20 +158,26 @@ const NotificationsList = ({ compact = false, maxH = "300px" }) => {
     ? { title: "12px", body: "11px", time: "10px", iconBox: "30px", iconBoxR: "lg", icon: 3.5, dot: "6px" }
     : { title: "13px", body: "12px", time: "11px", iconBox: "34px", iconBoxR: "full", icon: 4,   dot: "7px" };
 
+  const showListSpinner = loading && notifications.length === 0;
+  const showRefreshingBadge = loading && notifications.length > 0;
+
   // ── Render ───────────────────────────────────────────────────────────────────
 
   return (
     <Box>
       {/* ── Header ── */}
       <Flex align="center" justify="space-between" px={4} py={2} flexWrap="wrap" gap={2}>
-        <Text fontWeight={600} color="gray.600" fontSize={compact ? "sm" : "md"}>
-          Notifications
-          {unreadCount > 0 && (
-            <Badge ml={2} colorScheme="red" borderRadius="full" fontSize="10px" px={1.5}>
-              {unreadCount > 9 ? "9+" : unreadCount}
-            </Badge>
-          )}
-        </Text>
+        <HStack spacing={2}>
+          <Text fontWeight={600} color="gray.600" fontSize={compact ? "sm" : "md"}>
+            Notifications
+            {unreadCount > 0 && (
+              <Badge ml={2} colorScheme="red" borderRadius="full" fontSize="10px" px={1.5}>
+                {unreadCount > 9 ? "9+" : unreadCount}
+              </Badge>
+            )}
+          </Text>
+          {showRefreshingBadge && <Spinner size="xs" color="blue.400" thickness="2px" />}
+        </HStack>
 
         <HStack spacing={1}>
           {unreadCount > 0 && (
@@ -133,6 +189,7 @@ const NotificationsList = ({ compact = false, maxH = "300px" }) => {
               fontWeight="500"
               color="green.600"
               isLoading={markingAll}
+              isDisabled={loading}
               onClick={handleMarkAllRead}
               _hover={{ bg: "green.50" }}
               px={2}
@@ -150,7 +207,8 @@ const NotificationsList = ({ compact = false, maxH = "300px" }) => {
                 aria-label="Delete all notifications"
                 color="red.400"
                 isLoading={deletingAll}
-                onClick={handleDeleteAll}
+                isDisabled={loading}
+                onClick={handleDeleteAllClick}
                 _hover={{ bg: "red.50", color: "red.600" }}
                 h="26px"
                 w="26px"
@@ -160,148 +218,178 @@ const NotificationsList = ({ compact = false, maxH = "300px" }) => {
         </HStack>
       </Flex>
 
-      {/* ── List ── */}
+      {/* ── List — always rendered; only the empty/spinner state swaps inside it,
+           so the list never disappears and reflows on every refresh() call ── */}
       <Box
+        h={maxH}
         maxH={maxH}
         overflowY="auto"
+        display="flex"
+        flexDirection="column"
         sx={{
           scrollbarWidth: "thin",
-          scrollbarColor: "#CBD5E0 transparent",
+          scrollbarColor: `${scrollThumb} transparent`,
           "&::-webkit-scrollbar": { width: "4px" },
-          "&::-webkit-scrollbar-thumb": { background: "#CBD5E0", borderRadius: "4px" },
+          "&::-webkit-scrollbar-thumb": { background: scrollThumb, borderRadius: "4px" },
         }}
       >
-        {loading && (
-          <Flex justify="center" align="center" py={10}>
+        {showListSpinner && (
+          <Flex flex="1" justify="center" align="center">
             <Spinner size="sm" color="blue.500" thickness="2px" />
           </Flex>
         )}
 
-        {!loading && notifications.length === 0 && (
-          <VStack py={10} spacing={2}>
-            <Icon as={FiBellOff} fontSize="xl" color="gray.300" />
-            <Text fontSize="sm" color="gray.400">You're all caught up</Text>
-          </VStack>
+        {!showListSpinner && notifications.length === 0 && (
+          <Flex flex="1" justify="center" align="center">
+            <VStack spacing={2}>
+              <Icon as={FiBellOff} fontSize="xl" color={emptyIconColor} />
+              <Text fontSize="sm" color={emptyTextColor}>You're all caught up</Text>
+            </VStack>
+          </Flex>
         )}
 
-        {!loading && notifications.map((n) => (
-          <Box
-            key={n.id}
-            display="flex"
-            alignItems="flex-start"
-            gap={compact ? 2.5 : 3}
-            px={4}
-            py={compact ? 2.5 : 3}
-            borderBottom="0.5px solid"
-            borderColor="gray.100"
-            bg={n.isRead ? "white" : compact ? "blue.50" : "gray.100"}
-            cursor="pointer"
-            transition="background 0.15s"
-            _hover={{ bg: n.isRead ? "gray.50" : compact ? "blue.100" : "gray.200" }}
-            _last={{ borderBottom: "none" }}
-            role="group"
-            onClick={async () => {
-              if (!n.isRead) await handleMarkRead(n.id);
-            }}
-          >
-            {/* Unread dot */}
+        {!showListSpinner && notifications.map((n) => {
+          const clickable = !n.isRead;
+          return (
             <Box
-              mt="6px"
-              minW={sz.dot}
-              h={sz.dot}
-              borderRadius="full"
-              bg={n.isRead ? "transparent" : "blue.500"}
-              flexShrink={0}
-            />
-
-            {/* Type icon */}
-            <Flex
-              w={sz.iconBox} h={sz.iconBox}
-              borderRadius={sz.iconBoxR}
-              bg={notifBg(n.type)}
-              align="center"
-              justify="center"
-              flexShrink={0}
+              key={n.id}
+              display="flex"
+              alignItems="flex-start"
+              gap={compact ? 2.5 : 3}
+              px={4}
+              py={compact ? 2.5 : 3}
+              borderBottom="0.5px solid"
+              borderColor={borderColor}
+              bg={n.isRead ? readRowBg : unreadRowBg}
+              cursor={clickable ? "pointer" : "default"}
+              transition="background 0.15s"
+              _hover={{ bg: n.isRead ? readHoverBg : unreadHoverBg }}
+              _last={{ borderBottom: "none" }}
+              role="group"
+              tabIndex={clickable ? 0 : -1}
+              aria-label={clickable ? `Mark "${n.title}" as read` : n.title}
+              _focusVisible={{ outline: "2px solid", outlineColor: "blue.400", outlineOffset: "-2px" }}
+              onClick={async () => {
+                if (clickable) await handleMarkRead(n.id);
+              }}
+              onKeyDown={async (e) => {
+                if (clickable && (e.key === "Enter" || e.key === " ")) {
+                  e.preventDefault();
+                  await handleMarkRead(n.id);
+                }
+              }}
             >
-              <Icon as={notifIcon(n.type)} boxSize={sz.icon} color={notifColor(n.type)} />
-            </Flex>
+              {/* Unread dot */}
+              <Box
+                mt="6px"
+                minW={sz.dot}
+                h={sz.dot}
+                borderRadius="full"
+                bg={n.isRead ? "transparent" : "blue.500"}
+                flexShrink={0}
+              />
 
-            {/* Text */}
-            <Box flex={1} minW={0}>
-              <Text
-                fontSize={sz.title}
-                fontWeight={n.isRead ? "400" : "500"}
-                color="gray.800"
-                noOfLines={2}
+              {/* Type icon */}
+              <Flex
+                w={sz.iconBox} h={sz.iconBox}
+                borderRadius={sz.iconBoxR}
+                bg={iconBg(n.type)}
+                align="center"
+                justify="center"
+                flexShrink={0}
               >
-                {n.title}
-              </Text>
-              <Text _hover={{noOfLines:"5"}} fontSize={sz.body} color="gray.600" noOfLines={2} mt="2px" lineHeight="1.5">
-                {n.message}
-              </Text>
-              <Text fontSize={sz.time} color="gray.500" mt="4px">
-                {formatNotificationTime(n.createdAt)}
-              </Text>
-            </Box>
+                <Icon as={notifIcon(n.type)} boxSize={sz.icon} color={iconColor(n.type)} />
+              </Flex>
 
-            {/* Delete button — always visible on mobile (compact), hover-only on desktop */}
-            <IconButton
-              icon={<FiTrash2 />}
-              size="xs"
-              variant="ghost"
-              aria-label="Delete notification"
-              color="gray.400"
-              flexShrink={0}
-              mt="2px"
-              isLoading={deletingId === n.id}
-              onClick={(e) => handleDelete(e, n.id)}
-              opacity={compact ? 1 : 0}
-              _groupHover={{ opacity: 1 }}
-              _hover={{ color: "red.500", bg: "red.50" }}
-              transition="opacity 0.15s"
-              h="24px"
-              w="24px"
-              minW="24px"
-            />
-          </Box>
-        ))}
+              {/* Text */}
+              <Box flex={1} minW={0}>
+                <Text
+                  fontSize={sz.title}
+                  fontWeight={n.isRead ? "400" : "500"}
+                  color={titleColor}
+                  noOfLines={2}
+                >
+                  {n.title}
+                </Text>
+                <Text fontSize={sz.body} color={bodyColor} noOfLines={2} _hover={{noOfLines: 5}} mt="2px" lineHeight="1.5">
+                  {n.message}
+                </Text>
+                <Text fontSize={sz.time} color={timeColor} mt="4px">
+                  {formatNotificationTime(n.createdAt)}
+                </Text>
+              </Box>
+
+              {/* Delete button — always visible on mobile (compact), hover/focus-only on desktop */}
+              <IconButton
+                icon={<FiTrash2 />}
+                size="xs"
+                variant="ghost"
+                aria-label="Delete notification"
+                color="gray.400"
+                flexShrink={0}
+                mt="2px"
+                isLoading={deletingId === n.id}
+                onClick={(e) => handleDelete(e, n.id)}
+                opacity={compact ? 1 : 0}
+                _groupHover={{ opacity: 1 }}
+                _groupFocusWithin={{ opacity: 1 }}
+                _hover={{ color: "red.500", bg: "red.50" }}
+                transition="opacity 0.15s"
+                h="24px"
+                w="24px"
+                minW="24px"
+              />
+            </Box>
+          );
+        })}
       </Box>
 
       {/* ── Pagination ── */}
       {pagination?.totalPages > 1 && (
-  <Flex
-    align="center"
-    justify="space-between"
-    px={4}
-    py={2}
-    borderTop="0.5px solid"
-    borderColor="gray.100"
-  >
-    <Text fontSize="11px" color="gray.600">
-      Page {pagination.page} of {pagination.totalPages}
-    </Text>
+        <Flex
+          align="center"
+          justify="space-between"
+          px={4}
+          py={2}
+          borderTop="0.5px solid"
+          borderColor={borderColor}
+        >
+          <Text fontSize="11px" color="gray.600">
+            Page {pagination.page} of {pagination.totalPages}
+          </Text>
 
-    <HStack spacing={1}>
-      <IconButton
-        icon={<FiChevronLeft />}
-        size="xs"
-        variant="ghost"
-        aria-label="Previous page"
-        isDisabled={!pagination.hasPrevPage}
-        onClick={() => setPage(page - 1)}
-      />
+          <HStack spacing={1}>
+            <IconButton
+              icon={<FiChevronLeft />}
+              size="xs"
+              variant="ghost"
+              aria-label="Previous page"
+              isDisabled={!pagination.hasPrevPage || loading}
+              onClick={() => setPage(page - 1)}
+            />
 
-      <IconButton
-        icon={<FiChevronRight />}
-        size="xs"
-        variant="ghost"
-        aria-label="Next page"
-        isDisabled={!pagination.hasNextPage}
-        onClick={() => setPage(page + 1)}
+            <IconButton
+              icon={<FiChevronRight />}
+              size="xs"
+              variant="ghost"
+              aria-label="Next page"
+              isDisabled={!pagination.hasNextPage || loading}
+              onClick={() => setPage(page + 1)}
+            />
+          </HStack>
+        </Flex>
+      )}
+
+      <ConfirmDialog
+        isOpen={confirmDeleteAllOpen}
+        onClose={() => !deletingAll && setConfirmDeleteAllOpen(false)}
+        onConfirm={handleDeleteAllConfirmed}
+        title="Delete All Notifications"
+        message={`Are you sure you want to delete all ${notifications.length} notification${notifications.length !== 1 ? "s" : ""}? This action cannot be undone.`}
+        confirmText="Delete All"
+        type="danger"
+        isLoading={deletingAll}
       />
-    </HStack>
-  </Flex>
-)}
     </Box>
   );
 };

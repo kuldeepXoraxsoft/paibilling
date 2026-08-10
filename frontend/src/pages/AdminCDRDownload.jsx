@@ -519,11 +519,7 @@ const AdminCDRDownload = () => {
 
                 {/* Action */}
                 <Flex justify="flex-end" gap={3} align="center">
-                  <Button
-                    colorScheme="red"
-                    size="sm"
-                    variant="outline"
-                    leftIcon={<FiX />}
+                  <Button color={"red.600"} fontWeight={600} border={"1px solid"} borderColor={"red.600"} size="sm" bg={"red.50"} _hover={{bg: "red.100"}} borderRadius={"8px"}
                     onClick={handleClearFilters}
                     isDisabled={
                       selectedAccountId === "all" &&

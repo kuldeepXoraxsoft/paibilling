@@ -24,7 +24,6 @@ import {
   StatNumber,
   Divider,
   Tooltip,
-  useColorModeValue,
   InputGroup,
   InputLeftElement,
   InputRightElement,
@@ -40,7 +39,6 @@ import {
 } from "../components/memoizedinput/memoizedinput";
 import PageNavBar from "../components/PageNavBar";
 import DataTable from "../components/DataTable";
-import { useAuth } from "../context/AuthContext";
 import {
   FiFileText,
   FiDownload,
@@ -78,7 +76,7 @@ import {
   bulkSendInvoiceEmails,
   getEmailJobsStatus,
 } from "../utils/api";
-import { format, differenceInDays, subDays } from "date-fns";
+import { format, differenceInDays } from "date-fns";
 import { formatInTimeZone } from "date-fns-tz";
 import {
   currentBillingPeriodWindow,
@@ -108,7 +106,7 @@ const DEFAULT_GENERATE_FORM = {
 
 const DEFAULT_PAYMENT_FORM = {
   customerId:      "",
-  paymentSource:   "account_funds", // "account_funds" | "new_payment"
+  paymentSource:   "account_funds",
   amount:          "",
   paymentDate:     format(new Date(), "yyyy-MM-dd"),
   paymentMethod:   "bank_transfer",
@@ -140,25 +138,6 @@ const safeParseDateValue = (value) => {
 
 const getStatusColor = (status) => STATUS_CONFIG[status]?.color ?? "gray";
 const getStatusIcon  = (status) => STATUS_CONFIG[status]?.icon  ?? FiFileText;
-
-const runWithConcurrency = async (tasks, limit = BULK_CONCURRENCY) => {
-  const results = [];
-  let index = 0;
-
-  const runNext = async () => {
-    while (index < tasks.length) {
-      const current = index++;
-      try {
-        results[current] = { status: "fulfilled", value: await tasks[current]() };
-      } catch (err) {
-        results[current] = { status: "rejected", reason: err };
-      }
-    }
-  };
-
-  await Promise.all(Array.from({ length: Math.min(limit, tasks.length) }, runNext));
-  return results;
-};
 
 // ─── Stable sx object ─────────────────────────────────────────────────────────
 
@@ -199,7 +178,6 @@ InvoiceStatusBadge.displayName = "InvoiceStatusBadge";
 // ─── Main Component ───────────────────────────────────────────────────────────
 
 const Invoices = () => {
-  const { user } = useAuth();
 
   // ── Core state ─────────────────────────────────────────────────────────────
   const [invoices,            setInvoices]            = useState([]);
@@ -222,7 +200,6 @@ const Invoices = () => {
   const [isPaymentModalOpen,    setIsPaymentModalOpen]    = useState(false);
   const [isRecordingPayment,    setIsRecordingPayment]    = useState(false);
   const [paymentForm,           setPaymentForm]           = useState(DEFAULT_PAYMENT_FORM);
-  const [bulkOperationInProgress, setBulkOperationInProgress] = useState(false);
 
 
   const [sendEmailModal, setSendEmailModal] = useState(DEFAULT_SEND_EMAIL_MODAL);
@@ -243,25 +220,10 @@ const Invoices = () => {
     isLoading:   false,
   });
 
-  // ── Dashboard stats ────────────────────────────────────────────────────────
-  const [dashboardStats, setDashboardStats] = useState({
-    totalRevenue:     0,
-    pendingRevenue:   0,
-    collectedRevenue: 0,
-    overdueAmount:    0,
-    totalCalls:       0,
-    averageInvoice:   0,
-    paidInvoices:     0,
-    pendingInvoices:  0,
-    overdueInvoices:  0,
-    collectionRate:   0,
-    recentInvoices:   0,
-    sentInvoices:     0,
-  });
+  
 
   const toast      = useNotify();
   const chakraToast = useToast();
-  const bgColor    = useColorModeValue("white", "gray.800");
 
   // ── Debounce search ────────────────────────────────────────────────────────
   useEffect(() => {
@@ -313,7 +275,6 @@ const Invoices = () => {
         setCustomers([]);
       }
 
-      calculateDashboardStats(invoicesData);
     } catch (error) {
       console.error("Error loading data:", error);
       toast({ title: "Error loading data", description: error.message, status: "error", duration: 3000, isClosable: true });
@@ -363,38 +324,7 @@ const Invoices = () => {
   }, [customers, generateForm.customerId]);
 
   // ── Dashboard stats calculation ────────────────────────────────────────────
-  const calculateDashboardStats = (data) => {
-    const now          = new Date();
-    const thirtyDaysAgo = subDays(now, 30);
-
-    const paidInvoices    = data.filter((i) => i.status === "paid");
-    const sentInvoices    = data.filter((i) => i.status === "sent");
-    const pendingInvoices = data.filter((i) => ["generated", "pending", "partial"].includes(i.status));
-    const overdueInvoices = data.filter((i) => i.status === "overdue");
-
-    const sum = (arr, field) => arr.reduce((s, i) => s + parseFloat(i[field] ?? 0), 0);
-
-    const totalRevenue     = sum(data, "totalAmount");
-    const pendingRevenue   = sum(data.filter((i) => ["sent", "generated", "pending", "partial", "overdue"].includes(i.status)), "balanceAmount");
-    const collectedRevenue = sum(data, "paidAmount");
-    const overdueAmount    = sum(overdueInvoices, "balanceAmount");
-    const totalCalls       = data.reduce((s, i) => s + (parseInt(i.totalCalls) || 0), 0);
-    const averageInvoice   = data.length > 0 ? totalRevenue / data.length : 0;
-    const collectionRate   = totalRevenue > 0 ? (collectedRevenue / totalRevenue) * 100 : 0;
-    const recentInvoices   = data.filter((i) => {
-      const d = safeParseDateValue(i.invoiceDate);
-      return d && d >= thirtyDaysAgo;
-    }).length;
-
-    setDashboardStats({
-      totalRevenue, pendingRevenue, collectedRevenue, overdueAmount,
-      totalCalls, averageInvoice, collectionRate, recentInvoices,
-      paidInvoices:    paidInvoices.length,
-      sentInvoices:    sentInvoices.length,
-      pendingInvoices: pendingInvoices.length,
-      overdueInvoices: overdueInvoices.length,
-    });
-  };
+  
 
   // ── Confirm dialog helpers ─────────────────────────────────────────────────
   const openConfirm = useCallback(({ title, message, confirmText = "Confirm", type = "danger", onConfirm }) => {
@@ -466,10 +396,10 @@ const Invoices = () => {
     try {
       toast({ title: "Preparing Download", description: "Your invoice PDF is being generated...", status: "info", duration: 2000, isClosable: true });
       await downloadInvoice(invoice.id, invoice.invoiceNumber);
-      toast({ title: "Download Started", description: "Your invoice PDF is downloading", status: "success", duration: 3000, isClosable: true });
+      toast({ title: "Download Started", description: "Your invoice PDF is downloading", status: "success", isClosable: true });
     } catch (error) {
       console.error("Error downloading PDF:", error);
-      toast({ title: "Download Failed", description: error.message ?? "Failed to download invoice PDF", status: "error", duration: 5000, isClosable: true });
+      toast({ title: "Download Failed", description: error.message ?? "Failed to download invoice PDF", status: "error", isClosable: true });
     }
   }, [toast]);
 
@@ -618,9 +548,8 @@ const Invoices = () => {
 
   // ── Auto-generate invoices ─────────────────────────────────────────────────
   const handleAutoGenerateInvoices = useCallback(async () => {
-    setBulkOperationInProgress(true);
     const toastId = chakraToast({
-      position:   "bottom-left",
+      position:   "bottom-right",
       duration:   null,
       isClosable: false,
       render:     () => (
@@ -670,7 +599,6 @@ const Invoices = () => {
         isClosable: true,
       });
     } finally {
-      setBulkOperationInProgress(false);
     }
   }, [chakraToast, loadData]);
 
@@ -813,9 +741,8 @@ const Invoices = () => {
       confirmText: `Delete ${selectedInvoiceIds.length} Invoices`,
       type:        "danger",
       onConfirm:   async () => {
-        setBulkOperationInProgress(true);
         const toastId = chakraToast({
-          position:   "bottom-left",
+          position:   "bottom-right",
           duration:   null,
           isClosable: false,
           render:     () => (
@@ -859,7 +786,6 @@ const Invoices = () => {
             isClosable: true,
           });
         } finally {
-          setBulkOperationInProgress(false);
         }
       },
     });
@@ -886,7 +812,7 @@ const Invoices = () => {
       {
         key:      "select",
         header:   <Checkbox sx={CHECKBOX_SX} isChecked={isAllSelected} isIndeterminate={isIndeterminate} onChange={handleSelectAll} />,
-        minWidth: "40px",
+        minWidth: "20px",
         render:   (_, row) => (
           <Checkbox
             sx={CHECKBOX_SX}
@@ -898,14 +824,14 @@ const Invoices = () => {
       {
         key:      "invoiceNumber",
         header:   "Invoice No.",
-        minWidth: "160px",
+        minWidth: "130px",
         render:   (value, row) => {
           const invoiceDateParsed = safeParseDateValue(row.invoiceDate);
           return (
             <VStack align="start" spacing={0}>
               <Text fontWeight="500" color="blue.600">{value}</Text>
               <Text fontSize="xs" color="gray.500">
-                {invoiceDateParsed ? format(invoiceDateParsed, "MMM dd, yyyy") : "—"}
+                Created :- {invoiceDateParsed ? format(invoiceDateParsed, "dd/MM/yyyy") : "—"}
               </Text>
             </VStack>
           );
@@ -915,7 +841,7 @@ const Invoices = () => {
         key:      "customerName",
         header:   "Customer",
         minWidth: "180px",
-        render:   (value, row) => (
+        render:   (value) => (
           <Box>
             <Text fontSize="15px">{value}</Text>
           </Box>
@@ -924,7 +850,7 @@ const Invoices = () => {
       {
         key:      "period",
         header:   "Period",
-        minWidth: "140px",
+        minWidth: "100px",
         render:   (_, row) => {
           const start = safeParseDateValue(row.billingPeriodStart);
           const end   = safeParseDateValue(row.billingPeriodEnd);
@@ -939,7 +865,7 @@ const Invoices = () => {
       {
         key:       "totalAmount",
         header:    "Amount",
-        minWidth:  "120px",
+        minWidth:  "100px",
         isNumeric: true,
         render:    (value) => (
           <Text fontWeight="medium" color="green.700" fontSize="15px" textAlign="right">
@@ -948,9 +874,30 @@ const Invoices = () => {
         ),
       },
       {
+        key: "sentDate",
+        header: "Sent Date",
+        minWidth: "70px",
+        render: (_, row) => {
+          const send = safeParseDateValue(row.sentDate);
+
+          return send ? (
+            <VStack align="start" spacing={0}>
+              <Text fontSize="sm" fontWeight="500">
+                {formatInTimeZone(send, "UTC", "dd/MM/yyyy")}
+              </Text>
+              <Text fontSize="xs" color="gray.500">
+                {formatInTimeZone(send, "IST", "HH:mm")} IST
+              </Text>
+            </VStack>
+          ) : (
+            <Text fontSize="sm">-</Text>
+          );
+        },
+      },
+      {
         key:      "dueDate",
         header:   "Due Date",
-        minWidth: "140px",
+        minWidth: "90px",
         render:   (value, row) => {
           const dueDateParsed = safeParseDateValue(value);
           const isOverdue     =
@@ -960,7 +907,7 @@ const Invoices = () => {
           return (
             <VStack align="start" spacing={1}>
               <Text color={isOverdue ? "red.600" : "inherit"}>
-                {dueDateParsed ? format(dueDateParsed, "MMM dd, yyyy") : "—"}
+                {dueDateParsed ? format(dueDateParsed, "dd/MM/yyyy") : "—"}
               </Text>
               {isOverdue && daysOverdue > 0 && (
                 <Badge colorScheme="red" borderRadius="full" px="8px" py="2px" fontWeight="500" fontSize="13px" textTransform="none">
@@ -974,7 +921,7 @@ const Invoices = () => {
       {
         key:      "status",
         header:   "Status",
-        minWidth: "120px",
+        minWidth: "70px",
         render:   (value) => (
           <Flex justify="center" w="100%">
             <InvoiceStatusBadge status={value || "generated"} />
@@ -984,7 +931,7 @@ const Invoices = () => {
       {
         key:      "actions",
         header:   "Actions",
-        minWidth: "160px",
+        minWidth: "100px",
         render:   (_, row) => (
           <HStack spacing={2} justify="center">
             <IconButton bg="transparent" icon={<FiEye />} size="sm" aria-label="View invoice" onClick={() => handleViewInvoice(row)} />

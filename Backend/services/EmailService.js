@@ -35,6 +35,16 @@ class EmailService {
     return SMTP_PROFILE_PREFIXES[profileName] || SMTP_PROFILE_PREFIXES[this.defaultProfile];
   }
 
+  async getSystemEmails() {
+  const settings = await getGlobalSettings();
+  return {
+    billing: String(settings.billingSmtpEmail || '').trim() || null,
+    reports: String(settings.reportsSmtpEmail || '').trim() || null,
+    rates: String(settings.ratesSmtpEmail || '').trim() || null,
+    management: String(settings.managementSmtpEmail || '').trim() || null,
+  };
+}
+
   async resolveSmtpConfig(profileName = this.defaultProfile) {
     const settings = await getGlobalSettings();
     const prefix = this.getProfilePrefix(profileName);
@@ -278,7 +288,7 @@ class EmailService {
         contentType: 'application/pdf'
       }],
       'billing',
-      normalizedCc,   // ← pass cc down
+      normalizedCc,   
     );
   }
 
@@ -393,41 +403,45 @@ class EmailService {
       'reports'
     );
   }
-
- /**
-   * Sends a rates-change notification (just-uploaded vs last version) to the
-   * account's configured rates email(s).
+  /**
+   * Sends a rates update email.
    *
-   * @param {object} account - Account instance/plain object (needs accountName, ratesEmails)
-   * @param {object} payload
-   * @param {string} payload.trunkName
-   * @param {string} [payload.trunkPrefix]
-   * @param {object} payload.currentRate - the newly active CustomerRate record
-   * @param {object|null} payload.previousRate - the prior CustomerRate record, or null if none
-   * @param {{added:Array, updated:Array, removed:Array, timestamp:Date}} payload.changeTracking
-   * @param {Array} [payload.attachments] - nodemailer-style attachment objects
+   * @param {Object} account
+   * @param {Object} payload
    */
-  async sendRatesUpdateEmail(account, { trunkName, trunkPrefix, currentRate, previousRate, changeTracking, attachments = [] }) {
-    const recipients = this.getRatesRecipients(account);
-    if (recipients.length === 0) {
-      throw new Error('Account has no rates email address configured');
-    }
-
-    return this.sendEmail(
-      recipients,
-      `Rate Update - ${account.accountName} (${trunkName})`,
-      'rates-update',
+  async sendRatesUpdateEmail(
+      account,
       {
-        account,
-        trunkName,
-        trunkPrefix,
-        currentRate,
-        previousRate,
-        changeTracking,
-      },
-      attachments,
-      'rates'
-    );
+          trunkName,
+          trunkPrefix,
+          effectiveDate,
+          changeTracking,
+          attachments = [],
+          extraRecipients = [],
+          cc = [],
+          ownerEmail = null,
+      }
+  ) {
+      const recipients = this.normalizeRecipients(
+          this.getRatesRecipients(account), account.contactPersonEmail, extraRecipients,
+      );
+
+      if (recipients.length === 0) {
+          throw new Error("Account has no rates email address configured");
+      }
+
+      const systemEmails = await this.getSystemEmails();   // 👈 common call
+      const combinedCc = this.normalizeRecipients(systemEmails.rates, ownerEmail, cc);
+
+      return this.sendEmail(
+          recipients,
+          `Rate Update - ${account.accountName} (${trunkName})`,
+          "rates-update",
+          { account, trunkName, trunkPrefix, effectiveDate, changeTracking },
+          attachments,
+          "rates",
+          combinedCc,
+      );
   }
 }
 

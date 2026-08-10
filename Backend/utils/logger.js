@@ -13,12 +13,11 @@ const logger = createLogger({
       ? format.json()         // structured JSON in production → PM2 captures it
       : format.combine(
           format.colorize(),
-          format.printf(({ timestamp, level, message, ...meta }) => {
-            const metaStr = Object.keys(meta).length
-              ? `\n${JSON.stringify(meta, null, 2)}`
-              : '';
-            return `${timestamp} [${level}]: ${message}${metaStr}`;
-          }),
+         format.printf(({ timestamp, level, message, stack, ...meta }) => {
+          return `${timestamp} [${level}] ${message}${
+            stack ? `\n${stack}` : ""
+          } ${Object.keys(meta).length ? JSON.stringify(meta) : ""}`;
+        }),
         ),
   ),
 
