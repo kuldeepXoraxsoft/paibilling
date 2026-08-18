@@ -46,6 +46,7 @@ router.post('/', rateType, controller.createRate);
 
 router.get('/', rateType, controller.listActiveRates);
 router.get('/export', rateType, controller.exportRates);
+router.get('/sample', controller.downloadSampleSheet);
 
 router.get('/history/:accountId/:areaPrefix', rateType, controller.getHistory);
 router.get('/:accountId/:trunk/changes', rateType, controller.getChanges);

@@ -40,6 +40,7 @@ import {
   exportAccountExposure,
 } from "../utils/api";
 import { FiClock, FiPrinter } from "react-icons/fi";
+import ActionButton from "../components/Button";
 const formatAmount = (amount) =>
   Number(amount || 0).toLocaleString("en-US", {
     minimumFractionDigits: 4,
@@ -551,27 +552,7 @@ const AccountExposure = () => {
                 ))}
               </Select>
             </VStack>
-
-            <Button
-              size="sm"
-              bg="blue.500"
-              color="white"
-              _hover={{ bg: "blue.600" }}
-              _active={{ bg: "blue.700" }}
-              leftIcon={<SearchIcon boxSize="11px" />}
-              onClick={handleLoad}
-              isLoading={loading}
-              loadingText="Loading..."
-              height="34px"
-              px={5}
-              borderRadius="8px"
-              fontWeight="500"
-              fontSize="13px"
-              boxShadow="none"
-              isDisabled={loading || ownersLoading}
-            >
-              Load Exposure
-            </Button>
+            <ActionButton color="blue" leftIcon={<SearchIcon/>}onClick={handleLoad} disabled={loading||ownersLoading} loading={loading} loadingText={"Loading..."}>Show Exposure</ActionButton>
 
             {hasCalculated && !loading && (
               <Text fontSize="13px" color="gray.500">

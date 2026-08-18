@@ -212,7 +212,7 @@ const GenerateInvoiceModal = ({
           bg={"blue.500"}
           borderBottomWidth="1px"
         >
-          <Heading size="md" color={"white"}>
+          <Heading fontWeight={600} size="md" color={"white"}>
             Generate New Invoice
           </Heading>
         </ModalHeader>

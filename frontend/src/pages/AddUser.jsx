@@ -43,9 +43,10 @@ import { useState, useEffect, useCallback } from "react";
 import { createUser, fetchUsers, deleteUser, updateUser } from "../utils/api";
 import ConfirmDialog from "../components/modals/ConfirmDialog";
 import PageNavBar from "../components/PageNavBar";
-import { FiEdit,FiTrash2, FiMail } from "react-icons/fi";
+import { FiEdit,FiTrash2, FiMail, FiSave, FiCheckCircle } from "react-icons/fi";
 import { FiRotateCcw, FiUser, FiPlus, FiSearch, FiRefreshCw, FiMoreVertical, FiUsers, FiAlertTriangle } from "react-icons/fi";
 import { Icon } from "lucide-react";
+import ActionButton from "../components/Button";
 
 
 // ── Inline SVG Icons ──────────────────────────────────────────
@@ -166,10 +167,9 @@ const UsersTab = ({ onAddNew, refreshSignal, onEdit }) => {
                   borderColor={border} color="gray.500" aria-label="Refresh" isLoading={isLoading}
                   onClick={loadUsers} _hover={{ borderColor: "blue.400", color: "blue.500" }} />
               </Tooltip>
-              <Button px={6} size="sm" leftIcon={<FiPlus />} colorScheme="blue" borderRadius="8px"
-                fontSize="13px" fontWeight="600" boxShadow="0 2px 8px rgba(49,130,206,0.25)" onClick={onAddNew}>
+              <ActionButton leftIcon={<FiPlus />} onClick={onAddNew}>
                 Add User
-              </Button>
+              </ActionButton>
             </HStack>
           </Flex>
         </CardHeader>
@@ -575,10 +575,10 @@ const AddUserTab = ({ onSuccess, editingUser, onCancel }) => {
           </Card>
 
           <VStack spacing={2}>
-            <Button w="full" colorScheme="blue" onClick={handleSubmit}
-              isLoading={isSubmitting} loadingText={editingUser ? "Updating..." : "Creating User..."} size="sm" fontWeight="600">
+            <ActionButton onClick={handleSubmit}
+              loading={isSubmitting} leftIcon={<FiCheckCircle/>} loadingText={editingUser ? "Updating..." : "Creating User..."} size="sm" fontWeight="600">
               {editingUser ? "Update User" : "Create User"}
-            </Button>
+            </ActionButton>
             {editingUser ? (
               <Button leftIcon={<FiRotateCcw />} w="full" variant="ghost" size="sm" color="gray.600" onClick={() => { handleReset(); onCancel?.(); }}>
                 Cancel Edit

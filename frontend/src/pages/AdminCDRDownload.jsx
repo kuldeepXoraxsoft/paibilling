@@ -42,6 +42,7 @@ import {
 import PageNavBar from "../components/PageNavBar";
 import { downloadCDRCSV, fetchReportAccounts } from "../utils/api";
 import { fromDateTimeUtcInput, toDateTimeUtcInput } from "../utils/dateInput";
+import ActionButton from "../components/Button";
 
 // ─── Component ──────────────────────────────────────────────────────────────
 
@@ -280,9 +281,7 @@ const AdminCDRDownload = () => {
         />
 
         <VStack spacing={4} align="stretch">
-          {/* ── Quick Stats Cards ─────────────────────────────────────── */}
-          <SimpleGrid columns={{ base: 1, md: 3 }} spacing={4}>
-            {/* Duration */}
+          {/* <SimpleGrid columns={{ base: 1, md: 3 }} spacing={4}>
             <Card
               bg={cardBg}
               borderWidth="1px"
@@ -308,7 +307,6 @@ const AdminCDRDownload = () => {
               </CardBody>
             </Card>
 
-            {/* Account Filter */}
             <Card
               bg={cardBg}
               borderWidth="1px"
@@ -323,7 +321,6 @@ const AdminCDRDownload = () => {
                     <Text fontSize="sm" color="gray.500" fontWeight="medium">
                       Account Filter
                     </Text>
-                    {/* noOfLines prevents layout-breaking overflow on long names */}
                     <Text
                       fontSize="lg"
                       color="gray.600"
@@ -340,7 +337,6 @@ const AdminCDRDownload = () => {
               </CardBody>
             </Card>
 
-            {/* CDR Type */}
             <Card
               bg={cardBg}
               borderWidth="1px"
@@ -365,7 +361,7 @@ const AdminCDRDownload = () => {
                 </HStack>
               </CardBody>
             </Card>
-          </SimpleGrid>
+          </SimpleGrid> */}
 
           {/* ── Main Form Card ────────────────────────────────────────── */}
           <Card
@@ -393,9 +389,6 @@ const AdminCDRDownload = () => {
                     Admin Only
                   </Badge>
                 </HStack>
-                {/* <Text fontSize="sm" color="gray.500">
-                    Configure your export parameters below
-                  </Text> */}
               </Flex>
             </CardHeader>
 
@@ -530,22 +523,8 @@ const AdminCDRDownload = () => {
                   >
                     Clear Filters
                   </Button>
-                  <Button
-                    leftIcon={<FiDownload />}
-                    colorScheme="blue"
-                    size="sm"
-                    onClick={handleDownload}
-                    isLoading={downloading}
-                    loadingText="Preparing CSV…"
-                    isDisabled={accountsLoading}
-                    px={8}
-                    fontWeight="medium"
-                    shadow="sm"
-                    _hover={{ transform: "translateY(-1px)", shadow: "md" }}
-                    transition="all 0.2s"
-                  >
-                    Download CDR
-                  </Button>
+                 
+                  <ActionButton leftIcon={<FiDownload/>} onClick={handleDownload} loading={downloading} loadingText={"Preparing CSV..."} disabled={accountsLoading} >Download CDR</ActionButton>
                 </Flex>
               </VStack>
             </CardBody>

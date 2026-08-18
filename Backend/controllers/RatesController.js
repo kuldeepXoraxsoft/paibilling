@@ -823,3 +823,62 @@ exports.downloadUploadedRateSheet = async (req, res) => {
     res.status(500).json({ error: error.message || "Failed to download file" });
   }
 };
+
+exports.downloadSampleSheet = async (req, res) => {
+  try {
+    const XLSX = require("xlsx");
+
+    const sampleRows = [
+      {
+        "Area Prefix": "1",
+        "Area Name": "USA/Canada",
+        "Rate": 0.009,
+        "Effective Date": "2026-01-01",
+      },
+      {
+        "Area Prefix": "44",
+        "Area Name": "United Kingdom",
+        "Rate": 0.012,
+        "Effective Date": "2026-01-01",
+      },
+      {
+        "Area Prefix": "91",
+        "Area Name": "India",
+        "Rate": 0.018,
+        "Effective Date": "2026-01-01",
+      },
+    ];
+
+    const ws = XLSX.utils.json_to_sheet(sampleRows);
+    ws["!cols"] = [
+      { wch: 14 },
+      { wch: 26 },
+      { wch: 12 },
+      { wch: 16 },
+    ];
+
+    const notesRows = [
+      { Column: "Area Prefix", Required: "Yes", Notes: "Numeric dialing prefix, e.g. 1, 44, 91" },
+      { Column: "Area Name", Required: "No", Notes: "Free text label — falls back to the matched country name if left blank" },
+      { Column: "Rate", Required: "Yes", Notes: "Per-minute rate, numeric (e.g. 0.0090)" },
+      { Column: "Effective Date", Required: "Yes", Notes: "YYYY-MM-DD, DD-MM-YYYY, or an Excel date cell" },
+    ];
+    const notesWs = XLSX.utils.json_to_sheet(notesRows);
+    notesWs["!cols"] = [{ wch: 16 }, { wch: 10 }, { wch: 60 }];
+
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "Sample Rates");
+    XLSX.utils.book_append_sheet(wb, notesWs, "Column Notes");
+    const buffer = XLSX.write(wb, { type: "buffer", bookType: "xlsx" });
+
+    res.setHeader("Content-Disposition", 'attachment; filename="rate_upload_sample.xlsx"');
+    res.setHeader(
+      "Content-Type",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    );
+    res.send(buffer);
+  } catch (error) {
+    logger.error("Download sample sheet error:", error);
+    res.status(500).json({ error: error.message || "Failed to generate sample sheet" });
+  }
+};

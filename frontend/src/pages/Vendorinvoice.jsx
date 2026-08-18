@@ -108,7 +108,10 @@ import {
   FiPaperclip,
   FiImage,
   FiEdit2,
+  FiUser,
+  FiCheckCircle,
 } from "react-icons/fi";
+import ActionButton from "../components/Button";
 
 const CURRENCY = ["USD", "EUR", "GBP", "INR", "AED", "SGD"];
 const fmtBytes = (b) => {
@@ -1003,7 +1006,7 @@ const InvoicesTab = ({ onAddNew, onVendorDataChanged }) => {
           >
             Clear Filters
           </Button>
-          <Button
+          {/* <Button
             size="sm"
             px={6}
             flex={{ base: 1, md: "none" }}
@@ -1016,7 +1019,8 @@ const InvoicesTab = ({ onAddNew, onVendorDataChanged }) => {
             boxShadow="0 2px 8px rgba(49,130,206,0.25)"
           >
             New Invoice
-          </Button>
+          </Button> */}
+          <ActionButton color="blue" leftIcon={<FiPlus/>} onClick={onAddNew}> New Invoice </ActionButton>
         </HStack>
       </Flex>
 
@@ -2424,7 +2428,7 @@ const UploadTab = ({ onViewInvoices, onSuccess, vendorRefreshToken }) => {
               </HStack>
             </CardHeader>
             <CardBody pt={0}>
-              <Button
+              {/* <Button
                 mb={3}
                 size="sm"
                 colorScheme="blue"
@@ -2434,10 +2438,21 @@ const UploadTab = ({ onViewInvoices, onSuccess, vendorRefreshToken }) => {
                 isDisabled={isSubmitting}
               >
                 Check Vendor Usage
-              </Button>
+              </Button> */}
+              <ActionButton
+                color="blue"
+                leftIcon={<FiUser/>}
+                loading={isCheckingUsage}
+                loadingText={"Checking...."}
+                disabled={isSubmitting}
+                onClick={handleCheckUsage}
+              >
+               Check Vendor Usage
+              </ActionButton>
 
               {usageComparison ? (
                 <TableContainer
+                  mt={3}
                   border="1px"
                   borderColor={border}
                   borderRadius="md"
@@ -2594,49 +2609,20 @@ const UploadTab = ({ onViewInvoices, onSuccess, vendorRefreshToken }) => {
             {!usageComparison ? (
               // No usage check yet — show a disabled state with guidance
               <>
-                <Button
-                  w="full"
-                  colorScheme="green"
-                  size="sm"
-                  fontWeight="600"
-                  borderRadius="8px"
-                  isDisabled
-                  opacity={0.5}
-                >
-                  Save Without Dispute
-                </Button>
-                <Button
-                  w="full"
-                  colorScheme="blue"
-                  size="sm"
-                  fontWeight="600"
-                  borderRadius="8px"
-                  isDisabled
-                  opacity={0.5}
-                >
-                  Save and Raise Dispute
-                </Button>
+                <ActionButton color="green" disabled leftIcon={<FiCheckCircle/>} >Save without Dispute</ActionButton>
+                <ActionButton color="blue"disabled leftIcon={<FiFileText/>}>Save & raise Dispute</ActionButton>
                 <Text fontSize="xs" color="gray.500" textAlign="center" mt={1}>
                   Run "Check Vendor Usage" above before submitting
                 </Text>
               </>
             ) : (
               <>
-                <Button
-                  w="full"
-                  colorScheme="green"
-                  size="sm"
-                  fontWeight="600"
-                  borderRadius="8px"
-                  onClick={() => handleSubmit("without_dispute")}
-                  // ── FIX: Only THIS button shows loading when its own action is running
-                  isLoading={submittingAction === "without_dispute"}
-                  loadingText="Saving..."
-                  // Disabled only when the OTHER button is actively submitting
-                  isDisabled={submittingAction === "raise_dispute"}
-                >
-                  Save Without Dispute
-                </Button>
+                
+                <ActionButton color="green" leftIcon={<FiCheckCircle/>} 
+                  loading={submittingAction === "without_dispute"}
+                  loadingText={"Saving...."}
+                  disabled={submittingAction === "raise_dispute"}
+                  onClick={() => handleSubmit("without_dispute")} >Save Without Dispute</ActionButton>
                 <Tooltip
                   fontColor="gray.400"
                   borderRadius="8px"
@@ -2654,27 +2640,16 @@ const UploadTab = ({ onViewInvoices, onSuccess, vendorRefreshToken }) => {
                   }
                   placement="top"
                 >
-                  <Box w="full">
-                    <Button
-                      w="full"
-                      colorScheme="blue"
-                      size="sm"
-                      fontWeight="600"
-                      borderRadius="8px"
-                      onClick={() => handleSubmit("raise_dispute")}
-                      // ── FIX: Only THIS button shows loading when its own action is running
-                      isLoading={submittingAction === "raise_dispute"}
-                      loadingText="Saving..."
-                      // Disabled when other button is submitting OR when dispute is not applicable
-                      isDisabled={
+                    
+                    <ActionButton color="blue" leftIcon={<FiFileText/>} onClick={() => handleSubmit("raise_dispute")}
+                                          disabled={
                         submittingAction === "without_dispute" ||
                         !usageComparison?.mismatchDetected ||
                         !usageComparison?.canRaiseDispute
                       }
-                    >
-                      Save and Raise Dispute
-                    </Button>
-                  </Box>
+                      loading={submittingAction === "raise_dispute"}
+                      loadingText={"Saving...."}
+                       >Save & raise Dispute</ActionButton>
                 </Tooltip>
               </>
             )}

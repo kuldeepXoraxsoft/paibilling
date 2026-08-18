@@ -80,8 +80,10 @@
     FiTrendingDown,
     FiTrendingUp,
     FiUser,
+    FiUsers,
     FiX,
     FiMapPin,
+    FiGlobe,
   } from "react-icons/fi";
   import DatePicker from "react-datepicker";
   import "react-datepicker/dist/react-datepicker.css";
@@ -96,6 +98,8 @@
   import useNotify from "../utils/notify";
   import { useAuth } from "../context/AuthContext";
   import { formatDate } from "../utils/formatDate";
+import ActionButton from "../components/Button";
+import { Globe2, Network, UserRound, Users } from "lucide-react";
   
   // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -1710,7 +1714,7 @@ const hasActiveFilters =
           {showTopRow && (
             <>
               <Grid
-                templateColumns={{ base: "1fr", sm: "repeat(2, 1fr)", lg: "repeat(3, 1fr)" }}
+                templateColumns={{ base: "1fr", sm: "repeat(2, 1fr)", lg: "repeat(4, 1fr)" }}
                 gap={5}
                 alignItems="end"
               >
@@ -1778,6 +1782,40 @@ const hasActiveFilters =
                   </FormControl>
                 )}
 
+                <FormControl>
+  <FormLabel
+    fontSize="xs"
+    fontWeight="500"
+    color="gray.500"
+    mb={2}
+    display="flex"
+    alignItems="center"
+    gap={1}
+  >
+    <FiBarChart2 size={13} />
+    Destination Breaks
+  </FormLabel>
+
+  <HStack h="32px" align="center" spacing={3}>
+    <Switch
+      id="area-prefix-toggle"
+      size="sm"
+      // isChecked={AreaPrefixBreakdown}
+      onChange={(e) => setAreaPrefixBreakdown(e.target.checked)}
+    />
+
+    <FormLabel
+      htmlFor="area-prefix-toggle"
+      mb={0}
+      fontSize="sm"
+      cursor="pointer"
+    >
+      Show AreaPrefix Breakdown
+    </FormLabel>
+  </HStack>
+</FormControl>
+                
+
                 {/* Negative margin threshold */}
                 {showMarginInput && (
                   <FormControl>
@@ -1836,7 +1874,7 @@ const hasActiveFilters =
                 <FormControl>
                   <FormLabel fontSize="xs" fontWeight="500" color="gray.500" mb={2}
                     display="flex" alignItems="center" gap={1}>
-                    <Icon as={FiUser} boxSize={3} />
+                    <Icon as={Users} boxSize={3} />
                     {isVendorReport ? "Vendor account" : "Customer account"}
                   </FormLabel>
                  <SearchSelect
@@ -1889,8 +1927,9 @@ const hasActiveFilters =
                 </FormControl>
 
                 <FormControl>
-                  <FormLabel fontSize="xs" fontWeight="500" color="gray.500" mb={2}>
-                    Trunk
+                  <FormLabel fontSize="xs" fontWeight="500" color="gray.500" mb={2}
+                    display="flex" alignItems="center" gap={1}>
+                    <Network size={13}/>Trunk
                   </FormLabel>
                   <Select
                     size="sm" h="32px"
@@ -1905,6 +1944,7 @@ const hasActiveFilters =
                 </FormControl>
 
                 <CountrySearchSelect
+                  icon={<Globe2 size={13}/>}
                   label="Country"
                   value={selectedCountry}
                   options={countryOptions}
@@ -1926,17 +1966,7 @@ const hasActiveFilters =
             >
               Clear filters
             </Button>
-            <Button
-              size="sm" h="32px"
-              leftIcon={<CalendarIcon />}
-              colorScheme="blue"
-              onClick={onGenerate}
-              isDisabled={loading || accountsLoading || !startDate || !endDate}
-              isLoading={loading}
-              loadingText="Generating"
-            >
-              Generate report
-            </Button>
+            <ActionButton leftIcon={<FiFileText/>} color="blue" onClick={onGenerate} loading={loading} loadingText={"Generating..."} disabled={loading || accountsLoading || !startDate || !endDate}>Generate Report</ActionButton>
           </Flex>
 
         </VStack>
@@ -2073,6 +2103,7 @@ const hasActiveFilters =
   // ─── CountrySearchSelect ──────────────────────────────────────────────────────
 
   const CountrySearchSelect = React.memo(({
+    icon,
     label,
     value,
     options,
@@ -2156,7 +2187,8 @@ const hasActiveFilters =
 
     return (
       <FormControl maxW={{ base: "100%", lg: "260px" }}>
-        <FormLabel fontSize="xs" fontWeight="500" color="gray.500" mb={2}>{label}</FormLabel>
+        <FormLabel fontSize="xs" fontWeight="500" color="gray.500" mb={2}
+                    display="flex" alignItems="center" gap={1}>{icon}{label}</FormLabel>
         <Box ref={wrapperRef} position="relative">
           <InputGroup size="sm">
             <Input

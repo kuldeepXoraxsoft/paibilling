@@ -41,6 +41,7 @@ import {
   FiArrowUp,
   FiUpload,
   FiEye,
+  FiCloud,
 } from "react-icons/fi";
 import DataTable from "../components/DataTable";
 import useNotify from "../utils/notify";
@@ -414,8 +415,8 @@ const Accounts = () => {
       render: (value) => {
         const label = accountRoleOptions.find((r) => r.value === value)?.label ?? value ?? "-";
         return (
-          <Badge border="1px solid" borderColor={`${roleColorScheme[value] ?? "gray"}.500`} borderRadius="full" px="8px" py="2px" fontWeight="500" fontSize="11px" colorScheme={roleColorScheme[value] ?? "gray"}>
-  ● {label}
+          <Badge borderRadius="full" px="8px" py="2px" fontWeight="600" fontSize="11px" colorScheme={roleColorScheme[value] ?? "gray"}>
+   {label}
 </Badge>
         );
       },
@@ -435,9 +436,9 @@ const Accounts = () => {
       render: (value) => {
         const opt = billingTypeOptions.find((b) => b.value === value);
         return (
-          <Badge border={"1px solid"} borderColor={`${opt?.color?? "gray"}.400`} borderRadius="full" px="8px" py="2px" fontWeight="500" fontSize="11px"
+          <Badge borderRadius="full" px="8px" py="2px" fontWeight="600" fontSize="11px"
             colorScheme={opt?.color ?? "gray"}  variant="subtle">
-            ● {opt?.label ?? "-"}
+             {opt?.label ?? "-"}
           </Badge>
         );
       },
@@ -484,14 +485,15 @@ const Accounts = () => {
           rightContent={
             <Flex align={{ base: "start", md: "center" }} direction="row" gap={2} w={{ base: "auto", md: "auto" }}>
               {isAdmin && (
-                <Button borderRadius="6px" leftIcon={<FiUpload />} colorScheme="blue" variant="solid"
-                  onClick={() => setIsBulkUploadModalOpen(true)} size="sm" isDisabled>
+                <Button minW={"100px"} size="sm" border="1px solid" borderColor="blue.500" bg="blue.100"
+                      _hover={{ bg: "blue.200" }} borderRadius="8px" color="blue.700" fontWeight={600} leftIcon={<FiCloud/>}
+                  onClick={() => setIsBulkUploadModalOpen(true)} isDisabled>
                   Bulk Upload
                 </Button>
               )}
-              <Button borderRadius="6px" leftIcon={<FiPlus />} color="white"
-                bgGradient="linear(to-r, blue.500, blue.600)"
-                _hover={{ bgGradient: "linear(to-r, blue.600, blue.700)" }}
+              <Button minW={"100px"} size="sm" border="1px solid" borderColor="blue.500" bg="blue.100"
+                      _hover={{ bg: "blue.200" }} borderRadius="8px" color="blue.700" fontWeight={600}
+                      leftIcon={<Icon as={FiPlus} color="blue.500" />}
                 onClick={handleAddNew} size="sm">
                 Add Account
               </Button>

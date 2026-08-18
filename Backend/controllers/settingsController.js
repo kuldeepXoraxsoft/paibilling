@@ -74,8 +74,8 @@ const toCountryCodeRows = (rawRows) => {
     const subsequentIncrementRaw =
       subsequentIncrementIndex >= 0 ? row[subsequentIncrementIndex] : row[3];
 
-    const initialIncrement = Number(initialIncrementRaw || 60);
-    const subsequentIncrement = Number(subsequentIncrementRaw || 60);
+    const initialIncrement = Number(initialIncrementRaw || 1);
+    const subsequentIncrement = Number(subsequentIncrementRaw || 1);
     const codeRaw = codeIndex >= 0 ? row[codeIndex] : row[0];
     const countryRaw = countryIndex >= 0 ? row[countryIndex] : row[1];
     const code = String(codeRaw || '').trim();
@@ -419,10 +419,10 @@ exports.addCountryCode = async (req, res) => {
     const code = String(req.body?.code || '').trim();
     const countryName = String(req.body?.country_name || '').trim();
     const initialIncrement =
-      Number(req.body?.initialIncrement) || 60;
+      Number(req.body?.initialIncrement) || 1;
 
     const subsequentIncrement =
-      Number(req.body?.subsequentIncrement) || 60;
+      Number(req.body?.subsequentIncrement) || 1;
 
     if (!code || !countryName) {
       return res.status(400).json({ error: 'Both code and country_name are required' });

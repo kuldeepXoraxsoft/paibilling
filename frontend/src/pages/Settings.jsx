@@ -71,8 +71,6 @@ import {
   getGlobalSettings,
   getSettingsSections,
   updateSettingsSections,
-  markAllNotificationsRead,
-  markNotificationRead,
   runRetentionCleanup,
   addCountryCode,
   deleteCountryCode,
@@ -87,6 +85,7 @@ import { useNotifications } from "../context/NotificationsContext";
 import PageNavBar from "../components/PageNavBar";
 import DataTable from "../components/DataTable";
 import ConfirmDialog from "../components/modals/ConfirmDialog";
+import ActionButton from "../components/Button";
 
 // ─── Constants ───────────────────────────────────────────────────────────────
 
@@ -600,7 +599,7 @@ const TabNav = ({ active, onChange, tabs = DEFAULT_TABS }) => (
           fontWeight={isActive ? "600" : "500"}
           color={isActive ? "blue.500" : "gray.600"}
           borderBottomWidth="2px"
-          borderBottomColor={isActive ? "blue.300" : "transparent"}
+          borderBottomColor={isActive ? "blue.500" : "transparent"}
           bg="transparent"
           cursor="pointer"
           whiteSpace="nowrap"
@@ -1604,7 +1603,7 @@ const CountryCodesTab = ({ loadNotifications }) => {
               </NumberInput>
             </FormControl>
             <HStack spacing={2}>
-              <Button
+              {/* <Button
                 size="sm"
                 leftIcon={<FiSave size={12} />}
                 onClick={handleAddCountryCode}
@@ -1621,24 +1620,39 @@ const CountryCodesTab = ({ loadNotifications }) => {
                 boxShadow="none"
               >
                 {editingCountryCode ? "Update" : "Save"}
-              </Button>
+              </Button> */}
+              <ActionButton color="blue" leftIcon={<FiSave/>}
+                              onClick={handleAddCountryCode}
+                loading={addingCountryCode}
+                disabled={addingCountryCode || !singleCountryCode.trim() || !singleCountryName.trim()}>
+                {editingCountryCode ? "Update" : "Save"}
+                </ActionButton>
               {editingCountryCode && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => {
+                // <Button
+                //   size="sm"
+                //   variant="ghost"
+                //   onClick={() => {
+                //     setSingleCountryCode("");
+                //     setSingleCountryName("");
+                //     setSingleInitialIncrement("60");
+                //     setSingleSubsequentIncrement("60");
+                //     setEditingCountryCode(null);
+                //   }}
+                //   isDisabled={addingCountryCode}
+                //   fontSize="12px"
+                //   height="34px"
+                // >
+                //   Cancel
+                // </Button>
+                <ActionButton color="red" 
+                                  onClick={() => {
                     setSingleCountryCode("");
                     setSingleCountryName("");
                     setSingleInitialIncrement("60");
                     setSingleSubsequentIncrement("60");
                     setEditingCountryCode(null);
                   }}
-                  isDisabled={addingCountryCode}
-                  fontSize="12px"
-                  height="34px"
-                >
-                  Cancel
-                </Button>
+                  disabled={addingCountryCode}>Cancel</ActionButton>
               )}
             </HStack>
           </Grid>
@@ -1754,24 +1768,12 @@ const CountryCodesTab = ({ loadNotifications }) => {
                   Replace existing entries
                 </Text>
               </HStack>
-              <Button
-                size="sm"
-                leftIcon={<FiUpload size={12} />}
-                onClick={handleUploadCountryCodes}
-                isLoading={uploadingCountryCodes}
-                isDisabled={uploadingCountryCodes || !countryCodeFile}
-                bg="blue.600"
-                color="white"
-                borderRadius="8px"
-                fontWeight="500"
-                fontSize="12px"
-                height="34px"
-                px={4}
-                _hover={{ bg: "blue.700" }}
-                boxShadow="none"
-              >
-                Upload
-              </Button>
+              
+              <ActionButton color="blue" leftIcon={<FiUpload/>}
+                              onClick={handleUploadCountryCodes}
+                loading={uploadingCountryCodes}
+                loadingText={"Loading..."}
+                disabled={uploadingCountryCodes || !countryCodeFile} >Upload</ActionButton>
             </HStack>
           </VStack>
         </CardBody>
@@ -1925,6 +1927,38 @@ const EmailSettingsTab = ({ settings, updateSetting }) => {
     }
   };
 
+  const handleTestMail = async () => {
+  if (!testTo.trim()) {
+    notify({
+      title: "Recipient required",
+      status: "warning",
+    });
+    return;
+  }
+
+  setSendingTest(true);
+
+  try {
+    await sendTestEmail({
+      profile: testProfile,
+      to: testTo.trim(),
+    });
+
+    notify({
+      title: "Test email sent",
+      status: "success",
+    });
+  } catch (error) {
+    notify({
+      title: "Failed to send test email",
+      description: error?.message || "Something went wrong",
+      status: "error",
+    });
+  } finally {
+    setSendingTest(false);
+  }
+};
+
   return (
     <VStack spacing={5} align="stretch">
       <Card {...CARD_PROPS}>
@@ -1994,34 +2028,12 @@ const EmailSettingsTab = ({ settings, updateSetting }) => {
               value={testTo}
               onChange={(e) => setTestTo(e.target.value)}
             />
-            <Button
-              size="sm"
-              leftIcon={<FiMail size={12} />}
-              onClick={async () => {
-                if (!testTo) {
-                  notify({ title: 'Recipient required', status: 'warning' });
-                  return;
-                }
-                setSendingTest(true);
-                try {
-                  await sendTestEmail({ profile: testProfile, to: testTo });
-                  notify({ title: 'Test email sent', status: 'success' });
-                } catch (error) {
-                  notify({ title: 'Failed to send test email', description: error.message, status: 'error' });
-                } finally {
-                  setSendingTest(false);
-                }
-              }}
-              isLoading={sendingTest}
-              bg="blue.600"
-              color="white"
-              borderRadius="8px"
-              fontWeight="500"
-              whiteSpace="nowrap"
-              w={{ base: "full", md: "auto" }}
-            >
-              Send test email
-            </Button>
+           
+            <ActionButton color="blue" leftIcon={<FiMail/>}
+              onClick={handleTestMail}
+              loading={sendingTest}
+              loadingText={"Sending..."}
+            >Send test Email</ActionButton>
           </Grid>
         </CardBody>
       </Card>
@@ -2379,10 +2391,11 @@ const BillingProfileCard = ({ profile, onSaved, profiles = [] }) => {
               )}
             </ModalBody>
             <ModalFooter>
-              <Button variant="ghost" mr={3} onClick={() => setIsReassignDialogOpen(false)}>
+              <Button size={"sm"} variant="ghost" mr={3} onClick={() => setIsReassignDialogOpen(false)}>
                 Cancel
               </Button>
               <Button
+                size={"sm"}
                 colorScheme="red"
                 onClick={handleReassignDeleteConfirmed}
                 isLoading={isDeleting}
@@ -2494,7 +2507,7 @@ const BillingSettingsTab = () => {
               value={newTag}
               onChange={(e) => setNewTag(e.target.value)}
             />
-            <Button
+            {/* <Button
               leftIcon={<FiPlus/>}
               size="sm"
               onClick={handleCreateTag}
@@ -2506,7 +2519,9 @@ const BillingSettingsTab = () => {
               _hover={{ bg: "blue.700" }}
             >
               Add Tag
-            </Button>
+            </Button> */}
+            <ActionButton color="blue" leftIcon={<FiPlus/>} onClick={handleCreateTag} loading={savingProfile}
+              disabled={savingProfile} > Add Tag</ActionButton>
           </Grid>
         </CardBody>
       </Card>
@@ -2792,24 +2807,25 @@ const Settings = () => {
         rightContent={
           <HStack spacing={3}>
             {isDirty && (
-              <Button
-                size="sm"
-                leftIcon={<FiSave size={12} />}
-                onClick={handleSave}
-                isLoading={saving}
-                isDisabled={saving}
-                bg="blue.500"
-                color="white"
-                borderRadius="8px"
-                fontWeight="500"
-                fontSize="13px"
-                height="34px"
-                px={4}
-                _hover={{ bg: "blue.700" }}
-                boxShadow="none"
-              >
-                Save Settings
-              </Button>
+              // <Button
+              //   size="sm"
+              //   leftIcon={<FiSave size={12} />}
+              //   onClick={handleSave}
+              //   isLoading={saving}
+              //   isDisabled={saving}
+              //   bg="blue.500"
+              //   color="white"
+              //   borderRadius="8px"
+              //   fontWeight="500"
+              //   fontSize="13px"
+              //   height="34px"
+              //   px={4}
+              //   _hover={{ bg: "blue.700" }}
+              //   boxShadow="none"
+              // >
+              //   Save Settings
+              // </Button>
+              <ActionButton color="blue" leftIcon={<FiSave/>} onClick={handleSave} loading={saving} disabled={saving} loadingText={"Saving..."} >Save Settings</ActionButton>
             )}
           </HStack>
         }

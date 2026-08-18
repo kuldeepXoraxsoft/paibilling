@@ -36,6 +36,8 @@ import {
   InputLeftElement,
   Spinner,
   Center,
+  InputRightElement,
+  IconButton,
 } from "@chakra-ui/react";
 import { MemoizedInput as Input } from "../../memoizedinput/memoizedinput";
 import {
@@ -48,16 +50,17 @@ import {
 } from "react-icons/fi";
 import { fetchInvoiceItems } from "../../../utils/api";
 import DataTable from "../../DataTable";
+import ActionButton from "../../Button";
 
-const formatUtcDate = (value, options) => {
-  if (!value) return "N/A";
-  const date = new Date(Number(value));
-  if (Number.isNaN(date.getTime())) return "N/A";
-  return new Intl.DateTimeFormat("en-US", {
-    timeZone: "UTC",
-    ...options,
-  }).format(date);
-};
+// const formatUtcDate = (value, options) => {
+//   if (!value) return "N/A";
+//   const date = new Date(Number(value));
+//   if (Number.isNaN(date.getTime())) return "N/A";
+//   return new Intl.DateTimeFormat("en-US", {
+//     timeZone: "UTC",
+//     ...options,
+//   }).format(date);
+// };
 
 const ViewInvoiceModal = ({
   isOpen,
@@ -72,17 +75,8 @@ const ViewInvoiceModal = ({
   const [items, setItems] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
 
-  useEffect(() => {
-    if (isOpen && selectedInvoice) {
-      if (selectedInvoice.items && selectedInvoice.items.length > 0) {
-        setItems(selectedInvoice.items);
-      } else {
-        loadInvoiceItems();
-      }
-    }
-  }, [isOpen, selectedInvoice]);
 
-  const loadInvoiceItems = async () => {
+    const loadInvoiceItems = async () => {
     try {
       setIsLoading(true);
       const response = await fetchInvoiceItems(selectedInvoice.id);
@@ -95,6 +89,18 @@ const ViewInvoiceModal = ({
       setIsLoading(false);
     }
   };
+
+  useEffect(() => {
+    if (isOpen && selectedInvoice) {
+      if (selectedInvoice.items && selectedInvoice.items.length > 0) {
+        setItems(selectedInvoice.items);
+      } else {
+        loadInvoiceItems();
+      }
+    }
+  }, [isOpen, selectedInvoice]);
+
+
 
   if (!selectedInvoice) return null;
 
@@ -143,12 +149,12 @@ const ViewInvoiceModal = ({
       isNumeric: true,
       render: (_, row) => `$ ${parseFloat(row.unitPrice || 0).toFixed(4)}`,
     },
-   {
-  header: "Amount",
-  key: "amount",
-  isNumeric: true,
-  render: (_, row) => `$ ${parseFloat(row.amount || 0).toFixed(4)}`,
-}
+    {
+      header: "Amount",
+      key: "amount",
+      isNumeric: true,
+      render: (_, row) => `$ ${parseFloat(row.amount || 0).toFixed(4)}`,
+    },
   ];
 
   return (
@@ -182,58 +188,75 @@ const ViewInvoiceModal = ({
           <VStack spacing={3} align="stretch">
             <Grid
               templateColumns={{
-                base: "1fr 1fr", // 2 items per row on mobile
-                md: "repeat(4, 1fr)", // all 4 items in one row on laptop
+                base: "repeat(2, minmax(0, 1fr))",
+                md: "1fr auto auto auto",
               }}
-              gap={2}
+              gap={3}
               alignItems="center"
             >
-              <InputGroup size="sm">
+              {/* Search */}
+              <InputGroup
+                borderRadius={"8px"}
+                maxW={{ base: "100%", md: "300px" }}
+                size="sm"
+                gridColumn={{
+                  base: "1 / -1",
+                  md: "auto",
+                }}
+              >
                 <InputLeftElement
-                  borderLeftRadius="full"
+                  borderRadius={"12px"}
                   bg="gray.100"
                   pointerEvents="none"
                 >
                   <FiSearch color="gray" />
                 </InputLeftElement>
+
                 <Input
                   pl={10}
                   placeholder="Search Destination...."
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
                 />
+                {searchTerm !== "" && (
+                  <InputRightElement>
+                    <IconButton
+                      variant="ghost"
+                      borderRadius={"12px"}
+                      size="sm"
+                      px={2}
+                      icon={<FiX />}
+                      onClick={() => setSearchTerm("")}
+                      aria-label="Clear search"
+                    />
+                  </InputRightElement>
+                )}
               </InputGroup>
 
-              <Button
-                borderRadius="12px"
-                size="sm"
-                leftIcon={<FiCreditCard />}
-                colorScheme="blue"
-                onClick={() => onRecordPayment(selectedInvoice)}
+             
+              <ActionButton
+                color="green"
+                leftIcon={<FiCreditCard/>}
+                onClick={()=> onRecordPayment(selectedInvoice)}
                 isDisabled={selectedInvoice.status === "paid"}
               >
                 Record Payment
-              </Button>
-
-              <Button
-                borderRadius="12px"
-                size="sm"
-                leftIcon={<FiMail />}
-                colorScheme="green"
+              </ActionButton>
+              <ActionButton
+                color="blue"
+                leftIcon={<FiMail/>}
                 onClick={() => onSendEmail(selectedInvoice)}
               >
-                Send on Mail
-              </Button>
+               Send on Mail
+              </ActionButton>
 
-              <Button
-                borderRadius="12px"
-                size="sm"
-                leftIcon={<FiDownload />}
-                variant="outline"
+              <ActionButton
+                color="gray"
+                leftIcon={<FiDownload/>}
                 onClick={() => onDownload(selectedInvoice)}
               >
-                Download PDF
-              </Button>
+               Download PDF
+              </ActionButton>
             </Grid>
             <DataTable
               columns={columns}

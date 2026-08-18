@@ -55,6 +55,7 @@ import { MemoizedSelect as Select } from "../components/memoizedinput/memoizedin
 import DateRangePicker from "../components/formats/DateRangepicker";
 import PageNavBar from "../components/PageNavBar";
 import DataTable from "../components/DataTable";
+import ActionButton from "../components/Button";
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -439,7 +440,7 @@ const SOASummary = ({
 
           {/* Actions */}
           <VStack spacing={2}>
-            <Button
+            {/* <Button
               size="sm"
               leftIcon={<FiMail />}
               borderRadius="6px"
@@ -454,7 +455,8 @@ const SOASummary = ({
               minW={"120px"}
             >
               Send Email
-            </Button>
+            </Button> */}
+            <ActionButton leftIcon={<FiMail/>} onClick={onEmail} disabled={isLoading || sendingEmail} loading={sendingEmail} loadingText={"Sending..."} >Send Email</ActionButton>
             <Button
              minW={"150px"} w={"150px"} size="sm" border="1px solid" borderColor="purple.500" bg="purple.100"
                                    _hover={{ bg: "purple.200" }} borderRadius="8px" color="purple.700" fontWeight={600}
@@ -944,29 +946,9 @@ const clearFilter = useCallback(() => {
                   <Button minW={"90px"} color={"red.600"} fontWeight={600} border={"1px solid"} borderColor={"red.600"} size="sm" bg={"red.50"} _hover={{bg: "red.100"}} borderRadius={"8px"}          
                         isDisabled={!isFilterApplied || isLoading} onClick={clearFilter}>Clear filters</Button>
 
-                  <Button
-                    size="sm"
-                    alignSelf={{ base: "stretch", md: "flex-end" }}
-                    colorScheme="blue"
-                    leftIcon={<SearchIcon boxSize={3} />}
-                    onClick={handleSearch}
-                    isDisabled={
-                      !selectedAccount || isLoading || !startDate || !endDate
-                    }
-                    isLoading={isLoading}
-                    loadingText="Loading..."
-                    minW="100px"
-                    height="36px"
-                    borderRadius="8px"
-                    fontWeight="600"
-                    fontSize="13px"
-                    _hover={{
-                      bg: "blue.600"
-                    }}
-                    transition="all 0.2s"
-                  >
-                    Search
-                  </Button>
+                  
+                  <ActionButton color="blue" leftIcon={<SearchIcon/>} onClick={handleSearch} disabled={ !selectedAccount || isLoading || !startDate || !endDate } 
+                    loading={isLoading} loadingText={"Loading..."}> Search </ActionButton>
                   <Spacer />
 
                   {/* Role badge */}

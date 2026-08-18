@@ -15,6 +15,7 @@ import {
   Select,
   Text
 } from '@chakra-ui/react' // Npm: Chakra UI components.
+import { FiX } from 'react-icons/fi';
 
 
 /*
@@ -47,7 +48,35 @@ const MemoizedInputBase = React.forwardRef(({
   useFormControl = false,
   ...props
 }, ref) => {
-  const controlledValue = value ?? data
+   const controlledValue = value ?? data
+
+  // ★ YE BLOCK ADD KARO — abhi missing tha
+  const [tagInput, setTagInput] = React.useState('')
+
+  const tags = Array.isArray(controlledValue)
+    ? controlledValue
+    : (controlledValue ? String(controlledValue).split(',').map(s => s.trim()).filter(Boolean) : [])
+
+  const commitTag = () => {
+    const trimmed = tagInput.trim()
+    if (!trimmed || tags.includes(trimmed)) { setTagInput(''); return }
+    onChange?.({ target: { name, value: [...tags, trimmed] } })
+    setTagInput('')
+  }
+
+  const removeTag = (idx) => {
+    onChange?.({ target: { name, value: tags.filter((_, i) => i !== idx) } })
+  }
+
+  const handleTagKeyDown = (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault()
+      commitTag()
+    } else if (e.key === 'Backspace' && !tagInput && tags.length > 0) {
+      removeTag(tags.length - 1)
+    }
+  }
+
   const shouldWrap = useFormControl || !!label || !!isMultiple || !!error
 
   if (!shouldWrap && !isMultiple) {
@@ -81,31 +110,60 @@ const MemoizedInputBase = React.forwardRef(({
           ) : void 0
         }
         {
-          isMultiple ? (
-            <Flex boxShadow={isInvalid ? '0 0 0 1.5px #EE5D50' : void 0} w='inherit' overflowY='auto' borderRadius='12px' opacity={disabled ? 0.5 : 1} bg={bg} color={color}>
-              <Input
-                style={{ 'boxShadow': isInvalid ? '0 0 0 1.5px #EE5D50' : void 0, color, 'border': 'none' }}
-                placeholder={placeholder}
-                _placeholder={{ 'color': color ?? '#000' }}
-                value={Array.isArray(controlledValue) ? controlledValue.join(', ') : (controlledValue ?? '')}
-                name={name}
+         isMultiple ? (
+              <Flex
+                // className='rti--container'
+                boxShadow={isInvalid ? '0 0 0 1.5px #EE5D50' : void 0}
                 w='inherit'
-                minH='30px'
+                wrap='wrap'
+                align='center'
+                overflowY='auto'
                 borderRadius='12px'
-                onChange={(e) => {
-                  const items = String(e.target.value || '')
-                    .split(',')
-                    .map((item) => item.trim())
-                    .filter(Boolean)
-                  onChange?.({ target: { name, value: items } })
-                }}
-                type='text'
+                opacity={disabled ? 0.5 : 1}
                 bg={bg}
-                disabled={disabled}
-                {...props}
-              />
-            </Flex>
-          ) : (
+                color={color}
+                px={2}
+                py={1}
+              >
+                {tags.map((tag, idx) => (
+                  <Flex key={`${tag}-${idx}`} className='rti--tag' align='center'>
+                    <Text as='span' noOfLines={1}>{tag}</Text>
+                    {!disabled && (
+                      <Box
+                        as='button'
+                        type='button'
+                        display='flex'
+                        alignItems='center'
+                        ml='6px'
+                        cursor='pointer'
+                        onClick={() => removeTag(idx)}
+                        aria-label={`Remove ${tag}`}
+                      >
+                        <FiX size={14} />
+                      </Box>
+                    )}
+                  </Flex>
+                ))}
+                <Input
+                  className='rti--input'
+                  style={{ color, border: 'none', boxShadow: 'none' }}
+                  placeholder={tags.length === 0 ? placeholder : ''}
+                  _placeholder={{ 'color': color ?? '#837d7d' }}
+                  value={tagInput}
+                  name={name}
+                  flex='1'
+                  minW='80px'
+                  minH='24px'
+                  onChange={(e) => setTagInput(e.target.value)}
+                  onKeyDown={handleTagKeyDown}
+                  onBlur={commitTag}
+                  type='text'
+                  bg='transparent'
+                  disabled={disabled}
+                  {...props}
+                />
+              </Flex>
+            )  : (
             <Flex w='inherit' position='relative'>
               <Input
                 style={{ 'boxShadow': isInvalid ? '0 0 0 1.5px #EE5D50' : void 0, color, 'border': 'none' }}

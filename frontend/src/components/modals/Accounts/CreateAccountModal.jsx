@@ -2720,49 +2720,30 @@ createDraftBaselineRef.current = { ...baseFormData, documents: [] };
                                 </FormControl>
 
                                 <FormControl isRequired>
-                                  <FormLabel
-                                    fontSize="xs"
-                                    fontWeight="600"
-                                    color="gray.500"
-                                    mb={2}
-                                  >
-                                    Auth Value
-                                  </FormLabel>
-                                  <Input
-                                    value={
-                                      Array.isArray(
-                                        formData.customerauthenticationValue,
-                                      )
-                                        ? formData.customerauthenticationValue.join(
-                                            ", ",
-                                          )
-                                        : formData.customerauthenticationValue
-                                    }
-                                    onChange={(e) =>
-                                      setFormData((fd) => ({
-                                        ...fd,
-                                        customerauthenticationValue:
-                                          e.target.value,
-                                      }))
-                                    }
-                                    placeholder={
-                                      formData.customerauthenticationType ===
-                                      "ip"
-                                        ? "192.168.1.1, 192.168.1.2"
-                                        : "Value 1, Value 2"
-                                    }
-                                    isDisabled={isViewMode}
-                                    // bg="white"
-                                    _dark={{ bg: "gray.800" }}
-                                  />
-                                  <FormHelperText>
-                                    Comma-separated{" "}
-                                    {formData.customerauthenticationType ===
-                                    "ip"
-                                      ? "IP addresses"
-                                      : "values"}
-                                  </FormHelperText>
-                                </FormControl>
+  <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>
+    Auth Value
+  </FormLabel>
+  <Input
+    isMultiple
+    value={formData.customerauthenticationValue}   // ← seedha array pass karo, join mat karo
+    onChange={(e) =>
+      setFormData((fd) => ({
+        ...fd,
+        customerauthenticationValue: e.target.value,   // ← ab ye already array hai (tag UI se)
+      }))
+    }
+    placeholder={
+      formData.customerauthenticationType === "ip"
+        ? "Type an IP and press Enter"
+        : "Type a value and press Enter"
+    }
+    isDisabled={isViewMode}
+    _dark={{ bg: "gray.800" }}
+  />
+  <FormHelperText>
+    Press Enter to add each {formData.customerauthenticationType === "ip" ? "IP address" : "value"}
+  </FormHelperText>
+</FormControl>
                               </VStack>
                             </Box>
                           )}
@@ -2831,46 +2812,30 @@ createDraftBaselineRef.current = { ...baseFormData, documents: [] };
                                   </FormHelperText>
                                 </FormControl>
 
-                                <FormControl isRequired>
-                                  <FormLabel
-                                    fontSize="xs"
-                                    fontWeight="600"
-                                    color="gray.500"
-                                    mb={2}
-                                  >
-                                    Auth Value
-                                  </FormLabel>
-                                  <Input
-                                    value={
-                                      Array.isArray(
-                                        formData.vendorauthenticationValue,
-                                      )
-                                        ? formData.vendorauthenticationValue.join(
-                                            ", ",
-                                          )
-                                        : formData.vendorauthenticationValue
-                                    }
-                                    onChange={(e) =>
-                                      setFormData((fd) => ({
-                                        ...fd,
-                                        vendorauthenticationValue:
-                                          e.target.value,
-                                      }))
-                                    }
-                                    placeholder={
-                                      formData.vendorauthenticationType === "ip"
-                                        ? "192.168.1.1, 192.168.1.2"
-                                        : "Value 1, Value 2"
-                                    }
-                                    isDisabled={isViewMode}
-                                  />
-                                  <FormHelperText>
-                                    Comma-separated{" "}
-                                    {formData.vendorauthenticationType === "ip"
-                                      ? "IP addresses"
-                                      : "values"}
-                                  </FormHelperText>
-                                </FormControl>
+                               <FormControl isRequired>
+  <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>
+    Auth Value
+  </FormLabel>
+  <Input
+    isMultiple
+    value={formData.vendorauthenticationValue}
+    onChange={(e) =>
+      setFormData((fd) => ({
+        ...fd,
+        vendorauthenticationValue: e.target.value,
+      }))
+    }
+    placeholder={
+      formData.vendorauthenticationType === "ip"
+        ? "Type an IP and press Enter"
+        : "Type a value and press Enter"
+    }
+    isDisabled={isViewMode}
+  />
+  <FormHelperText>
+    Press Enter to add each {formData.vendorauthenticationType === "ip" ? "IP address" : "value"}
+  </FormHelperText>
+</FormControl>
                               </VStack>
                             </Box>
                           )}

@@ -24,6 +24,8 @@ import {
   FiDownload,
   FiArrowDown,
   FiArrowUp,
+  FiPrinter,
+  FiPlus,
 } from "react-icons/fi";
 import DataTable from "../components/DataTable";
 import TopupModal from "../components/modals/Payments/RecordPaymentModal";
@@ -36,6 +38,7 @@ import {
 } from "../utils/api";
 import { format } from "date-fns";
 import { formatDate } from "../utils/formatDate";
+import ActionButton from "../components/Button";
 
 const Payments = () => {
   const [payments, setPayments] = useState([]);
@@ -312,7 +315,7 @@ const Payments = () => {
           description="Manage and track inbound and outbound payments"
           rightContent={
             <Flex gap={3}>
-              <Button
+              {/* <Button
                 leftIcon={<FiDownload />}
                 variant="solid"
                 size="sm"
@@ -329,7 +332,9 @@ const Payments = () => {
                 onClick={handleOpenPaymentModal}
               >
                 Record Payment
-              </Button>
+              </Button> */}
+              <ActionButton color="purple" leftIcon={<FiPrinter/>} onClick={handleExport} disabled={payments.length === 0}>Download Sheet</ActionButton>
+              <ActionButton color="blue" leftIcon={<FiDollarSign/>} onClick={handleOpenPaymentModal}>Record Payment</ActionButton>
             </Flex>
           }
         />

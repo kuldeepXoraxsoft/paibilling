@@ -1883,3 +1883,49 @@ export const fetchRateHistory = async (accountId, areaPrefix, { trunk, rateType 
     throw error;
   }
 };
+
+export const bulkPatchCustomerRatesCommon = async (
+  rateIds,
+  fields,
+  effectiveDate,
+  rateType = "customer",
+) => {
+  try {
+    return await fetchWithTokenRefresh(`${API_BASE_URL}/${RATE_BASE(rateType)}/rate/bulk`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ rateIds, updatedFields: fields, effectiveDate }),
+    });
+  } catch (error) {
+    console.error(`Error bulk-common patching ${rateType} rates:`, error);
+    throw error;
+  }
+};
+
+export const downloadSampleFile = async (rateType = "customer") => {
+  try {
+    const response = await fetch(`${API_BASE_URL}/${RATE_BASE(rateType)}/sample`, {
+      headers: getAuthHeaders(),
+    });
+ 
+    if (!response.ok) {
+      const body = await response.json().catch(() => ({ error: "Failed to download sample sheet" }));
+      const err = new Error(body?.error || `HTTP error! status: ${response.status}`);
+      err.status = response.status;
+      throw err;
+    }
+ 
+    const blob = await response.blob();
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "rate_upload_sample.xlsx";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.URL.revokeObjectURL(url);
+  } catch (error) {
+    console.error("Error downloading sample sheet:", error);
+    throw error;
+  }
+};

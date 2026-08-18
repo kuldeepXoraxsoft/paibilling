@@ -1003,13 +1003,11 @@ const Invoices = () => {
             )}
             <Menu>
               <MenuButton
+               minW={"100px"} size="sm" border="1px solid" borderColor="blue.500" bg="blue.100"
+                      _hover={{ bg: "blue.200" }} borderRadius="8px" color="blue.700" fontWeight={600}
                 as={Button}
                 leftIcon={<FiPlus />}
                 borderRadius="md"
-                colorScheme="green"
-                size="sm"
-                px={2}
-                _hover={{ transform: "translateY(-2px)", boxShadow: "lg" }}
                 transition="all 0.2s"
               >
                 Generate Invoice

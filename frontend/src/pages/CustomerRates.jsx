@@ -79,6 +79,8 @@ import {
   fetchUsers,
   fetchRateHistory,
   exportCustomerRates,
+  bulkPatchCustomerRatesCommon,
+  downloadSampleFile,
 } from "../utils/api";
 import { formatDate } from "../utils/formatDate";
 
@@ -217,9 +219,11 @@ const CustomerRates = () => {
     dir: "asc",
   });
   const [editingRows, setEditingRows] = useState([]);
+  const [editApplyMode, setEditApplyMode] = useState("individual"); 
   const [sendingEmail, setSendingEmail] = useState(false);
   const [showEmailModal, setShowEmailModal] = useState(false);
   const [customerSearchText, setCustomerSearchText] = useState("");
+  const [ downloadingSample, setDownloadingSample] = useState(false);
 
   // ── Row-selection state ────────────────────────────────────────────────
   const [selectedRateIds, setSelectedRateIds] = useState([]);
@@ -544,8 +548,9 @@ const handleAddRate = async (formValues, confirmOverride = false) => {
   }
 };
 
-  const handleEditRow = useCallback(
+ const handleEditRow = useCallback(
     (row) => {
+      setEditApplyMode("individual");   // ← add karo
       setEditingRows([row]);
       onEditOpen();
     },
@@ -811,17 +816,69 @@ const handleAddRate = async (formValues, confirmOverride = false) => {
     });
   }, [rates, sortConfig]);
 
+
+
   const handleBulkEditClick = useCallback(() => {
-    if (selectedRateIds.length === 0) {
-      notify("warning", "No rates selected.");
-      return;
+  if (selectedRateIds.length === 0) {
+    notify("warning", "No rates selected.");
+    return;
+  }
+  const rowsToEdit = sortedRates.filter((r) => selectedRateIds.includes(r.id));
+  setEditApplyMode("individual");   // ← add karo
+  setEditingRows(rowsToEdit);
+  onEditOpen();
+}, [selectedRateIds, sortedRates, onEditOpen]);
+
+// ★ NAYA — same rate/increments/date sabhi selected rows pe ek saath
+const handleBulkCommonEditClick = useCallback(() => {
+  if (selectedRateIds.length === 0) {
+    notify("warning", "No rates selected.");
+    return;
+  }
+  const rowsToEdit = sortedRates.filter((r) => selectedRateIds.includes(r.id));
+  setEditApplyMode("common");
+  setEditingRows(rowsToEdit);
+  onEditOpen();
+}, [selectedRateIds, sortedRates, onEditOpen]);
+
+// ★ NAYA — common bulk save handler
+const handleBulkCommonSave = async ({ rateIds, fields, effectiveDate }) => {
+  try {
+    setLoading(true);
+    const result = await bulkPatchCustomerRatesCommon(rateIds, fields, effectiveDate, rateType);
+
+    await loadCustomerRates(page, searchFilter);
+    onEditClose();
+    setEditingRows([]);
+    setSelectedRateIds([]);
+
+    const failedCount = result?.failedIds?.length || 0;
+    if (failedCount > 0) {
+      const detail = buildFailureMessage(result.failures);
+      notify(
+        "warning",
+        `${result.updatedCount ?? 0} rate(s) updated, ${failedCount} failed: ${detail}`,
+      );
+    } else {
+      notify("success", result?.message || "Rates updated successfully.");
     }
-    const rowsToEdit = sortedRates.filter((r) =>
-      selectedRateIds.includes(r.id),
-    );
-    setEditingRows(rowsToEdit);
-    onEditOpen();
-  }, [selectedRateIds, sortedRates, onEditOpen]);
+  } catch (error) {
+    notify("error", `Failed to bulk update: ${error.message}`);
+  } finally {
+    setLoading(false);
+  }
+};
+
+const handleDownloadSample = async () => {
+  try {
+    setDownloadingSample(true);
+    await downloadSampleFile(rateType);
+  } catch (error) {
+    notify("error", `Failed to download sample sheet: ${error.message}`);
+  } finally {
+    setDownloadingSample(false);
+  }
+};
 
   const handleSelectAllRates = useCallback(
     (e) =>
@@ -1091,6 +1148,7 @@ const handleAddRate = async (formValues, confirmOverride = false) => {
     handleRowSelectRate,
     handleEditRow,
     handleDeleteClick,
+    handleShowHistory,
     activeView,
     hasPastBillingCycleChanges,
     hasFutureBillingCycleChanges,
@@ -1227,10 +1285,29 @@ const handleAddRate = async (formValues, confirmOverride = false) => {
                            gap={3}
                            mt={{ base: 1, sm: 0 }}
                          >
+
+            <Button
+              minW={"120px"}
+              w={"150px"}
+              size="sm"
+              border="1px solid"
+              borderColor="purple.500"
+              bg="purple.100"
+              _hover={{ bg: "purple.200" }}
+              borderRadius="8px"
+              color="purple.700"
+              fontWeight={600}
+              leftIcon={<Icon as={FiPrinter} color="purple.500" />}
+              onClick={handleDownloadSample}
+              isLoading={downloadingSample}
+              loadingText="Downloading..."
+            >
+              Sample sheet
+            </Button>
             <Button
               leftIcon={<FiRefreshCw />}
               w={ "140px" }
-              minW={{ xl: "140px" }}
+              minW={{ md: "100px" }}
               size="sm"
               border="1px solid"
               borderColor="green.500"
@@ -1262,7 +1339,7 @@ const handleAddRate = async (formValues, confirmOverride = false) => {
             wrap="wrap"
             gridColumn={{ base: 2, md: 6 }}
           >
-           <Button leftIcon={<FiPlus/>} minW="100px" size="sm" fontWeight={600}
+           <Button leftIcon={<FiPlus/>} minW="90px" size="sm" fontWeight={600}
               border="1px solid" borderColor="gray.400" bg="gray.100"
               _hover={{ bg: "blue.50", borderColor: "blue.400", color: "blue.700" }}
               borderRadius="8px" color="gray.700"
@@ -1274,7 +1351,7 @@ const handleAddRate = async (formValues, confirmOverride = false) => {
            
             <Button
               leftIcon={<FiUploadCloud />}
-              minW="170px" size="sm" fontWeight={600}
+              minW="150px" size="sm" fontWeight={600}
               border="1px solid" borderColor="gray.400" bg="gray.100"
               _hover={{ bg: "blue.50", borderColor: "blue.400", color: "blue.700" }}
               borderRadius="8px" color="gray.700"
@@ -1305,7 +1382,7 @@ const handleAddRate = async (formValues, confirmOverride = false) => {
 
             {rateType === "customer" && (
               <Button
-                minW={"120px"}
+                minW={"100px"}
                 w={"120px"}
                 size="sm"
                 fontWeight={600}
@@ -1368,8 +1445,8 @@ const handleAddRate = async (formValues, confirmOverride = false) => {
                   {selectedRateIds.length > 0 && (
                     <HStack spacing={2} flexShrink={0}>
                       <Button
-                        minW={{ base: "auto", lg: "120px" }}
-                        px={{ base: 3, lg: 4 }}
+                        minW={{ base: "auto", lg: "100px" }}
+                        px={2}
                         size="sm"
                         border="1px solid"
                         borderColor="blue.500"
@@ -1383,9 +1460,26 @@ const handleAddRate = async (formValues, confirmOverride = false) => {
                       >
                         Edit ( {selectedRateIds.length} )
                       </Button>
+
+                       <Button
+                        minW={{ base: "auto", lg: "140px" }}
+                        px={2}
+                        size="sm"
+                        border="1px solid"
+                        borderColor="teal.500"
+                        bg="teal.100"
+                        fontWeight={600}
+                        _hover={{ bg: "teal.200" }}
+                        borderRadius="8px"
+                        color="teal.700"
+                        leftIcon={<FiEdit2 />}
+                        onClick={handleBulkCommonEditClick}
+                      >
+                        Bulk Update ( {selectedRateIds.length} )
+                      </Button>
                       <Button
                         minW={{ base: "auto", lg: "120px" }}
-                        px={{ base: 3, lg: 4 }}
+                        px={{ base: 2, lg: 2 }}
                         size="sm"
                         fontWeight={600}
                         border="1px solid"
@@ -1543,7 +1637,9 @@ const handleAddRate = async (formValues, confirmOverride = false) => {
         onClose={onEditClose}
         loading={loading}
         rows={editingRows}
+        applyMode={editApplyMode}       // ← add karo
         onSave={handleSaveEdit}
+        onBulkSave={handleBulkCommonSave}   // ← add karo
       />
       <EmailRecipientsModal
         isOpen={showEmailModal}

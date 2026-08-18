@@ -146,7 +146,7 @@ const TopupModal = ({ isOpen, onClose, account, onTopupSuccess, customers = [] }
         {/* Header */}
         <ModalHeader bg="blue.500" color="white" borderTopRadius="md" pr={12}>
           <Stack spacing={1}>
-            <Heading size="md">Record Payment</Heading>
+            <Heading fontWeight={600} size="md">Record Payment</Heading>
             {activeAccount && (
               <Stack
                 direction={{ base: "column", md: "row" }}
