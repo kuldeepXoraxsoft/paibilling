@@ -2,8 +2,8 @@
 
 const { Op } = require("sequelize");
 const RateUploadHistory = require("../models/RateUploadHistory");
-const { deleteIfOrphaned } = require("../utils/rateSheetStorage");
-const logger = require("../utils/logger");
+const { deleteIfOrphaned } = require("./rateSheetStorage");
+const logger = require("./logger");
 
 const RETENTION_DAYS = parseInt(process.env.RATE_SHEET_RETENTION_DAYS || "180", 10);
 
