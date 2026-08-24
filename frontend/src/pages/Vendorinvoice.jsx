@@ -112,6 +112,7 @@ import {
   FiCheckCircle,
 } from "react-icons/fi";
 import ActionButton from "../components/Button";
+import LineTabs from "../components/LineTabs";
 
 const CURRENCY = ["USD", "EUR", "GBP", "INR", "AED", "SGD"];
 const fmtBytes = (b) => {
@@ -1674,9 +1675,6 @@ const UploadTab = ({ onViewInvoices, onSuccess, vendorRefreshToken }) => {
     }
   };
 
-  // ── FIX: Accept the specific action being triggered so we can set
-  //         submittingAction to exactly that value, letting each button
-  //         independently show its own spinner without affecting the other.
   const handleSubmit = async (disputeAction) => {
     const e = validate();
     if (Object.keys(e).length) {
@@ -2352,62 +2350,6 @@ const UploadTab = ({ onViewInvoices, onSuccess, vendorRefreshToken }) => {
                     {errors.grandTotal}
                   </FormErrorMessage>
                 </FormControl>
-                {/* <FormControl isInvalid={!!errors.totalSeconds}>
-                  <FormLabel fontSize="sm" color={label} fontWeight="500">
-                    Total Seconds (Usage)
-                    <Tooltip fontColor="gray.400" borderRadius="8px"
-              bg={"blue.200"}
-                      label="Sum of all call durations in seconds as reported by the vendor"
-                      placement="top"
-                    >
-                      <Box
-                        as="span"
-                        ml={1.5}
-                        color="gray.400"
-                        display="inline-flex"
-                        verticalAlign="middle"
-                      >
-                        <FiAlertTriangle />
-                      </Box>
-                    </Tooltip>
-                  </FormLabel>
-                  <InputGroup size="sm">
-                    <InputLeftElement pointerEvents="none" color="gray.400">
-                      <FiClock />
-                    </InputLeftElement>
-                    <Input
-                      pl={10}
-                      type="number"
-                      min={0}
-                      placeholder="e.g. 3600000"
-                      value={form.totalSeconds}
-                      onChange={(e) =>
-                        handleField("totalSeconds", e.target.value)
-                      }
-                      borderColor={border}
-                      fontSize="sm"
-                      _focus={{
-                        borderColor: "blue.400",
-                        boxShadow: "0 0 0 1px var(--chakra-colors-blue-400)",
-                      }}
-                    />
-                  </InputGroup>
-                  {form.totalSeconds &&
-                    !isNaN(form.totalSeconds) &&
-                    +form.totalSeconds > 0 && (
-                      <Text
-                        fontSize="xs"
-                        color="teal.600"
-                        mt={1}
-                        fontWeight="500"
-                      >
-                        ≈ {fmtSeconds(+form.totalSeconds)}
-                      </Text>
-                    )}
-                  <FormErrorMessage fontSize="xs">
-                    {errors.totalSeconds}
-                  </FormErrorMessage>
-                </FormControl> */}
               </SimpleGrid>
             </CardBody>
           </Card>
@@ -2675,16 +2617,13 @@ const UploadTab = ({ onViewInvoices, onSuccess, vendorRefreshToken }) => {
 export default function VendorInvoicePage() {
   const [activeTab, setActiveTab] = useState(0); // 0 = Invoices, 1 = Upload
   const [vendorRefreshToken, setVendorRefreshToken] = useState(0);
-  const border = useColorModeValue("gray.200", "gray.700");
-  const cardBg = useColorModeValue("white", "gray.800");
-
   const refreshVendorData = useCallback(() => {
     setVendorRefreshToken((value) => value + 1);
   }, []);
 
   const tabs = [
-    { label: "Invoices", icon: FiFile, index: 0 },
-    { label: "Upload Invoice", icon: FiUploadCloud, index: 1 },
+    { label: "Invoices", icon: FiFile, id: 0 },
+    { label: "Upload Invoice", icon: FiUploadCloud, id: 1 },
   ];
 
   return (
@@ -2694,46 +2633,12 @@ export default function VendorInvoicePage() {
         title="Vendor Invoices"
         description="Manage and upload vendor usage invoices"
       />
-
-      {/* Custom Tab Bar */}
-      <Box
-        bg={cardBg}
-        border="1px"
-        borderColor={border}
-        borderRadius="12px"
-        p={1}
-        display="inline-flex"
-        mb={{ base: 4, md: 4 }}
+      <LineTabs
         mt={4}
-        boxShadow="0 1px 4px rgba(0,0,0,0.05)"
-      >
-        {tabs.map((tab) => {
-          const isActive = activeTab === tab.index;
-          return (
-            <Flex
-              key={tab.index}
-              align="center"
-              gap={2}
-              px={5}
-              py={2}
-              borderRadius="9px"
-              cursor="pointer"
-              fontWeight={isActive ? "600" : "500"}
-              fontSize="14px"
-              color={isActive ? "white" : "gray.500"}
-              bg={isActive ? "blue.500" : "transparent"}
-              boxShadow={isActive ? "0 2px 8px rgba(49,130,206,0.35)" : "none"}
-              transition="all 0.2s"
-              onClick={() => setActiveTab(tab.index)}
-              _hover={!isActive ? { bg: "gray.100", color: "gray.700" } : {}}
-              userSelect="none"
-            >
-              <Box as={tab.icon} boxSize="15px" />
-              {tab.label}
-            </Flex>
-          );
-        })}
-      </Box>
+        tabs={tabs}
+        activeTab={activeTab}
+        onChange={setActiveTab} 
+      />
 
       {/* Tab Content */}
       {activeTab === 0 && (

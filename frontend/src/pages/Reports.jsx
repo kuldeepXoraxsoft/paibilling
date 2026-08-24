@@ -184,6 +184,68 @@ import { Globe2, Network, UserRound, Users } from "lucide-react";
   ));
   DatePickerInput.displayName = "DatePickerInput";
 
+  const DEBOUNCE_MS = 500;
+const COUNTRY_FETCH_LIMIT = 50;
+
+// ─── Custom debounce hook ─────────────────────────────────────────────────
+function useDebounced(value, delay = DEBOUNCE_MS) {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const id = setTimeout(() => setDebounced(value), delay);
+    return () => clearTimeout(id);
+  }, [value, delay]);
+  return debounced;
+}
+
+// ─── Debounced server-side country search ──────────────────────────────────
+function useCountrySearch(searchTerm) {
+  const [options, setOptions] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const debouncedTerm = useDebounced(searchTerm);
+
+  useEffect(() => {
+    if (!debouncedTerm.trim()) {
+      setOptions([]);
+      setLoading(false);
+      return;
+    }
+
+    let cancelled = false;
+    setLoading(true);
+
+    fetchCountryCodes({ search: debouncedTerm.trim(), limit: COUNTRY_FETCH_LIMIT })
+      .then((response) => {
+        if (cancelled) return;
+        const rows = Array.isArray(response?.countryCodes) ? response.countryCodes : [];
+        const countryMap = new Map();
+        rows.forEach((row) => {
+          const countryName = String(row.country_name || "").trim();
+          if (!countryName) return;
+          const key = countryName.toLowerCase();
+          const existing = countryMap.get(key) ?? { value: countryName, label: countryName, codes: [] };
+          const code = String(row.code || "").trim();
+          if (code && !existing.codes.includes(code)) existing.codes.push(code);
+          countryMap.set(key, existing);
+        });
+        setOptions(
+          Array.from(countryMap.values()).sort((a, b) => a.label.localeCompare(b.label)),
+        );
+      })
+      .catch(() => {
+        if (!cancelled) setOptions([]);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [debouncedTerm]);
+
+  return { options, loading };
+}
+
   // ─── Formatters ───────────────────────────────────────────────────────────────
 
   const formatCurrency = (value, fractionDigits = 4) => {
@@ -820,8 +882,9 @@ import { Globe2, Network, UserRound, Users } from "lucide-react";
     const [selectedTrunk,         setSelectedTrunk]         = useState("all");
     const [selectedOwner,         setSelectedOwner]         = useState("all");
     const [selectedCountry,       setSelectedCountry]       = useState("all");
-    const [countryOptions,        setCountryOptions]        = useState([]);
-    const [countryLoading,        setCountryLoading]        = useState(false);
+    const [countrySearchTerm, setCountrySearchTerm] = useState("");
+    const [selectedCountryLabel, setSelectedCountryLabel] = useState("");
+    const { options: countryOptions, loading: countryLoading } = useCountrySearch(countrySearchTerm);
     const [missingGatewayTrigger, setMissingGatewayTrigger] = useState(0);
     const [missingGatewayRows, setMissingGatewayRows] = useState([]);
 
@@ -852,6 +915,8 @@ const hasActiveFilters =
   setDestinationBreakdown(false);
   if (user?.role === "admin") setSelectedOwner("all");
   setSelectedCountry("all");
+  setCountrySearchTerm("");        
+  setSelectedCountryLabel(""); 
   setSelectedTrunk("all");
   setIsVendorReport(false);
   setGetDailyReport(false);
@@ -864,7 +929,6 @@ const hasActiveFilters =
 
     useEffect(() => { loadAccounts();       }, []); // eslint-disable-line react-hooks/exhaustive-deps
     useEffect(() => { if (user) loadAccountOwners(); }, [user]); // eslint-disable-line react-hooks/exhaustive-deps
-    useEffect(() => { loadCountryOptions(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
     useEffect(() => { setPage(1); }, [searchTerm, sortConfig, reportData]);
 
     // ── Data loaders ───────────────────────────────────────────────────────────
@@ -908,44 +972,6 @@ const hasActiveFilters =
       }
     }, [toast, user]);
 
-    const loadCountryOptions = useCallback(async () => {
-      setCountryLoading(true);
-      try {
-        const allRows  = [];
-        let pageNumber = 1;
-
-        while (true) {
-          const result = await fetchCountryCodes({ page: pageNumber, limit: 100 });
-          allRows.push(...(result.countryCodes || []));
-          if (!result.totalPages || pageNumber >= result.totalPages) break;
-          pageNumber += 1;
-        }
-
-        const countryMap = new Map();
-        allRows.forEach((row) => {
-          const countryName = String(row.country_name || "").trim();
-          if (!countryName) return;
-          const key      = countryName.toLowerCase();
-          const existing = countryMap.get(key) ?? { value: countryName, label: countryName, codes: new Set() };
-          if (row.code) existing.codes.add(String(row.code).trim());
-          countryMap.set(key, existing);
-        });
-
-        const options = Array.from(countryMap.values())
-          .map((item) => ({
-            value: item.value,
-            label: item.label,
-            codes: Array.from(item.codes).sort((a, b) => a.localeCompare(b, undefined, { numeric: true })),
-          }))
-          .sort((a, b) => a.label.localeCompare(b.label));
-
-        setCountryOptions(options);
-      } catch (error) {
-        toast({ title: "Error loading country list", description: error.message, status: "warning", duration: 4000, isClosable: true });
-      } finally {
-        setCountryLoading(false);
-      }
-    }, [toast]);
 
     // ── Date / time handlers ───────────────────────────────────────────────────
 
@@ -1560,27 +1586,29 @@ const hasActiveFilters =
 
     {/* ── Card 2: Options + filters + actions ─────────────────────── */}
     <ReportControls
-      isAdmin={isAdmin}
-      activeTab={activeTab}
-      isVendorReport={isVendorReport}       setIsVendorReport={setIsVendorReport}
-      getDailyReport={getDailyReport}       setGetDailyReport={setGetDailyReport}
-      selectedAccount={selectedAccount}     setSelectedAccount={setSelectedAccount}
-      DestinationBreakdown={DestinationBreakdown}     setDestinationBreakdown={setDestinationBreakdown}
-      selectedOwner={selectedOwner}         setSelectedOwner={setSelectedOwner}
-      ownerOptions={ownerOptions}
-      selectedCountry={selectedCountry}     setSelectedCountry={setSelectedCountry}
-      countryOptions={countryOptions}       countryLoading={countryLoading}
-      selectedTrunk={selectedTrunk}         setSelectedTrunk={setSelectedTrunk}
-      trunkOptions={trunkOptions}          selectedTrunkLabel={selectedTrunkLabel}
-      accounts={ownerFilteredAccounts}      accountsLoading={accountsLoading}
-      marginThreshold={marginThreshold}     setMarginThreshold={setMarginThreshold}
-      hasActiveFilters={hasActiveFilters}   onClearFilters={handleClearFilters}
-      loading={loading}
-      startDate={dateRange.startDate}       endDate={dateRange.endDate}
-      onGenerate={handleGenerateReport}
-      cardBg={cardBg}
-      ownersLoading={ownersLoading}
-    />
+  isAdmin={isAdmin}
+  activeTab={activeTab}
+  isVendorReport={isVendorReport}       setIsVendorReport={setIsVendorReport}
+  getDailyReport={getDailyReport}       setGetDailyReport={setGetDailyReport}
+  selectedAccount={selectedAccount}     setSelectedAccount={setSelectedAccount}
+  DestinationBreakdown={DestinationBreakdown}     setDestinationBreakdown={setDestinationBreakdown}
+  selectedOwner={selectedOwner}         setSelectedOwner={setSelectedOwner}
+  ownerOptions={ownerOptions}
+  selectedCountry={selectedCountry}     setSelectedCountry={setSelectedCountry}
+  countryOptions={countryOptions}       countryLoading={countryLoading}
+  countrySearchTerm={countrySearchTerm} setCountrySearchTerm={setCountrySearchTerm}    
+  selectedCountryLabel={selectedCountryLabel} setSelectedCountryLabel={setSelectedCountryLabel}  
+  selectedTrunk={selectedTrunk}         setSelectedTrunk={setSelectedTrunk}
+  trunkOptions={trunkOptions}          selectedTrunkLabel={selectedTrunkLabel}
+  accounts={ownerFilteredAccounts}      accountsLoading={accountsLoading}
+  marginThreshold={marginThreshold}     setMarginThreshold={setMarginThreshold}
+  hasActiveFilters={hasActiveFilters}   onClearFilters={handleClearFilters}
+  loading={loading}
+  startDate={dateRange.startDate}       endDate={dateRange.endDate}
+  onGenerate={handleGenerateReport}
+  cardBg={cardBg}
+  ownersLoading={ownersLoading}
+/>
 
           {activeTab === 6 ? (
             /* ── Missing Gateways ─────────────────────────────────────────────── */
@@ -1693,6 +1721,8 @@ const hasActiveFilters =
     DestinationBreakdown, setDestinationBreakdown,
     selectedOwner, setSelectedOwner, ownerOptions,
     selectedCountry, setSelectedCountry, countryOptions, countryLoading,
+    countrySearchTerm, setCountrySearchTerm,           
+    selectedCountryLabel, setSelectedCountryLabel,
     selectedTrunk, setSelectedTrunk,
     trunkOptions, 
     accounts, accountsLoading, ownersLoading,
@@ -1943,15 +1973,44 @@ const hasActiveFilters =
                   </Select>
                 </FormControl>
 
-                <CountrySearchSelect
-                  icon={<Globe2 size={13}/>}
-                  label="Country"
-                  value={selectedCountry}
-                  options={countryOptions}
-                  onChange={setSelectedCountry}
-                  placeholder={countryLoading ? "Loading countries…" : "All countries"}
-                  loading={countryLoading || loading}
-                />
+                <FormControl maxW={{ base: "100%", lg: "260px" }}>
+  <FormLabel fontSize="xs" fontWeight="500" color="gray.500" mb={2}
+    display="flex" alignItems="center" gap={1}>
+    <Globe2 size={13} />Country
+  </FormLabel>
+  <SearchSelect
+    name="countrySearch"
+    placeholder={countryLoading ? "Searching…" : "Type to search country..."}
+    bg="gray.100"
+    disabled={loading}
+    data={selectedCountry === "all" ? "" : selectedCountryLabel}
+    options={[
+      "All Countries",
+      ...countryOptions.map((c) =>
+        c.codes?.length ? `${c.label} (${c.codes.join(", ")})` : c.label,
+      ),
+    ]}
+    onChange={(e) => setCountrySearchTerm(e.target.value)}
+    onSelect={(e) => {
+      const label = e.target.value;
+      if (label === "All Countries" || !label) {
+        setSelectedCountry("all");
+        setSelectedCountryLabel("");
+        return;
+      }
+      const match = countryOptions.find((c) => {
+        const formatted = c.codes?.length ? `${c.label} (${c.codes.join(", ")})` : c.label;
+        return formatted === label;
+      });
+      if (match) {
+        setSelectedCountry(match.value);
+        setSelectedCountryLabel(
+          match.codes?.length ? `${match.label} (${match.codes.join(", ")})` : match.label,
+        );
+      }
+    }}
+  />
+</FormControl>
               </Grid>
 
               <Divider />

@@ -36,6 +36,8 @@ const RAW_ALIASES = {
     "EffectiveDate",
     "effective date",
     "effdate",
+    "Date",
+    "date",
     "eff date",
     "EffDate",
     "startdate",

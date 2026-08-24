@@ -56,6 +56,7 @@ import {
   fetchUsers,
 } from "../utils/api";
 import { useAuth } from "../context/AuthContext";
+import ActionButton from "../components/Button";
 
 // ─── constants ───
 
@@ -485,18 +486,15 @@ const Accounts = () => {
           rightContent={
             <Flex align={{ base: "start", md: "center" }} direction="row" gap={2} w={{ base: "auto", md: "auto" }}>
               {isAdmin && (
-                <Button minW={"100px"} size="sm" border="1px solid" borderColor="blue.500" bg="blue.100"
-                      _hover={{ bg: "blue.200" }} borderRadius="8px" color="blue.700" fontWeight={600} leftIcon={<FiCloud/>}
-                  onClick={() => setIsBulkUploadModalOpen(true)} isDisabled>
+                <ActionButton leftIcon={<FiCloud/>}
+                  onClick={() => setIsBulkUploadModalOpen(true)} disabled>
                   Bulk Upload
-                </Button>
+                </ActionButton>
               )}
-              <Button minW={"100px"} size="sm" border="1px solid" borderColor="blue.500" bg="blue.100"
-                      _hover={{ bg: "blue.200" }} borderRadius="8px" color="blue.700" fontWeight={600}
-                      leftIcon={<Icon as={FiPlus} color="blue.500" />}
+              <ActionButton color={"blue"} leftIcon={<Icon as={FiPlus}  />}
                 onClick={handleAddNew} size="sm">
                 Add Account
-              </Button>
+              </ActionButton>
             </Flex>
           }
         />

@@ -115,6 +115,8 @@ function mapRowToCDR(row, sourceTag, opts = {}) {
     calleeareacode:       row.calleeareacode               ?? null,
     starttime:            row.starttime?.toString()        ?? null,
     stoptime:             row.stoptime?.toString()         ?? null,
+    starttime_ms:         row.starttime                    ?? null,
+    stoptime_ms:          row.stoptime                     ?? null,
     feetime:              row.feetime                      ?? 0,
     agentfeetime:         row.agentfeetime                 ?? 0,
     suitefeetime:         row.suitefeetime                 ?? 0,

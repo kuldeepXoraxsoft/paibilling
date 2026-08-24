@@ -48,6 +48,7 @@ import { FiEdit,FiTrash2, FiMail, FiSave, FiCheckCircle } from "react-icons/fi";
 import { FiRotateCcw, FiUser, FiPlus, FiSearch, FiRefreshCw, FiMoreVertical, FiUsers, FiAlertTriangle } from "react-icons/fi";
 import { Icon } from "lucide-react";
 import ActionButton from "../components/Button";
+import LineTabs from "../components/LineTabs";
 
 
 // ── Inline SVG Icons ──────────────────────────────────────────
@@ -518,30 +519,6 @@ const AddUserTab = ({ onSuccess, editingUser, onCancel }) => {
 
         {/* RIGHT */}
         <VStack spacing={3} align="stretch">
-          {/* Settings */}
-          {/* <Card bg={cardBg} border="1px" borderColor={borderColor} shadow="sm">
-            <CardHeader pb={2}><Heading size="sm" color="gray.800">Account Settings</Heading></CardHeader>
-            <CardBody pt={0}>
-              <VStack spacing={4} align="stretch">
-                {[
-                  { label: "Active Account",      sub: "Allow login immediately",    field: "isActive",     scheme: "green"  },
-                  { label: "Send Welcome Email",  sub: "With login credentials",      field: "sendWelcome",  scheme: "blue"   },
-                  { label: "Require MFA",         sub: "2-factor authentication",     field: "mfaRequired",  scheme: "purple" },
-                ].map(({ label, sub, field, scheme }, idx, arr) => (
-                  <Flex key={field} justify="space-between" align="center" py={2}
-                    borderBottom={idx < arr.length - 1 ? "1px" : "none"} borderColor={borderColor}>
-                    <Box>
-                      <Text fontSize="sm" fontWeight="500" color="gray.700">{label}</Text>
-                      <Text fontSize="xs" color="gray.400">{sub}</Text>
-                    </Box>
-                    <Switch colorScheme={scheme} isChecked={form[field]}
-                      onChange={e => handleChange(field, e.target.checked)} />
-                  </Flex>
-                ))}
-              </VStack>
-            </CardBody>
-          </Card> */}
-
           {/* Preview */}
           <Card bg={cardBg} border="1px" borderColor={borderColor} shadow="sm">
             <CardHeader pb={2}><Heading size="sm" color="gray.800">User Preview</Heading></CardHeader>
@@ -598,20 +575,18 @@ const AddUserTab = ({ onSuccess, editingUser, onCancel }) => {
 
 // ── Main Page ─────────────────────────────────────────────────
 export default function AddUser() {
-  const [activeTab, setActiveTab]       = useState(0); // 0 = Users, 1 = Add User
+  const [activeTab, setActiveTab]       = useState(0);
   const [refreshSignal, setRefreshSignal] = useState(0);
   const [editingUser, setEditingUser] = useState(null);
-  const border  = useColorModeValue("gray.200", "gray.700");
-  const cardBg  = useColorModeValue("white", "gray.800");
 
   const tabs = [
-    { label: "Users",    icon: FiUsers, index: 0 },
-    { label: "Add User", icon: FiUser,  index: 1 },
+    { label: "Users",    icon: FiUsers, id: 0 },
+    { label: "Add User", icon: FiUser,  id: 1 },
   ];
 
   const handleUserCreated = () => {
-    setRefreshSignal(s => s + 1); // triggers UsersTab to re-fetch
-    setActiveTab(0);              // switch back to Users tab
+    setRefreshSignal(s => s + 1); 
+    setActiveTab(0);              
   };
 
   return (
@@ -621,27 +596,11 @@ export default function AddUser() {
         description="Manage system users and access permissions"
         mb={4}
       />
-
-      {/* Tab bar */}
-      <Box bg={cardBg} border="1px" borderColor={border} borderRadius="12px"
-        p={1} display="inline-flex" mb={3} boxShadow="0 1px 4px rgba(0,0,0,0.05)">
-        {tabs.map(tab => {
-          const isActive = activeTab === tab.index;
-          return (
-            <Flex key={tab.index} align="center" gap={2} px={5} py={2} borderRadius="9px"
-              cursor="pointer" fontWeight={isActive ? "600" : "500"} fontSize="14px"
-              color={isActive ? "white" : "gray.500"}
-              bg={isActive ? "blue.300" : "transparent"}
-              boxShadow={isActive ? "0 2px 8px rgba(149, 174, 228, 0.35)" : "none"}
-              transition="all 0.2s" onClick={() => setActiveTab(tab.index)}
-              _hover={!isActive ? { bg: "gray.100", color: "gray.700" } : {}}
-              userSelect="none">
-              <Box as={tab.icon} boxSize="15px" />
-              {tab.label}
-            </Flex>
-          );
-        })}
-      </Box>
+      <LineTabs
+       tabs={tabs}
+       activeTab={activeTab}
+       onChange={setActiveTab}
+      />
 
       {/* Tab content */}
       {activeTab === 0 && (

@@ -553,7 +553,7 @@ const AccountExposure = () => {
                 ))}
               </Select>
             </VStack>
-            <ActionButton color="blue" leftIcon={<SearchIcon/>}onClick={handleLoad} disabled={loading||ownersLoading} loading={loading} loadingText={"Loading..."}>Show Exposure</ActionButton>
+            <ActionButton color="blue" leftIcon={<SearchIcon/>} onClick={handleLoad} disabled={loading||ownersLoading} loading={loading} loadingText={"Loading..."}>Show Exposure</ActionButton>
 
             {hasCalculated && !loading && (
               <Text fontSize="13px" color="gray.500">

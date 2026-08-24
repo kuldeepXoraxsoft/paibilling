@@ -192,7 +192,7 @@ const SidebarContent = ({ onClose }) => {
           <Flex p={3} borderRadius="md" textTransform={isActive ? "uppercase" : "none"} color={isActive ? "blue.600" : "gray.500"} fontWeight={isActive ? "600" : "500"}  fontSize="sm"
             alignItems="center" justifyContent="space-between" cursor="pointer" transition="all 0.2s"
             onClick={() => setOpenDropdown(isOpen ? null : item.label)}>
-            <Flex alignItems="center"><Icon as={item.icon} mr={3} />{item.label}</Flex>
+            <Flex alignItems="center"><Icon as={item.icon} mr={3} boxSize={4} strokeWidth={3}  />{item.label}</Flex>
             <Icon as={isOpen ? FiChevronDown : FiChevronRight} boxSize={4} />
           </Flex>
           <Collapse in={isOpen} animateOpacity>
@@ -201,9 +201,14 @@ const SidebarContent = ({ onClose }) => {
                 <ChakraLink as={RouterLink} to={subItem.path} key={subItem.path} p={2} pl={6} borderRadius="md"
                   color={location.pathname === subItem.path ? "blue.600" : "gray.500"} fontSize="sm"
                   fontWeight={location.pathname === subItem.path ? "600" : "500"}  textTransform={location.pathname === subItem.path ? "uppercase" : "none"}
-                  _hover={{ textDecoration: "none" }} display="flex" alignItems="center" transition="all 0.2s"
+                   _hover={{
+    textDecoration: "none",
+    bg: "gray.50",
+    transform: "translateX(4px)",
+    color: "blue.600",
+  }} display="flex" alignItems="center" transition="all 0.2s"
                   onClick={() => handleNavClick(false)}>
-                  <Icon as={subItem.icon} mr={2} boxSize={3.5} />{subItem.label}
+                  <Icon as={subItem.icon} mr={2} boxSize={4}  strokeWidth={3} />{subItem.label}
                 </ChakraLink>
               ))}
             </VStack>
@@ -215,9 +220,14 @@ const SidebarContent = ({ onClose }) => {
       <ChakraLink as={RouterLink} to={item.path} key={item.path} p={3} borderRadius="md"
         color={location.pathname === item.path ? "blue.600" : "gray.500"} fontSize="sm"
         fontWeight={location.pathname === item.path ? "600" : "500"} textTransform={location.pathname === item.path ? "uppercase" : "none"}
-        _hover={{ textDecoration: "none" }} display="flex" alignItems="center" transition="all 0.2s"
+         _hover={{
+    textDecoration: "none",
+    bg: "gray.50",
+    transform: "translateX(4px)",
+    color: "blue.600",
+  }} display="flex" alignItems="center" transition="all 0.2s"
         onClick={() => handleNavClick()}>
-        <Icon as={item.icon} mr={3} />{item.label}
+        <Icon as={item.icon} mr={3} boxSize={4} strokeWidth={3} />{item.label}
       </ChakraLink>
     );
   };

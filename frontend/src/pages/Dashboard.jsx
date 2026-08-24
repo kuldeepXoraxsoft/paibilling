@@ -423,7 +423,7 @@ const Dashboard = () => {
 
           <SimpleGrid
             columns={{ base: 2, sm: 2, lg: 4 }}
-            spacing={4}
+            spacing={{base:2,md:4}}
             mt="-60px"
             zIndex={20}
             px={2}

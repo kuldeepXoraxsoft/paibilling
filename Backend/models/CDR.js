@@ -34,9 +34,20 @@ const CDR = sequelize.define('CDR', {
    // billing and call details
   billingmode: DataTypes.STRING,
   calllevel: DataTypes.STRING,
+
+  //time
   agentfeetime: DataTypes.STRING,
   starttime: DataTypes.STRING,
   stoptime: DataTypes.STRING,
+  starttime_ms: {
+    type: DataTypes.BIGINT,
+    allowNull: true,
+  },
+  stoptime_ms: {
+    type: DataTypes.BIGINT,
+    allowNull: true,
+  },
+
   callerpdd: DataTypes.STRING,
   calleepdd: DataTypes.STRING,
   holdtime: DataTypes.STRING,
@@ -49,7 +60,6 @@ const CDR = sequelize.define('CDR', {
   incomefee: DataTypes.STRING,
   incometax: DataTypes.STRING,
 
-   // account and customer details
   customeraccount: DataTypes.STRING,
   customername: DataTypes.STRING,
   calleeareacode: DataTypes.STRING,

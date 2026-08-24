@@ -8,7 +8,7 @@ import Customers from './pages/Accounts';
 import Invoices from './pages/Invoices';
 import Payments from './pages/Payments';
 import Disputes from './pages/Disputes';
-import Settings from './pages/Settings';
+import Settings from './pages/Settings/Settings';
 import Report from './pages/Reports';
 import LoginPage from './pages/LoginPage';
 import SOAPage from './pages/SOA';
