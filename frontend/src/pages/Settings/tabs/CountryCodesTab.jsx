@@ -355,15 +355,6 @@ const CountryCodesTab = ({ loadNotifications }) => {
     },
   ];
 
-  const tabs = [
-    { id: "1", label: "Countries", icon: FiGlobe },
-    { id: "2", label: "AreaPrefixes", icon: FiMap },
-  ];
-
-  const handleTabChange = (id) => {
-    setActivetab(id);
-  };
-
   return (
     <VStack spacing={5} align="stretch">
       {/* Add single */}
@@ -524,12 +515,11 @@ const CountryCodesTab = ({ loadNotifications }) => {
      </Card>
 
       {/* Table */}
-      <LineTabs mb={0} mt={0} tabs={tabs} activeTab={activetab} onChange={handleTabChange} />
       <Card {...CARD_PROPS}>
         <CardBody px={5} py={5}>
           <HStack justify="space-between" align="center" mb={3}>
             <SectionHeader>
-              {activetab === "1" ? "Country Code Table" : "Area Prefixes table"}
+              Country codes
             </SectionHeader>
             <Button
               size="sm"

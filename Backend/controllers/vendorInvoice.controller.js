@@ -305,7 +305,7 @@ const fetchVendorUsage = async (account, startDate, endDate) => {
       const d = !isNaN(numericDate) ? new Date(numericDate) : new Date(date);
       if (isNaN(d.getTime())) return null;
       d.setUTCHours(hour, isEnd ? 59 : 0, isEnd ? 59 : 0, isEnd ? 999 : 0);
-      return d.getTime().toString();
+      return d.getTime();
     };
 
     const cdrWhere = {

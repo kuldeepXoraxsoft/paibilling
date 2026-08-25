@@ -37,6 +37,7 @@ router.post('/country-codes/upload', handleCountryCodeUpload, settingsController
 router.get('/country-codes', settingsController.getCountryCodes);
 router.post('/country-codes', settingsController.addCountryCode);
 router.delete('/country-codes/:code', settingsController.deleteCountryCode);
+// router.get('/sample', settingsController.downloadSampleSheet);
 
 
 // ─── Test email ─────────────────────────────────────────────────────────────

@@ -56,6 +56,7 @@ const NOTIFICATION_MAP_MAX_SIZE = 1_000;       // crude memory bound for long up
 const CHECKPOINT_KEY  = 'mysql_cdr_last_flowno';
 const DRAINED_KEY     = 'mysql_cdr_table_drained';
 const FLOWNO_SQL_EXPR = 'CAST(flowno AS UNSIGNED)';
+const toMs = (v) => (/^[0-9]+$/.test(String(v || "")) ? Number(v) : null);
 
 // ─── Env helpers ─────────────────────────────────────────────────────────────
 
@@ -113,10 +114,8 @@ function mapRowToCDR(row, sourceTag, opts = {}) {
     calleetogatewaye164:  row.calleetogatewaye164          ?? null,
     calleetype:           row.calleetype                   ?? null,
     calleeareacode:       row.calleeareacode               ?? null,
-    starttime:            row.starttime?.toString()        ?? null,
-    stoptime:             row.stoptime?.toString()         ?? null,
-    starttime_ms:         row.starttime                    ?? null,
-    stoptime_ms:          row.stoptime                     ?? null,
+    starttime:            toMs(row.starttime)                    ?? null,
+    stoptime:             toMs(row.stoptime)                     ?? null,
     feetime:              row.feetime                      ?? 0,
     agentfeetime:         row.agentfeetime                 ?? 0,
     suitefeetime:         row.suitefeetime                 ?? 0,

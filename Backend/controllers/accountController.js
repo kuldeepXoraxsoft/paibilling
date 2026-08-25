@@ -772,8 +772,30 @@ exports.createAccount = async (req, res) => {
     }
     res.status(201).json(account.toJSON ? account.toJSON() : account);
   } catch (err) {
-    res.status(400).json({ error: err.message });
+  if (err.name === "SequelizeUniqueConstraintError") {
+    const fields = err.errors?.map((e) => e.path);
+
+    if (fields?.includes("email")) {
+      return res.status(400).json({
+        error: "Account Email already exists"
+      });
+    }
+
+    if (fields?.includes("accountId")) {
+      return res.status(400).json({
+        error: "Account ID already exists"
+      });
+    }
+
+    return res.status(400).json({
+      error: "A record with the provided unique value already exists"
+    });
   }
+
+  return res.status(400).json({
+    error: err.message
+  });
+}
 };
 
 exports.updateAccount = async (req, res) => {
@@ -831,8 +853,30 @@ exports.updateAccount = async (req, res) => {
     }
     res.json(updated.toJSON ? updated.toJSON() : updated);
   } catch (err) {
-    res.status(400).json({ error: err.message });
+  if (err.name === "SequelizeUniqueConstraintError") {
+    const fields = err.errors?.map((e) => e.path);
+
+    if (fields?.includes("email")) {
+      return res.status(400).json({
+        error: "Account Email already exists"
+      });
+    }
+
+    if (fields?.includes("accountId")) {
+      return res.status(400).json({
+        error: "Account ID already exists"
+      });
+    }
+
+    return res.status(400).json({
+      error: "A record with the provided unique value already exists"
+    });
   }
+
+  return res.status(400).json({
+    error: err.message
+  });
+}
 };
 
 exports.deleteAccount = async (req, res) => {

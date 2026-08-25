@@ -22,39 +22,27 @@ class CustomerRateExcelService {
     const sheet = workbook.addWorksheet("Rate Comparison");
 
     sheet.columns = [
-      { header: "Country", key: "country", width: 20 },
-      { header: "Area Prefix", key: "areaPrefix", width: 14 },
-      { header: "Area Name", key: "areaName", width: 26 },
-      { header: "Old Billing Plan", key: "oldBilling", width: 16 },
-      { header: "New Billing Plan", key: "newBilling", width: 16 },
-      { header: "Old Rate", key: "oldRate", width: 12 },
-      { header: "New Rate", key: "newRate", width: 12 },
-      { header: "Difference", key: "difference", width: 12 },
+      { header: "Destination Name", key: "destinationName", width: 26 },
+      { header: "Code", key: "code", width: 14 },
       { header: "Effective Date", key: "effectiveDate", width: 14 },
-      { header: "Cutoff Date", key: "cutoffDate", width: 14 },
+      { header: "Rate", key: "rate", width: 12 },
       { header: "Status", key: "status", width: 16 },
+      { header: "Billing Increment", key: "billingIncrement", width: 18 },
     ];
 
     sheet.getRow(1).font = { bold: true };
     sheet.getRow(1).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFEEEEEE" } };
 
     const addRow = ({
-      country, areaPrefix, areaName, oldBilling, newBilling, oldRate, newRate,
-      effectiveDate, cutoffDate, status,
+      destinationName, code, effectiveDate, rate, status, billingIncrement,
     }) => {
-      const difference = oldRate != null && newRate != null ? +(newRate - oldRate).toFixed(6) : null;
       const row = sheet.addRow({
-        country: country || "-",
-        areaPrefix: areaPrefix || "-",
-        areaName: areaName || "-",
-        oldBilling: oldBilling || "-",
-        newBilling: newBilling || "-",
-        oldRate: oldRate ?? "-",
-        newRate: newRate ?? "-",
-        difference: difference ?? "-",
+        destinationName: destinationName || "-",
+        code: code || "-",
         effectiveDate: effectiveDate || "-",
-        cutoffDate: cutoffDate || "-",
+        rate: rate ?? "-",
         status,
+        billingIncrement: billingIncrement || "-",
       });
 
       const fill = STATUS_FILL[status];
@@ -64,77 +52,56 @@ class CustomerRateExcelService {
         });
       }
       if (status !== "No Change") {
-        row.getCell("newRate").font = { bold: true };
-        row.getCell("newBilling").font = { bold: true };
+        row.getCell("rate").font = { bold: true };
+        row.getCell("billingIncrement").font = { bold: true };
       }
     };
 
     const billingOf = (row) => `${row.initialIncrement}/${row.subsequentIncrement}`;
 
     for (const entry of comparison) {
-      const { areaPrefix, areaName, destination, current, pending } = entry;
+      const { areaPrefix, destination, current, pending } = entry;
 
       if (pending.length === 0) {
         // Koi pending change nahi — sirf current rate ko "No Change" dikhao.
         if (current) {
           addRow({
-            country: destination,
-            areaPrefix,
-            areaName,
-            oldBilling: billingOf(current),
-            newBilling: billingOf(current),
-            oldRate: Number(current.rate),
-            newRate: Number(current.rate),
+            destinationName: destination,
+            code: areaPrefix,
             effectiveDate: current.effectiveDate,
-            cutoffDate: null,
+            rate: Number(current.rate),
             status: "No Change",
+            billingIncrement: billingOf(current),
           });
         }
         continue;
       }
 
-      // "Current" baseline row nahi dikhani — seedha pehle actual change se shuru,
-      // uska "old" side khud current se aa jaata hai.
-      let previous = current;
       for (const step of pending) {
         if (step.status === "Pending Delete") {
-          // Delete-scheduled rate — ek hi line: kuch actually change nahi hua,
-          // sirf status aur cutoff date dikhana hai.
           addRow({
-            country: destination,
-            areaPrefix,
-            areaName,
-            oldBilling: billingOf(step.row),
-            newBilling: billingOf(step.row),
-            oldRate: Number(step.row.rate),
-            newRate: Number(step.row.rate),
+            destinationName: destination,
+            code: areaPrefix,
             effectiveDate: step.row.effectiveDate,
-            cutoffDate: step.cutoffDate || step.row.cutoffDate || null,
+            rate: Number(step.row.rate),
             status: "Pending Delete",
+            billingIncrement: billingOf(step.row),
           });
-          previous = step.row;
           continue;
         }
 
         addRow({
-          country: destination,
-          areaPrefix,
-          areaName,
-          oldBilling: previous ? billingOf(previous) : "-",
-          newBilling: billingOf(step.row),
-          oldRate: previous ? Number(previous.rate) : null,
-          newRate: Number(step.row.rate),
+          destinationName: destination,
+          code: areaPrefix,
           effectiveDate: step.row.effectiveDate,
-          cutoffDate: null,
+          rate: Number(step.row.rate),
           status: step.status,
+          billingIncrement: billingOf(step.row),
         });
-        previous = step.row;
       }
     }
 
-    sheet.getColumn("oldRate").numFmt = "#,##0.0000";
-    sheet.getColumn("newRate").numFmt = "#,##0.0000";
-    sheet.getColumn("difference").numFmt = "+#,##0.0000;-#,##0.0000;0";
+    sheet.getColumn("rate").numFmt = "#,##0.0000";
 
     return workbook.xlsx.writeBuffer();
   }

@@ -37,13 +37,13 @@ const CDR = sequelize.define('CDR', {
 
   //time
   agentfeetime: DataTypes.STRING,
-  starttime: DataTypes.STRING,
-  stoptime: DataTypes.STRING,
-  starttime_ms: {
+  starttime_old_str: DataTypes.STRING,
+  stoptime_old_str: DataTypes.STRING,
+  starttime: {
     type: DataTypes.BIGINT,
     allowNull: true,
   },
-  stoptime_ms: {
+  stoptime: {
     type: DataTypes.BIGINT,
     allowNull: true,
   },

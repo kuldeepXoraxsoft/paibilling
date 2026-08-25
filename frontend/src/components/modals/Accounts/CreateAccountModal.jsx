@@ -152,7 +152,6 @@ const getFileAccent = (name = "") => {
 };
 
 // ─── Helper: build canonical option label ─────────────────────────────────────
-// Used in BOTH directions so the label format is defined once
 const buildCountryLabel = (countryName, code) =>
   countryName && code ? `${countryName} (${code})` : "";
 
@@ -179,6 +178,44 @@ const persistAccountDraft = (payload) => {
 const clearAccountDraft = () => {
   if (typeof window === "undefined") return;
   window.localStorage.removeItem(ACCOUNT_DRAFT_STORAGE_KEY);
+};
+
+// ─── Field ↔ tab / label registry (drives auto tab-switch + focus + toast) ─────
+// Tab indices match the <Tab> order: 0 = Account Information, 1 = Billing & Authentication, 2 = Documents
+const FIELD_TAB = {
+  accountName: 0,
+  email: 0,
+  contactPersonEmail: 0,
+  ratesEmails: 0,
+  billingEmails: 0,
+  disputeEmails: 0,
+  nocEmails: 0,
+  accountOwner: 0,
+  countryCode: 0,
+  billingStartDate: 1,
+  billingClass: 1,
+  customerauthenticationType: 1,
+  customerauthenticationValue: 1,
+  vendorauthenticationType: 1,
+  vendorauthenticationValue: 1,
+};
+
+const FIELD_LABELS = {
+  accountName: "Account Name",
+  email: "Account Email",
+  contactPersonEmail: "Contact Person Email",
+  ratesEmails: "Rates Emails",
+  billingEmails: "Billing Emails",
+  disputeEmails: "Dispute Emails",
+  nocEmails: "NOC Emails",
+  accountOwner: "Account Owner",
+  countryCode: "Country",
+  billingStartDate: "Billing Start Date",
+  billingClass: "Billing Class",
+  customerauthenticationType: "Customer Auth Type",
+  customerauthenticationValue: "Customer Auth Value",
+  vendorauthenticationType: "Vendor Auth Type",
+  vendorauthenticationValue: "Vendor Auth Value",
 };
 
 // ─── DocumentRow ──────────────────────────────────────────────────────────────
@@ -302,10 +339,6 @@ const DocumentRow = ({
 };
 
 // ─── Custom debounce hook ─────────────────────────────────────────────────────
-/**
- * Returns a debounced version of the value.
- * The timer resets each time the raw value changes.
- */
 function useDebounced(value, delay = DEBOUNCE_MS) {
   const [debounced, setDebounced] = useState(value);
 
@@ -318,20 +351,12 @@ function useDebounced(value, delay = DEBOUNCE_MS) {
 }
 
 // ─── useCountrySearch hook ────────────────────────────────────────────────────
-/**
- * Encapsulates all country fetching logic:
- *  - Debounced search (500 ms)
- *  - Race-condition-safe via AbortController pattern (isCancelled flag)
- *  - Only fetches when the modal is open AND the search term is non-empty
- *  - Returns { options, loading, buildLabel }
- */
 function useCountrySearch(searchTerm, isOpen) {
   const [options, setOptions] = useState([]);
   const [loading, setLoading] = useState(false);
   const debouncedTerm = useDebounced(searchTerm, DEBOUNCE_MS);
 
   useEffect(() => {
-    // Guard: skip fetch when modal is closed or search is empty
     if (!isOpen || !debouncedTerm.trim()) {
       setOptions([]);
       setLoading(false);
@@ -352,7 +377,6 @@ function useCountrySearch(searchTerm, isOpen) {
         );
       })
       .catch(() => {
-        // Only clear options if the request was not superseded
         if (!cancelled) setOptions([]);
       })
       .finally(() => {
@@ -364,7 +388,6 @@ function useCountrySearch(searchTerm, isOpen) {
     };
   }, [debouncedTerm, isOpen]);
 
-  // Reset when modal closes
   useEffect(() => {
     if (!isOpen) {
       setOptions([]);
@@ -380,7 +403,6 @@ const CreateAccountModal = ({
   isOpen,
   onClose,
   selectedCustomer,
-  // cdrStats,
   onSuccess,
   users = [],
   currentUser = null,
@@ -391,7 +413,6 @@ const CreateAccountModal = ({
   const toast = useNotify();
   const isViewMode = mode === "view";
 
-  // ── Initial form shape ──────────────────────────────────────────────────────
   const initialFormData = useMemo(
     () => ({
       accountRole: "customer",
@@ -442,9 +463,8 @@ const CreateAccountModal = ({
       city: "",
       state: "",
       postalCode: "",
-      country: "", // human-readable name  e.g. "United States"
-      countryCode: "", // ISO code             e.g. "US"
-      // Directional billing dates
+      country: "",
+      countryCode: "",
       customerLastBillingDate: "",
       customerNextBillingDate: "",
       billingClass: "",
@@ -471,9 +491,13 @@ const CreateAccountModal = ({
   const createDraftBaselineRef = useRef(null);
   const [billingClassOptions, setBillingClassOptions] = useState([]);
 
-  // ── Country search state ────────────────────────────────────────────────────
-  // searchTerm drives what the user has typed in the country field.
-  // It is SEPARATE from formData.country (the saved value).
+  // ── Validation UX state ─────────────────────────────────────────────────────
+  // activeTab is controlled so we can auto-jump to whichever tab holds the
+  // first invalid field. fieldErrors maps fieldName -> message so each
+  // FormControl can render isInvalid + an inline message instead of only a toast.
+  const [activeTab, setActiveTab] = useState(0);
+  const [fieldErrors, setFieldErrors] = useState({});
+
   const [countrySearchTerm, setCountrySearchTerm] = useState("");
 
   const { options: countryOptions, loading: countryLoading } = useCountrySearch(
@@ -481,7 +505,6 @@ const CreateAccountModal = ({
     isOpen,
   );
 
-  // ── Derived ─────────────────────────────────────────────────────────────────
   const canAddDocument =
     !isViewMode && documentTitle.trim().length > 0 && !!documentFile;
   const totalDocs = (formData.documents?.length ?? 0) + pendingDocuments.length;
@@ -525,23 +548,18 @@ const CreateAccountModal = ({
 
         setBillingClassOptions(normalizedOptions);
       })
-      .catch(() => {
-        // Keep local fallback options when API is unavailable.
-      });
+      .catch(() => {});
 
     return () => {
       cancelled = true;
     };
   }, [isOpen]);
 
-  // The label shown in the SearchSelect input once a country is selected.
-  // Recomputed only when the saved country values change.
   const savedCountryLabel = useMemo(
     () => buildCountryLabel(formData.country, formData.countryCode),
     [formData.country, formData.countryCode],
   );
 
-  // Option labels for the SearchSelect dropdown — memoized over API results
   const countryOptionLabels = useMemo(
     () =>
       countryOptions.map((item) =>
@@ -550,7 +568,6 @@ const CreateAccountModal = ({
     [countryOptions],
   );
 
-  // ── Normalizers ─────────────────────────────────────────────────────────────
   const normalizeListToInput = (value) => {
     if (Array.isArray(value))
       return value
@@ -661,7 +678,6 @@ const CreateAccountModal = ({
     [initialFormData],
   );
 
-  // ── Calendar billing helpers (aligned with docs) ────────────────────────────
   const addDays = (dateStr, days) => {
     const d = parseLocalDate(dateStr);
     if (!d) return null;
@@ -676,18 +692,15 @@ const CreateAccountModal = ({
 
     switch (billingCycle) {
       case "daily":
-        // lastBillingDate is the inclusive period start, so trigger is next day
         return addDays(lastBillingDateStr, 1);
 
       case "weekly": {
-        // lastBillingDate is the inclusive Monday start; trigger is next Monday.
-        const day = last.getDay(); // 0 = Sunday, 1 = Monday, ... 6 = Saturday
+        const day = last.getDay();
         const daysToSunday = day === 0 ? 0 : 7 - day;
         return addDays(lastBillingDateStr, daysToSunday + 1);
       }
 
       case "monthly": {
-        // lastBillingDate is the 1st of the month; trigger is the 1st of next month
         return formatLocalDate(
           new Date(last.getFullYear(), last.getMonth() + 1, 1),
         );
@@ -696,7 +709,6 @@ const CreateAccountModal = ({
       case "biweekly": {
         const day = last.getDate();
 
-        // Period starts are 1st or 16th; trigger is the day after period end.
         if (day <= 15) {
           const dt = new Date(last.getFullYear(), last.getMonth(), 15);
           dt.setDate(dt.getDate() + 1);
@@ -753,14 +765,12 @@ const CreateAccountModal = ({
 
     switch (billingCycle) {
       case "monthly": {
-        // Start (1st) of the current month
         return formatLocalDate(new Date(ref.getFullYear(), ref.getMonth(), 1));
       }
 
       case "weekly": {
-        // Return the Monday anchor for the current week.
         const d = new Date(ref);
-        const day = d.getDay(); // 0=Sun..6=Sat
+        const day = d.getDay();
         const offsetToMonday = day === 0 ? -6 : 1 - day;
         const prevMonday = new Date(d);
         prevMonday.setDate(d.getDate() + offsetToMonday);
@@ -786,7 +796,6 @@ const CreateAccountModal = ({
       }
 
       case "daily": {
-        // For daily the lastBillingDate default is yesterday (period start)
         return formatLocalDate(
           new Date(ref.getFullYear(), ref.getMonth(), ref.getDate() - 1),
         );
@@ -830,8 +839,6 @@ const CreateAccountModal = ({
       });
       const normalizedCreditLimit = Number(merged.originalCreditLimit ?? 0);
 
-      // FIX: Resolve the stored country name and code clearly
-      // API may return `country` as ISO code OR as a name — normalise here.
       const storedCountryName = merged.country || "";
       const storedCountryCode = merged.countryCode || "";
 
@@ -867,9 +874,6 @@ const CreateAccountModal = ({
           selectedCustomer.accountOwner || selectedCustomer.owner?.id || "",
       });
 
-      // FIX: Pre-populate search term with the canonical label so the field
-      // shows the saved value — but DO NOT trigger a fetch (isOpen guard handles it
-      // by requiring non-empty debouncedTerm; empty options are fine on open)
       setCountrySearchTerm(storedCountryName);
     } else {
       const baseFormData = {
@@ -878,9 +882,9 @@ const CreateAccountModal = ({
         customerCode: `C_${Math.floor(10000 + Math.random() * 90000)}`,
       };
       if (!isAdmin && currentUser?.id) {
-  baseFormData.accountOwner = String(currentUser.id);
-}
-createDraftBaselineRef.current = { ...baseFormData, documents: [] };
+        baseFormData.accountOwner = String(currentUser.id);
+      }
+      createDraftBaselineRef.current = { ...baseFormData, documents: [] };
 
       const draft = loadAccountDraft();
       const draftData =
@@ -917,7 +921,6 @@ createDraftBaselineRef.current = { ...baseFormData, documents: [] };
           isClosable: true,
         });
       } else {
-        // Initialize directional billing dates for new accounts
         setFormData({
           ...baseFormData,
           ...buildBillingDateDefaults(
@@ -933,6 +936,8 @@ createDraftBaselineRef.current = { ...baseFormData, documents: [] };
     setPendingDocuments([]);
     setDocumentTitle("");
     setDocumentFile(null);
+    setFieldErrors({});
+    setActiveTab(0);
   }, [selectedCustomer, isOpen]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Next billing date auto-calc ──────────────────────────────────────────────
@@ -961,19 +966,34 @@ createDraftBaselineRef.current = { ...baseFormData, documents: [] };
     formData.billingCycle,
   ]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const handleCountryInputChange = useCallback((e) => {
-    const raw = typeof e === "string" ? e : (e?.target?.value ?? "");
-    setCountrySearchTerm(raw);
-
-    // If the user clears the field, also clear the saved country in formData
-    if (!raw.trim()) {
-      setFormData((fd) => ({ ...fd, country: "", countryCode: "" }));
-    }
+  // ── Field error helper ───────────────────────────────────────────────────────
+  // Clears a single field's error the moment the user edits it, so the red
+  // outline / message disappears as soon as they start fixing it instead of
+  // only after the next Save attempt.
+  const clearFieldError = useCallback((field) => {
+    setFieldErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
   }, []);
+
+  const handleCountryInputChange = useCallback(
+    (e) => {
+      const raw = typeof e === "string" ? e : (e?.target?.value ?? "");
+      setCountrySearchTerm(raw);
+
+      if (!raw.trim()) {
+        setFormData((fd) => ({ ...fd, country: "", countryCode: "" }));
+      }
+      clearFieldError("countryCode");
+    },
+    [clearFieldError],
+  );
 
   const handleCountrySelect = useCallback(
     (eventOrValue) => {
-      // Normalise: SearchSelect may fire a string or a synthetic event
       const selectedLabel =
         typeof eventOrValue === "string"
           ? eventOrValue
@@ -997,8 +1017,9 @@ createDraftBaselineRef.current = { ...baseFormData, documents: [] };
       }));
 
       setCountrySearchTerm(matched.country_name);
+      clearFieldError("countryCode");
     },
-    [countryOptions],
+    [countryOptions, clearFieldError],
   );
 
   // ── Document handlers ────────────────────────────────────────────────────────
@@ -1185,54 +1206,62 @@ createDraftBaselineRef.current = { ...baseFormData, documents: [] };
       description: "Match by custom field",
     },
   ];
-    const trunkColumns = formData.accountRole === "both" ? 2 : 1;
-
+  const trunkColumns = formData.accountRole === "both" ? 2 : 1;
 
   // ── Validation ───────────────────────────────────────────────────────────────
+  // Returns an object keyed by field name -> error message (instead of a flat
+  // array) so every FormControl can look up its own error and render it
+  // in-place, and so the Save handler knows exactly which tab/field to jump to.
   const validateForm = () => {
-    const errors = [];
+    const fieldErrs = {};
     const emailRx = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-    const validateEmailList = (rawValue, label, required = false) => {
+    const addError = (field, message) => {
+      if (!fieldErrs[field]) fieldErrs[field] = message;
+    };
+
+    const validateEmailList = (rawValue, field, label, required = false) => {
       const emails = splitEmailList(rawValue);
       if (required && emails.length === 0) {
-        errors.push(`${label} is required`);
+        addError(field, `${label} is required`);
         return;
       }
       const invalid = emails.filter((e) => !emailRx.test(e));
-      if (invalid.length > 0)
-        errors.push(
-          `${label} contains invalid email(s): ${invalid.join(", ")}`,
-        );
+      if (invalid.length > 0) {
+        addError(field, `${label} contains invalid email(s): ${invalid.join(", ")}`);
+      }
     };
 
-    if (!formData.accountName?.trim()) errors.push("Account name is required");
-    if (!formData.email?.trim()) errors.push("Email is required");
-    if (formData.email && !emailRx.test(formData.email))
-      errors.push("Invalid email format");
+    if (!formData.accountName?.trim()) addError("accountName", "Account name is required");
+
+    if (!formData.email?.trim()) {
+      addError("email", "Email is required");
+    } else if (!emailRx.test(formData.email)) {
+      addError("email", "Invalid email format");
+    }
+
     if (
       formData.contactPersonEmail?.trim() &&
       !emailRx.test(formData.contactPersonEmail)
     ) {
-      errors.push("Contact person email is invalid");
+      addError("contactPersonEmail", "Contact person email is invalid");
     }
 
-    validateEmailList(formData.ratesEmails, "Rates emails", true);
-    validateEmailList(formData.billingEmails, "Billing emails", true);
-    validateEmailList(formData.disputeEmails, "Dispute emails", true);
-    validateEmailList(formData.nocEmails, "NOC emails", true);
+    validateEmailList(formData.ratesEmails, "ratesEmails", "Rates emails", true);
+    validateEmailList(formData.billingEmails, "billingEmails", "Billing emails", true);
+    validateEmailList(formData.disputeEmails, "disputeEmails", "Dispute emails", true);
+    validateEmailList(formData.nocEmails, "nocEmails", "NOC emails", true);
 
     if (users.length > 0 && !formData.accountOwner)
-      errors.push("Account owner is required");
+      addError("accountOwner", "Account owner is required");
     if (!formData.billingStartDate)
-      errors.push("Billing Start Date is required");
+      addError("billingStartDate", "Billing Start Date is required");
 
     if (!String(formData.billingClass || "").trim())
-      errors.push("Billing Class is required");
+      addError("billingClass", "Billing Class is required");
 
-    // FIX: Validate that a country was actually selected (not just typed)
     if (!formData.countryCode)
-      errors.push("Country is required — please select from the list");
+      addError("countryCode", "Country is required — please select from the list");
 
     if (
       formData.accountRole === "customer" ||
@@ -1242,37 +1271,59 @@ createDraftBaselineRef.current = { ...baseFormData, documents: [] };
         formData.customerauthenticationValue,
       );
       if (!formData.customerauthenticationType)
-        errors.push("Customer authentication type is required");
+        addError("customerauthenticationType", "Customer authentication type is required");
       if (customerAuthValues.length === 0)
-        errors.push("Customer authentication value is required");
+        addError("customerauthenticationValue", "Customer authentication value is required");
     }
     if (formData.accountRole === "vendor" || formData.accountRole === "both") {
       const vendorAuthValues = normalizeAuthValues(
         formData.vendorauthenticationValue,
       );
       if (!formData.vendorauthenticationType)
-        errors.push("Vendor authentication type is required");
+        addError("vendorauthenticationType", "Vendor authentication type is required");
       if (vendorAuthValues.length === 0)
-        errors.push("Vendor authentication value is required");
+        addError("vendorauthenticationValue", "Vendor authentication value is required");
     }
 
-    return errors;
+    return fieldErrs;
   };
 
   // ── Save ─────────────────────────────────────────────────────────────────────
   const handleSave = async () => {
     if (isViewMode) return;
-    const validationErrors = validateForm();
-    if (validationErrors.length > 0) {
+    const errors = validateForm();
+    const errorFields = Object.keys(errors);
+
+    if (errorFields.length > 0) {
+      setFieldErrors(errors);
+
+      // Jump to whichever tab holds the first invalid field, then scroll to
+      // and focus that exact input so the user isn't left guessing.
+      const firstField = errorFields[0];
+      const targetTab = FIELD_TAB[firstField] ?? 0;
+      setActiveTab(targetTab);
+
+      setTimeout(() => {
+        const el = document.getElementById(`field-${firstField}`);
+        if (el) {
+          el.scrollIntoView({ behavior: "smooth", block: "center" });
+          if (typeof el.focus === "function") el.focus();
+        }
+      }, 150);
+
       toast({
-        title: "Validation Error",
-        description: validationErrors.join(" • "),
+        title: `Validation Error — ${errorFields.length} field${errorFields.length > 1 ? "s" : ""} need attention`,
+        description: errorFields
+          .map((f) => `${FIELD_LABELS[f] || f}: ${errors[f]}`)
+          .join(" • "),
         status: "error",
-        duration: 6000,
+        duration: 7000,
         isClosable: true,
       });
       return;
     }
+
+    setFieldErrors({});
 
     setLoading(true);
     try {
@@ -1293,7 +1344,6 @@ createDraftBaselineRef.current = { ...baseFormData, documents: [] };
       const sanitizedData = {
         ...formData,
         ...syncedContactEmails,
-        // DB column `accounts.country` is VARCHAR(2), so always persist ISO code here.
         country: (formData.countryCode || formData.country || "").trim(),
         countryCode: (formData.countryCode || "").trim(),
         ratesEmails: splitEmailList(nRates),
@@ -1326,7 +1376,6 @@ createDraftBaselineRef.current = { ...baseFormData, documents: [] };
         sanitizedData.billingType === "postpaid" ? normalizedCreditLimit : 0;
       sanitizedData.balance = Number(sanitizedData.balance ?? 0);
 
-      // Clean up legacy / derived keys
       [
         "ratesMobileNumber",
         "billingPhoneNumbers",
@@ -1336,7 +1385,6 @@ createDraftBaselineRef.current = { ...baseFormData, documents: [] };
         "syncContactEmailsWithRates",
       ].forEach((k) => delete sanitizedData[k]);
 
-      // Re-compute nextbillingdate with calendar-aligned rules only.
       if (sanitizedData.lastbillingdate && sanitizedData.billingCycle) {
         sanitizedData.nextbillingdate =
           calculateNextBillingDate(
@@ -1344,7 +1392,6 @@ createDraftBaselineRef.current = { ...baseFormData, documents: [] };
             sanitizedData.billingCycle,
           ) || sanitizedData.nextbillingdate;
       }
-      // Re-compute directional next dates if last dates are provided
       const custNext = calculateNextBillingDate(
         sanitizedData.customerLastBillingDate,
         sanitizedData.billingCycle,
@@ -1355,7 +1402,6 @@ createDraftBaselineRef.current = { ...baseFormData, documents: [] };
         ? await updateCustomer(selectedCustomer.id, sanitizedData)
         : await createCustomer(sanitizedData);
 
-      // Upload queued documents after creation
       if (
         !selectedCustomer &&
         pendingDocuments.length > 0 &&
@@ -1502,6 +1548,7 @@ createDraftBaselineRef.current = { ...baseFormData, documents: [] };
     setPendingDocuments([]);
     setDocumentTitle("");
     setDocumentFile(null);
+    setFieldErrors({});
 
     toast({
       title: "Draft cleared",
@@ -1558,7 +1605,13 @@ createDraftBaselineRef.current = { ...baseFormData, documents: [] };
 
         <ModalBody overflowY="auto" maxH="calc(90vh - 150px)">
           <VStack spacing={6} align="stretch" pb={4}>
-            <Tabs variant="line" colorScheme="blue" isFitted>
+            <Tabs
+              variant="line"
+              colorScheme="blue"
+              isFitted
+              index={activeTab}
+              onChange={setActiveTab}
+            >
               <TabList
                 position="sticky"
                 zIndex={1}
@@ -1567,8 +1620,39 @@ createDraftBaselineRef.current = { ...baseFormData, documents: [] };
                 borderBottom="1px"
                 borderColor="gray.200"
               >
-                <Tab>Account Information</Tab>
-                <Tab>Billing &amp; Authentication</Tab>
+                <Tab>
+                  Account Information
+                  {[
+                    "accountName",
+                    "email",
+                    "contactPersonEmail",
+                    "ratesEmails",
+                    "billingEmails",
+                    "disputeEmails",
+                    "nocEmails",
+                    "accountOwner",
+                    "countryCode",
+                  ].some((f) => fieldErrors[f]) && (
+                    <Badge ml={2} colorScheme="red" borderRadius="full" fontSize="9px">
+                      !
+                    </Badge>
+                  )}
+                </Tab>
+                <Tab>
+                  Billing &amp; Authentication
+                  {[
+                    "billingStartDate",
+                    "billingClass",
+                    "customerauthenticationType",
+                    "customerauthenticationValue",
+                    "vendorauthenticationType",
+                    "vendorauthenticationValue",
+                  ].some((f) => fieldErrors[f]) && (
+                    <Badge ml={2} colorScheme="red" borderRadius="full" fontSize="9px">
+                      !
+                    </Badge>
+                  )}
+                </Tab>
                 <Tab>Documents</Tab>
               </TabList>
 
@@ -1661,7 +1745,7 @@ createDraftBaselineRef.current = { ...baseFormData, documents: [] };
                             </Select>
                           </FormControl>
 
-                          <FormControl isRequired>
+                          <FormControl isRequired isInvalid={!!fieldErrors.accountName}>
                             <FormLabel
                               fontSize="xs"
                               fontWeight="600"
@@ -1671,16 +1755,23 @@ createDraftBaselineRef.current = { ...baseFormData, documents: [] };
                               Account Name
                             </FormLabel>
                             <Input
+                              id="field-accountName"
                               value={formData.accountName}
-                              onChange={(e) =>
+                              onChange={(e) => {
                                 setFormData((fd) => ({
                                   ...fd,
                                   accountName: e.target.value,
-                                }))
-                              }
+                                }));
+                                clearFieldError("accountName");
+                              }}
                               placeholder="Company Name"
                               isDisabled={isViewMode}
                             />
+                            {fieldErrors.accountName && (
+                              <Text fontSize="xs" color="red.500" mt={1}>
+                                {fieldErrors.accountName}
+                              </Text>
+                            )}
                           </FormControl>
 
                           <FormControl>
@@ -1705,7 +1796,7 @@ createDraftBaselineRef.current = { ...baseFormData, documents: [] };
                             />
                           </FormControl>
 
-                          <FormControl>
+                          <FormControl isInvalid={!!fieldErrors.contactPersonEmail}>
                             <FormLabel
                               fontSize="xs"
                               fontWeight="600"
@@ -1715,16 +1806,23 @@ createDraftBaselineRef.current = { ...baseFormData, documents: [] };
                               Contact Person Email
                             </FormLabel>
                             <Input
+                              id="field-contactPersonEmail"
                               value={formData.contactPersonEmail}
-                              onChange={(e) =>
+                              onChange={(e) => {
                                 setFormData((fd) => ({
                                   ...fd,
                                   contactPersonEmail: e.target.value,
-                                }))
-                              }
+                                }));
+                                clearFieldError("contactPersonEmail");
+                              }}
                               placeholder="contact@example.com"
                               isDisabled={isViewMode}
                             />
+                            {fieldErrors.contactPersonEmail && (
+                              <Text fontSize="xs" color="red.500" mt={1}>
+                                {fieldErrors.contactPersonEmail}
+                              </Text>
+                            )}
                           </FormControl>
 
                           <FormControl>
@@ -1749,7 +1847,7 @@ createDraftBaselineRef.current = { ...baseFormData, documents: [] };
                             />
                           </FormControl>
 
-                          <FormControl>
+                          <FormControl isInvalid={!!fieldErrors.accountOwner}>
                             <FormLabel
                               fontSize="xs"
                               fontWeight="600"
@@ -1760,16 +1858,18 @@ createDraftBaselineRef.current = { ...baseFormData, documents: [] };
                             </FormLabel>
                             {users.length > 0 ? (
                               <Select
+                                id="field-accountOwner"
                                 placeholder={
                                   isAdmin ? "Select owner" : undefined
                                 }
                                 value={formData.accountOwner || ""}
-                                onChange={(e) =>
+                                onChange={(e) => {
                                   setFormData((fd) => ({
                                     ...fd,
                                     accountOwner: e.target.value,
-                                  }))
-                                }
+                                  }));
+                                  clearFieldError("accountOwner");
+                                }}
                                 isDisabled={isViewMode || !isAdmin}
                               >
                                 {users.map((u) => (
@@ -1781,13 +1881,15 @@ createDraftBaselineRef.current = { ...baseFormData, documents: [] };
                               </Select>
                             ) : (
                               <Input
+                                id="field-accountOwner"
                                 value={formData.accountOwner}
-                                onChange={(e) =>
+                                onChange={(e) => {
                                   setFormData((fd) => ({
                                     ...fd,
                                     accountOwner: e.target.value,
-                                  }))
-                                }
+                                  }));
+                                  clearFieldError("accountOwner");
+                                }}
                                 placeholder="Sales Rep Name"
                                 isDisabled={isViewMode || !isAdmin}
                               />
@@ -1797,9 +1899,14 @@ createDraftBaselineRef.current = { ...baseFormData, documents: [] };
                                 Assigned to you automatically
                               </Box>
                             )}
+                            {fieldErrors.accountOwner && (
+                              <Text fontSize="xs" color="red.500" mt={1}>
+                                {fieldErrors.accountOwner}
+                              </Text>
+                            )}
                           </FormControl>
 
-                          <FormControl isRequired>
+                          <FormControl isRequired isInvalid={!!fieldErrors.email}>
                             <FormLabel
                               fontSize="xs"
                               fontWeight="600"
@@ -1809,17 +1916,24 @@ createDraftBaselineRef.current = { ...baseFormData, documents: [] };
                               Account Email
                             </FormLabel>
                             <Input
+                              id="field-email"
                               type="email"
                               value={formData.email}
-                              onChange={(e) =>
+                              onChange={(e) => {
                                 setFormData((fd) => ({
                                   ...fd,
                                   email: e.target.value,
-                                }))
-                              }
+                                }));
+                                clearFieldError("email");
+                              }}
                               placeholder="account@example.com"
                               isDisabled={isViewMode}
                             />
+                            {fieldErrors.email && (
+                              <Text fontSize="xs" color="red.500" mt={1}>
+                                {fieldErrors.email}
+                              </Text>
+                            )}
                           </FormControl>
                         </SimpleGrid>
                       </Box>
@@ -1831,7 +1945,7 @@ createDraftBaselineRef.current = { ...baseFormData, documents: [] };
                           Contact Information
                         </Heading>
                         <SimpleGrid columns={{ base: 1, md: 2 }} spacing={4}>
-                          <FormControl>
+                          <FormControl isInvalid={!!fieldErrors.ratesEmails}>
                             <FormLabel
                               fontSize="xs"
                               fontWeight="600"
@@ -1841,18 +1955,20 @@ createDraftBaselineRef.current = { ...baseFormData, documents: [] };
                               Rates Emails
                             </FormLabel>
                             <Input
+                              id="field-ratesEmails"
                               value={formData.ratesEmails}
-                              onChange={(e) =>
+                              onChange={(e) => {
                                 setFormData((fd) => ({
                                   ...fd,
                                   ratesEmails: e.target.value,
-                                }))
-                              }
+                                }));
+                                clearFieldError("ratesEmails");
+                              }}
                               placeholder="rates1@example.com, rates2@example.com"
                               isDisabled={isViewMode}
                             />
-                            <FormHelperText>
-                              Comma-separated emails
+                            <FormHelperText color={fieldErrors.ratesEmails ? "red.500" : undefined}>
+                              {fieldErrors.ratesEmails || "Comma-separated emails"}
                             </FormHelperText>
                           </FormControl>
 
@@ -1891,7 +2007,7 @@ createDraftBaselineRef.current = { ...baseFormData, documents: [] };
                             </HStack>
                           </FormControl>
 
-                          <FormControl>
+                          <FormControl isInvalid={!!fieldErrors.billingEmails}>
                             <FormLabel
                               fontSize="xs"
                               fontWeight="600"
@@ -1901,25 +2017,27 @@ createDraftBaselineRef.current = { ...baseFormData, documents: [] };
                               Billing Emails
                             </FormLabel>
                             <Input
+                              id="field-billingEmails"
                               value={formData.billingEmails}
-                              onChange={(e) =>
+                              onChange={(e) => {
                                 setFormData((fd) => ({
                                   ...fd,
                                   billingEmails: e.target.value,
-                                }))
-                              }
+                                }));
+                                clearFieldError("billingEmails");
+                              }}
                               placeholder="billing1@example.com, billing2@example.com"
                               isDisabled={
                                 isViewMode ||
                                 formData.syncContactEmailsWithRates
                               }
                             />
-                            <FormHelperText>
-                              Comma-separated emails
+                            <FormHelperText color={fieldErrors.billingEmails ? "red.500" : undefined}>
+                              {fieldErrors.billingEmails || "Comma-separated emails"}
                             </FormHelperText>
                           </FormControl>
 
-                          <FormControl>
+                          <FormControl isInvalid={!!fieldErrors.disputeEmails}>
                             <FormLabel
                               fontSize="xs"
                               fontWeight="600"
@@ -1929,25 +2047,27 @@ createDraftBaselineRef.current = { ...baseFormData, documents: [] };
                               Dispute Emails
                             </FormLabel>
                             <Input
+                              id="field-disputeEmails"
                               value={formData.disputeEmails}
-                              onChange={(e) =>
+                              onChange={(e) => {
                                 setFormData((fd) => ({
                                   ...fd,
                                   disputeEmails: e.target.value,
-                                }))
-                              }
+                                }));
+                                clearFieldError("disputeEmails");
+                              }}
                               placeholder="dispute@example.com"
                               isDisabled={
                                 isViewMode ||
                                 formData.syncContactEmailsWithRates
                               }
                             />
-                            <FormHelperText>
-                              Comma-separated emails
+                            <FormHelperText color={fieldErrors.disputeEmails ? "red.500" : undefined}>
+                              {fieldErrors.disputeEmails || "Comma-separated emails"}
                             </FormHelperText>
                           </FormControl>
 
-                          <FormControl>
+                          <FormControl isInvalid={!!fieldErrors.nocEmails}>
                             <FormLabel
                               fontSize="xs"
                               fontWeight="600"
@@ -1957,21 +2077,23 @@ createDraftBaselineRef.current = { ...baseFormData, documents: [] };
                               NOC Emails
                             </FormLabel>
                             <Input
+                              id="field-nocEmails"
                               value={formData.nocEmails}
-                              onChange={(e) =>
+                              onChange={(e) => {
                                 setFormData((fd) => ({
                                   ...fd,
                                   nocEmails: e.target.value,
-                                }))
-                              }
+                                }));
+                                clearFieldError("nocEmails");
+                              }}
                               placeholder="noc@example.com"
                               isDisabled={
                                 isViewMode ||
                                 formData.syncContactEmailsWithRates
                               }
                             />
-                            <FormHelperText>
-                              Comma-separated emails
+                            <FormHelperText color={fieldErrors.nocEmails ? "red.500" : undefined}>
+                              {fieldErrors.nocEmails || "Comma-separated emails"}
                             </FormHelperText>
                           </FormControl>
 
@@ -2196,21 +2318,7 @@ createDraftBaselineRef.current = { ...baseFormData, documents: [] };
                               />
                             </FormControl>
 
-                            {/*
-                              ── Country SearchSelect ──────────────────────────
-                              KEY FIX SUMMARY:
-                              • `data` (displayed/selected value) = savedCountryLabel
-                                — derived from formData.country + formData.countryCode
-                                — only updates after a confirmed selection
-                              • `options` = countryOptionLabels from API (debounced)
-                              • onChange fires on EVERY keystroke → updates countrySearchTerm
-                                → triggers debounced API fetch
-                              • onSelect fires ONLY when user picks from dropdown
-                                → updates formData.country + formData.countryCode
-                              • These two streams are fully independent, preventing
-                                the display / search conflict that broke the original.
-                            */}
-                            <FormControl isRequired>
+                            <FormControl isRequired id="field-countryCode" isInvalid={!!fieldErrors.countryCode}>
                               <FormLabel
                                 fontSize="xs"
                                 fontWeight="600"
@@ -2220,25 +2328,23 @@ createDraftBaselineRef.current = { ...baseFormData, documents: [] };
                                 Country
                               </FormLabel>
                               <SearchSelect
-                                // The confirmed selection label (from formData)
                                 data={savedCountryLabel}
-                                // Live dropdown options from API
                                 options={countryOptionLabels}
                                 placeholder="Type to search country…"
                                 disabled={isViewMode}
-                                // Keystroke handler — drives search term only
                                 onChange={handleCountryInputChange}
-                                // Selection handler — commits to formData
                                 onSelect={handleCountrySelect}
                               />
-                              <FormHelperText>
-                                {countryLoading
-                                  ? "Searching…"
-                                  : countryOptions.length > 0
-                                    ? `${countryOptions.length} result(s) found`
-                                    : countrySearchTerm.trim()
-                                      ? "No matches — try a different term"
-                                      : "Start typing to search"}
+                              <FormHelperText color={fieldErrors.countryCode ? "red.500" : undefined}>
+                                {fieldErrors.countryCode
+                                  ? fieldErrors.countryCode
+                                  : countryLoading
+                                    ? "Searching…"
+                                    : countryOptions.length > 0
+                                      ? `${countryOptions.length} result(s) found`
+                                      : countrySearchTerm.trim()
+                                        ? "No matches — try a different term"
+                                        : "Start typing to search"}
                               </FormHelperText>
                             </FormControl>
                           </SimpleGrid>
@@ -2361,51 +2467,6 @@ createDraftBaselineRef.current = { ...baseFormData, documents: [] };
                               )}
                             </Select>
                           </FormControl>
-                          {/* <FormControl>
-                            <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>VAT Number</FormLabel>
-                            <Input
-                              value={formData.vatNumber}
-                              onChange={(e) =>
-                                setFormData((fd) => ({
-                                  ...fd,
-                                  vatNumber: e.target.value,
-                                }))
-                              }
-                              placeholder="VAT / Tax ID"
-                              isDisabled={isViewMode}
-                            />
-                          </FormControl> */}
-                          {/* <FormControl>
-                            <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Nominal Code</FormLabel>
-                            <Input
-                              value={formData.nominalCode}
-                              onChange={(e) =>
-                                setFormData((fd) => ({
-                                  ...fd,
-                                  nominalCode: e.target.value,
-                                }))
-                              }
-                              placeholder="Accounting code"
-                              isDisabled={isViewMode}
-                            />
-                          </FormControl> */}
-                          {/* <FormControl>
-                            <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>Verification Status</FormLabel>
-                            <Select
-                              value={formData.verificationStatus}
-                              onChange={(e) =>
-                                setFormData((fd) => ({
-                                  ...fd,
-                                  verificationStatus: e.target.value,
-                                }))
-                              }
-                              isDisabled={isViewMode}
-                            >
-                              <option value="pending">Pending</option>
-                              <option value="verified">Verified</option>
-                              <option value="unverified">Not Verified</option>
-                            </Select>
-                          </FormControl> */}
                         </SimpleGrid>
                       </Box>
                     </VStack>
@@ -2418,7 +2479,7 @@ createDraftBaselineRef.current = { ...baseFormData, documents: [] };
                         Billing Settings
                       </Heading>
                       <SimpleGrid columns={3} spacing={4}>
-                        <FormControl>
+                        <FormControl isInvalid={!!fieldErrors.billingClass}>
                           <FormLabel
                             fontSize="xs"
                             fontWeight="600"
@@ -2428,14 +2489,16 @@ createDraftBaselineRef.current = { ...baseFormData, documents: [] };
                             Billing Class
                           </FormLabel>
                           <Select
+                            id="field-billingClass"
                             placeholder="Select class"
                             value={formData.billingClass}
-                            onChange={(e) =>
+                            onChange={(e) => {
                               setFormData((fd) => ({
                                 ...fd,
                                 billingClass: e.target.value,
-                              }))
-                            }
+                              }));
+                              clearFieldError("billingClass");
+                            }}
                             isDisabled={isViewMode}
                           >
                             {billingClassOptions.map((option) => (
@@ -2444,6 +2507,11 @@ createDraftBaselineRef.current = { ...baseFormData, documents: [] };
                               </option>
                             ))}
                           </Select>
+                          {fieldErrors.billingClass && (
+                            <Text fontSize="xs" color="red.500" mt={1}>
+                              {fieldErrors.billingClass}
+                            </Text>
+                          )}
                         </FormControl>
 
                         <FormControl>
@@ -2464,7 +2532,7 @@ createDraftBaselineRef.current = { ...baseFormData, documents: [] };
                           </Select>
                         </FormControl>
 
-                        <FormControl isRequired>
+                        <FormControl isRequired isInvalid={!!fieldErrors.billingStartDate}>
                           <FormLabel
                             fontSize="xs"
                             fontWeight="600"
@@ -2474,6 +2542,7 @@ createDraftBaselineRef.current = { ...baseFormData, documents: [] };
                             Billing Start Date
                           </FormLabel>
                           <Input
+                            id="field-billingStartDate"
                             type="date"
                             value={formData.billingStartDate}
                             onChange={(e) => {
@@ -2490,9 +2559,15 @@ createDraftBaselineRef.current = { ...baseFormData, documents: [] };
                                   ),
                                 };
                               });
+                              clearFieldError("billingStartDate");
                             }}
                             isDisabled={isViewMode}
                           />
+                          {fieldErrors.billingStartDate && (
+                            <Text fontSize="xs" color="red.500" mt={1}>
+                              {fieldErrors.billingStartDate}
+                            </Text>
+                          )}
                         </FormControl>
 
                         <FormControl isRequired>
@@ -2649,9 +2724,7 @@ createDraftBaselineRef.current = { ...baseFormData, documents: [] };
                           CDR Mapping Configuration
                         </Heading>
 
-                        {/* Customer + Vendor side-by-side columns */}
                         <SimpleGrid columns={2} spacing={6} mb={6}>
-                          {/* ── CUSTOMER COLUMN ── */}
                           {(formData.accountRole === "customer" ||
                             formData.accountRole === "both") && (
                             <Box>
@@ -2675,12 +2748,10 @@ createDraftBaselineRef.current = { ...baseFormData, documents: [] };
                                     }
                                     placeholder="C_XXXXX"
                                     isDisabled={isViewMode}
-                                    // bg="white"
-                                    // _dark={{ bg: "gray.800" }}
                                   />
                                 </FormControl>
 
-                                <FormControl isRequired>
+                                <FormControl isRequired isInvalid={!!fieldErrors.customerauthenticationType}>
                                   <FormLabel
                                     fontSize="xs"
                                     fontWeight="600"
@@ -2690,16 +2761,17 @@ createDraftBaselineRef.current = { ...baseFormData, documents: [] };
                                     Auth Type
                                   </FormLabel>
                                   <Select
+                                    id="field-customerauthenticationType"
                                     value={formData.customerauthenticationType}
-                                    onChange={(e) =>
+                                    onChange={(e) => {
                                       setFormData((fd) => ({
                                         ...fd,
                                         customerauthenticationType:
                                           e.target.value,
-                                      }))
-                                    }
+                                      }));
+                                      clearFieldError("customerauthenticationType");
+                                    }}
                                     isDisabled={isViewMode}
-                                    // bg="white"
                                     _dark={{ bg: "gray.800" }}
                                   >
                                     {authTypeOptions.map((o) => (
@@ -2708,30 +2780,31 @@ createDraftBaselineRef.current = { ...baseFormData, documents: [] };
                                       </option>
                                     ))}
                                   </Select>
-                                  <FormHelperText>
-                                    {
+                                  <FormHelperText color={fieldErrors.customerauthenticationType ? "red.500" : undefined}>
+                                    {fieldErrors.customerauthenticationType ||
                                       authTypeOptions.find(
                                         (o) =>
                                           o.value ===
                                           formData.customerauthenticationType,
-                                      )?.description
-                                    }
+                                      )?.description}
                                   </FormHelperText>
                                 </FormControl>
 
-                                <FormControl isRequired>
+                                <FormControl isRequired isInvalid={!!fieldErrors.customerauthenticationValue}>
   <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>
     Auth Value
   </FormLabel>
   <Input
+    id="field-customerauthenticationValue"
     isMultiple
-    value={formData.customerauthenticationValue}   // ← seedha array pass karo, join mat karo
-    onChange={(e) =>
+    value={formData.customerauthenticationValue}
+    onChange={(e) => {
       setFormData((fd) => ({
         ...fd,
-        customerauthenticationValue: e.target.value,   // ← ab ye already array hai (tag UI se)
-      }))
-    }
+        customerauthenticationValue: e.target.value,
+      }));
+      clearFieldError("customerauthenticationValue");
+    }}
     placeholder={
       formData.customerauthenticationType === "ip"
         ? "Type an IP and press Enter"
@@ -2740,15 +2813,15 @@ createDraftBaselineRef.current = { ...baseFormData, documents: [] };
     isDisabled={isViewMode}
     _dark={{ bg: "gray.800" }}
   />
-  <FormHelperText>
-    Press Enter to add each {formData.customerauthenticationType === "ip" ? "IP address" : "value"}
+  <FormHelperText color={fieldErrors.customerauthenticationValue ? "red.500" : undefined}>
+    {fieldErrors.customerauthenticationValue ||
+      `Press Enter to add each ${formData.customerauthenticationType === "ip" ? "IP address" : "value"}`}
   </FormHelperText>
 </FormControl>
                               </VStack>
                             </Box>
                           )}
 
-                          {/* ── VENDOR COLUMN ── */}
                           {(formData.accountRole === "vendor" ||
                             formData.accountRole === "both") && (
                             <Box>
@@ -2775,7 +2848,7 @@ createDraftBaselineRef.current = { ...baseFormData, documents: [] };
                                   />
                                 </FormControl>
 
-                                <FormControl isRequired>
+                                <FormControl isRequired isInvalid={!!fieldErrors.vendorauthenticationType}>
                                   <FormLabel
                                     fontSize="xs"
                                     fontWeight="600"
@@ -2785,14 +2858,16 @@ createDraftBaselineRef.current = { ...baseFormData, documents: [] };
                                     Auth Type
                                   </FormLabel>
                                   <Select
+                                    id="field-vendorauthenticationType"
                                     value={formData.vendorauthenticationType}
-                                    onChange={(e) =>
+                                    onChange={(e) => {
                                       setFormData((fd) => ({
                                         ...fd,
                                         vendorauthenticationType:
                                           e.target.value,
-                                      }))
-                                    }
+                                      }));
+                                      clearFieldError("vendorauthenticationType");
+                                    }}
                                     isDisabled={isViewMode}
                                   >
                                     {authTypeOptions.map((o) => (
@@ -2801,30 +2876,31 @@ createDraftBaselineRef.current = { ...baseFormData, documents: [] };
                                       </option>
                                     ))}
                                   </Select>
-                                  <FormHelperText>
-                                    {
+                                  <FormHelperText color={fieldErrors.vendorauthenticationType ? "red.500" : undefined}>
+                                    {fieldErrors.vendorauthenticationType ||
                                       authTypeOptions.find(
                                         (o) =>
                                           o.value ===
                                           formData.vendorauthenticationType,
-                                      )?.description
-                                    }
+                                      )?.description}
                                   </FormHelperText>
                                 </FormControl>
 
-                               <FormControl isRequired>
+                               <FormControl isRequired isInvalid={!!fieldErrors.vendorauthenticationValue}>
                                   <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>
                                     Auth Value
                                   </FormLabel>
                                   <Input
+                                    id="field-vendorauthenticationValue"
                                     isMultiple
                                     value={formData.vendorauthenticationValue}
-                                    onChange={(e) =>
+                                    onChange={(e) => {
                                       setFormData((fd) => ({
                                         ...fd,
                                         vendorauthenticationValue: e.target.value,
-                                      }))
-                                    }
+                                      }));
+                                      clearFieldError("vendorauthenticationValue");
+                                    }}
                                     placeholder={
                                       formData.vendorauthenticationType === "ip"
                                         ? "Type an IP and press Enter"
@@ -2832,8 +2908,9 @@ createDraftBaselineRef.current = { ...baseFormData, documents: [] };
                                     }
                                     isDisabled={isViewMode}
                                   />
-                                  <FormHelperText>
-                                    Press Enter to add each {formData.vendorauthenticationType === "ip" ? "IP address" : "value"}
+                                  <FormHelperText color={fieldErrors.vendorauthenticationValue ? "red.500" : undefined}>
+                                    {fieldErrors.vendorauthenticationValue ||
+                                      `Press Enter to add each ${formData.vendorauthenticationType === "ip" ? "IP address" : "value"}`}
                                   </FormHelperText>
                                 </FormControl>
                               </VStack>
@@ -2849,7 +2926,6 @@ createDraftBaselineRef.current = { ...baseFormData, documents: [] };
                           borderRadius="lg"
                           overflow="hidden"
                         >
-                          {/* Header row */}
                           <HStack
                             px={4}
                             py={3}
@@ -2889,7 +2965,6 @@ createDraftBaselineRef.current = { ...baseFormData, documents: [] };
                             )}
                           </HStack>
 
-                          {/* Column labels */}
                           {(formData.customerTrunks || []).length > 0 && (
                             <HStack
                               px={4}
@@ -2923,7 +2998,6 @@ createDraftBaselineRef.current = { ...baseFormData, documents: [] };
                             </HStack>
                           )}
 
-                          {/* Trunk rows */}
                           <VStack
                             align="stretch"
                             spacing={0}
@@ -2931,8 +3005,6 @@ createDraftBaselineRef.current = { ...baseFormData, documents: [] };
                           >
                             {(formData.customerTrunks || []).length === 0 ? (
                               <VStack py={8} spacing={2} color="gray.400">
-                                {/* <Icon as={FiServer} boxSize={6} /> */}
-                                {/* <Text fontSize="sm">No trunks configured</Text> */}
                                 {!isViewMode && (
                                   <Button
                                     size="sm"
@@ -3004,14 +3076,12 @@ createDraftBaselineRef.current = { ...baseFormData, documents: [] };
                           </VStack>
                         </Box>)}
 
-                        {/* ── VENDOR TRUNKS SECTION ── */}
                         {(formData.accountRole === "vendor" || formData.accountRole === "both") && (
                         <Box
                           borderWidth="1px"
                           borderRadius="lg"
                           overflow="hidden"
                         >
-                          {/* Header row */}
                           <HStack
                             px={4}
                             py={3}
@@ -3051,7 +3121,6 @@ createDraftBaselineRef.current = { ...baseFormData, documents: [] };
                             )}
                           </HStack>
 
-                          {/* Column labels */}
                           {(formData.vendorTrunks || []).length > 0 && (
                             <HStack
                               px={4}
@@ -3085,7 +3154,6 @@ createDraftBaselineRef.current = { ...baseFormData, documents: [] };
                             </HStack>
                           )}
 
-                          {/* Trunk rows */}
                           <VStack
                             align="stretch"
                             spacing={0}
@@ -3093,8 +3161,6 @@ createDraftBaselineRef.current = { ...baseFormData, documents: [] };
                           >
                             {(formData.vendorTrunks || []).length === 0 ? (
                               <VStack py={8} spacing={2} color="gray.400">
-                                {/* <Icon as={FiServer} boxSize={6} /> */}
-                                {/* <Text fontSize="sm">No trunks configured</Text> */}
                                 {!isViewMode && (
                                   <Button
                                     size="sm"
@@ -3223,7 +3289,6 @@ createDraftBaselineRef.current = { ...baseFormData, documents: [] };
                         </HStack>
                       )}
 
-                      {/* Upload form */}
                       <Box
                         bg="gray.50"
                         border="1px solid"
@@ -3393,7 +3458,6 @@ createDraftBaselineRef.current = { ...baseFormData, documents: [] };
                         </SimpleGrid>
                       </Box>
 
-                      {/* Document list */}
                       <Box mx={1}>
                         {totalDocs === 0 ? (
                           <Flex
