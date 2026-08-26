@@ -83,7 +83,7 @@ import {
   getAutoLastBillingDate,
 } from "../utils/billingDateUtils";
 
-// ─── Constants ────────────────────────────────────────────────────────────────
+// ─── Constants
 
 const POLL_INTERVAL_MS = 2000;
 const POLL_TIMEOUT_MS  = 60000;
