@@ -200,11 +200,11 @@ const getUnmatchedCDRs = async (startTs, endTs, vendorReport) => {
       if (code) exclusionConditions.push({ [codeField]: code });
     });
 
-   const where = {
-  [Op.and]: [
-    { starttime: { [Op.between]: [startTs, endTs] } },
-  ],
-};
+    const where = {
+      [Op.and]: [
+        { starttime: { [Op.between]: [startTs, endTs] } },
+      ],
+    };
 
     if (exclusionConditions.length > 0) {
       where[Op.and].push({ [Op.not]: { [Op.or]: exclusionConditions } });
@@ -277,7 +277,6 @@ const filterRowsByCountry = (
   );
 };
 
-
 const resolveDestination = (countryLookup, countryCodes) => {
   if (!countryLookup.trunkResolved) return UNMAPPED_TRUNK_LABEL;
   return getAreacodeCountry(countryLookup.value, countryCodes);
@@ -286,7 +285,7 @@ const resolveDestination = (countryLookup, countryCodes) => {
 const getAreacodeCountry = (value, countryCodes) =>
   getCountryFromNumber(value, countryCodes);
 
-/* ===================== CORE: FETCH CDRs PER ACCOUNT ===================== */
+/* ===================== CORE: FETCH CDRs PER ACCOUNT (single-query) ===================== */
 const fetchCDRsForAccounts = async ({
   startDate,
   endDate,
@@ -305,9 +304,10 @@ const fetchCDRsForAccounts = async ({
   const startTs = Number(formatTime(startDate, startHour, startMinute));
   const endTs = Number(formatTime(endDate, endHour, endMinute, true));
 
-  const timerangeLiteral = sequelize.literal(
-    `CASE WHEN "CDR"."starttime"::text ~ '^[0-9]+$' THEN "CDR"."starttime"::bigint ELSE NULL END BETWEEN ${startTs} AND ${endTs}`,
-  );
+  // ── clean BETWEEN, no regex/cast — starttime is BIGINT ──────────────────
+  const timerangeCondition = {
+    starttime: { [Op.between]: [startTs, endTs] },
+  };
 
   // --- Resolve account list ---
   let accounts = [];
@@ -366,8 +366,6 @@ const fetchCDRsForAccounts = async ({
   }
 
   // ── Global trunk map — used ONLY for the SQL WHERE trunk filter condition ──
-  // Merges all accounts so CDRs from any account using the selected trunk name
-  // are included in the query results.
   const globalTrunkMap = buildGlobalTrunkMap(accounts, vendorReport);
   logger.debug("[fetchCDRsForAccounts] globalTrunkMap:", globalTrunkMap);
 
@@ -391,73 +389,117 @@ const fetchCDRsForAccounts = async ({
     });
   }
 
-  // ── Query CDRs per account in sequential batches of 5 ────────────────────
-  const BATCH = 5;
-  const allRows = [];
+  const buildMeta = (account) => ({
+    id: account.id,
+    accountId: account.accountId,
+    accountName: account.accountName,
+    accountRole: account.accountRole,
+    ownerName: account.accountOwner ? ownerMap[account.accountOwner] || "" : "",
+    trunkPrefixMap: buildAccountTrunkMap(account, vendorReport),
+  });
 
-  for (let i = 0; i < accounts.length; i += BATCH) {
-    const batch = accounts.slice(i, i + BATCH);
+  // ── SINGLE-ACCOUNT CASE ─────────────────────────────────────────────────
+  if (accounts.length === 1) {
+    const account = accounts[0];
+    const conditions = buildAccountConditions(account, vendorReport);
+    if (conditions.length === 0) return [];
 
-    const batchResults = await Promise.all(
-      batch.map(async (account) => {
-        const conditions = buildAccountConditions(account, vendorReport);
-        if (conditions.length === 0) return [];
+    const where = {
+      [Op.and]: [
+        timerangeCondition,
+        { [Op.or]: conditions },
+        ...(trunkCondition ? [trunkCondition] : []),
+      ],
+    };
 
-        const where = {
-          [Op.and]: [
-            timerangeLiteral,
-            { [Op.or]: conditions },
-            ...(trunkCondition ? [trunkCondition] : []),
-          ],
-        };
-
-        try {
-          const rows = await CDR.findAll({
-            attributes,
-            where,
-            group,
-            raw: true,
-          });
-
-          const accountTrunkMap = buildAccountTrunkMap(account, vendorReport);
-
-          const tagged = [];
-          const meta = {
-            id: account.id,
-            accountId: account.accountId,
-            accountName: account.accountName,
-            accountRole: account.accountRole,
-            ownerName: account.accountOwner
-              ? ownerMap[account.accountOwner] || ""
-              : "",
-            trunkPrefixMap: accountTrunkMap, // per-account — correct isolation
-          };
-          for (let j = 0; j < rows.length; j++) {
-            tagged.push({ ...rows[j], _account: meta });
-          }
-          return tagged;
-        } catch (err) {
-          logger.error(
-            `CDR query failed for account ${account.accountName}:`,
-            err.message,
-          );
-          return [];
-        }
-      }),
-    );
-
-    for (let b = 0; b < batchResults.length; b++) {
-      const rows = batchResults[b];
-      for (let r = 0; r < rows.length; r++) {
-        allRows.push(rows[r]);
-      }
+    try {
+      const rows = await CDR.findAll({ attributes, where, group, raw: true });
+      const meta = buildMeta(account);
+      return rows.map((r) => ({ ...r, _account: meta }));
+    } catch (err) {
+      logger.error(
+        `CDR query failed for account ${account.accountName}:`,
+        err.message,
+      );
+      return [];
     }
   }
 
-  logger.debug(
-    `fetchCDRsForAccounts: ${accounts.length} accounts → ${allRows.length} CDR rows`,
-  );
-  return allRows;
+  // ── MULTI-ACCOUNT ("all") CASE: single query + JS-side mapping ─────────
+  const codeField = vendorReport ? "agentaccount" : "customeraccount";
+  const ipField = vendorReport ? "calleeip" : "callerip";
+
+  const codeToAccount = new Map();
+  const ipToAccount = new Map();
+  const allConditions = [];
+
+  accounts.forEach((account) => {
+    const conditions = buildAccountConditions(account, vendorReport);
+    if (conditions.length === 0) return;
+    allConditions.push(...conditions);
+
+    const authType = vendorReport
+      ? account.vendorauthenticationType || account.customerauthenticationType
+      : account.customerauthenticationType;
+    const authValue = vendorReport
+      ? account.vendorauthenticationValue || account.customerauthenticationValue
+      : account.customerauthenticationValue;
+    const authValues = normalizeAuthValues(authValue);
+    const meta = buildMeta(account);
+
+    if (authType === "ip" && authValues.length > 0) {
+      authValues.forEach((v) => ipToAccount.set(v, meta));
+    } else if (authType === "custom" && authValues.length > 0) {
+      authValues.forEach((v) => codeToAccount.set(v, meta));
+    } else {
+      const code = vendorReport
+        ? account.vendorCode || account.gatewayId
+        : account.customerCode || account.gatewayId;
+      if (code) codeToAccount.set(code, meta);
+    }
+  });
+
+  if (allConditions.length === 0) return [];
+
+  const attrKey = (a) => (Array.isArray(a) ? a[1] : a);
+  const attrNames = attributes.map(attrKey);
+  const neededFields = [codeField, ipField];
+  const missingAttrs = neededFields.filter((f) => !attrNames.includes(f));
+  const finalAttributes = [...attributes, ...missingAttrs];
+  const finalGroup = [...group, ...neededFields.filter((f) => !group.includes(f))];
+
+  const where = {
+    [Op.and]: [
+      timerangeCondition,
+      { [Op.or]: allConditions },
+      ...(trunkCondition ? [trunkCondition] : []),
+    ],
+  };
+
+  try {
+    const rows = await CDR.findAll({
+      attributes: finalAttributes,
+      where,
+      group: finalGroup,
+      raw: true,
+    });
+
+    const allRows = [];
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i];
+      const meta = ipToAccount.get(row[ipField]) || codeToAccount.get(row[codeField]);
+      if (!meta) continue;
+      allRows.push({ ...row, _account: meta });
+    }
+
+    logger.debug(
+      `fetchCDRsForAccounts: ${accounts.length} accounts → ${allRows.length} rows (single query)`,
+    );
+    return allRows;
+  } catch (err) {
+    logger.error("CDR consolidated query failed:", err.message);
+    return [];
+  }
 };
 
 /* ===================== HOURLY REPORT ===================== */
@@ -633,210 +675,43 @@ exports.marginReport = async (req, res) => {
       `TO_CHAR(TO_TIMESTAMP("CDR"."starttime" / 1000) AT TIME ZONE 'UTC', 'YYYY-MM-DD')`,
     );
 
-    /* ===================== CORE: FETCH CDRs PER ACCOUNT (single-query) ===================== */
-const fetchCDRsForAccounts = async ({
-  startDate,
-  endDate,
-  startHour = 0,
-  endHour = 23,
-  startMinute = 0,
-  endMinute = 59,
-  accountId = "all",
-  vendorReport = false,
-  accountOwner = "",
-  getDailyReport = false,
-  trunk = "all",
-  attributes,
-  group,
-}) => {
-  const startTs = Number(formatTime(startDate, startHour, startMinute));
-  const endTs = Number(formatTime(endDate, endHour, endMinute, true));
-
-  // ── ab clean BETWEEN, koi regex/cast nahi ──────────────────────────────
-  const timerangeCondition = {
-    starttime: { [Op.between]: [startTs, endTs] },
-  };
-
-  // --- Resolve account list (same as before) ---
-  let accounts = [];
-
-  if (!accountId || accountId === "all") {
-    const roleFilter = vendorReport
-      ? { accountRole: { [Op.in]: ["vendor", "both"] } }
-      : { accountRole: { [Op.in]: ["customer", "both"] } };
-
-    const ownerFilter =
-      accountOwner && accountOwner !== "" ? { accountOwner } : {};
-
-    accounts = await Account.findAll({
-      where: { active: true, ...roleFilter, ...ownerFilter },
+    const cdrs = await fetchCDRsForAccounts({
+      startDate,
+      endDate,
+      startHour,
+      endHour,
+      startMinute,
+      endMinute,
+      accountId,
+      vendorReport,
+      trunk,
+      accountOwner,
+      getDailyReport,
+      DestinationBreakdown,
       attributes: [
-        "id", "accountId", "accountName", "accountRole", "accountOwner",
-        "customerCode", "vendorCode", "gatewayId",
-        "customerauthenticationType", "customerauthenticationValue",
-        "vendorauthenticationType", "vendorauthenticationValue",
-        "customerTrunks", "vendorTrunks",
+        ...(getDailyReport ? [[dateLit, "date"]] : []),
+        vendorReport ? "agentaccount" : "customeraccount",
+        vendorReport ? "agentname" : "customername",
+        "calleee164",
+        [fn("COUNT", col("*")), "attempts"],
+        [fn("SUM", H.completedCall), "completed"],
+        [fn("SUM", H.durationSec), "duration"],
+        [fn("SUM", H.revenue), "revenue"],
+        [fn("SUM", H.cost), "cost"],
       ],
-      raw: true,
-    });
-  } else {
-    let acct = null;
-    if (!isNaN(accountId) && accountId !== "") {
-      acct = await Account.findByPk(parseInt(accountId), { raw: true });
-    }
-    if (!acct) {
-      acct = await Account.findOne({
-        where: {
-          [Op.or]: [
-            { customerCode: String(accountId) },
-            { vendorCode: String(accountId) },
-            { accountId: String(accountId) },
-          ],
-        },
-        raw: true,
-      });
-    }
-    if (acct) accounts = [acct];
-  }
-
-  if (accounts.length === 0) {
-    logger.warn("fetchCDRsForAccounts: no matching accounts found");
-    return [];
-  }
-
-  const globalTrunkMap = buildGlobalTrunkMap(accounts, vendorReport);
-  const trunkCondition = getTrunkWhereCondition(trunk, globalTrunkMap, vendorReport);
-
-  const ownerIds = [
-    ...new Set(accounts.filter((a) => a.accountOwner).map((a) => a.accountOwner)),
-  ];
-  const ownerMap = {};
-  if (ownerIds.length > 0) {
-    const owners = await User.findAll({
-      where: { id: { [Op.in]: ownerIds } },
-      attributes: ["id", "first_name", "last_name"],
-      raw: true,
-    });
-    owners.forEach((o) => {
-      ownerMap[o.id] = `${o.first_name} ${o.last_name}`;
-    });
-  }
-
-  const buildMeta = (account) => ({
-    id: account.id,
-    accountId: account.accountId,
-    accountName: account.accountName,
-    accountRole: account.accountRole,
-    ownerName: account.accountOwner ? ownerMap[account.accountOwner] || "" : "",
-    trunkPrefixMap: buildAccountTrunkMap(account, vendorReport),
-  });
-
-  // ── SINGLE-ACCOUNT CASE ─────────────────────────────────────────────────
-  if (accounts.length === 1) {
-    const account = accounts[0];
-    const conditions = buildAccountConditions(account, vendorReport);
-    if (conditions.length === 0) return [];
-
-    const where = {
-      [Op.and]: [
-        timerangeCondition,
-        { [Op.or]: conditions },
-        ...(trunkCondition ? [trunkCondition] : []),
+      group: [
+        vendorReport ? "agentaccount" : "customeraccount",
+        vendorReport ? "agentname" : "customername",
+        "calleee164",
+        ...(getDailyReport ? [dateLit] : []),
       ],
-    };
-
-    try {
-      const rows = await CDR.findAll({ attributes, where, group, raw: true });
-      const meta = buildMeta(account);
-      return rows.map((r) => ({ ...r, _account: meta }));
-    } catch (err) {
-      logger.error(`CDR query failed for account ${account.accountName}:`, err.message);
-      return [];
-    }
-  }
-
-  // ── MULTI-ACCOUNT ("all") CASE: single query + JS-side mapping ─────────
-  const codeField = vendorReport ? "agentaccount" : "customeraccount";
-  const ipField = vendorReport ? "calleeip" : "callerip";
-
-  const codeToAccount = new Map();
-  const ipToAccount = new Map();
-  const allConditions = [];
-
-  accounts.forEach((account) => {
-    const conditions = buildAccountConditions(account, vendorReport);
-    if (conditions.length === 0) return;
-    allConditions.push(...conditions);
-
-    const authType = vendorReport
-      ? account.vendorauthenticationType || account.customerauthenticationType
-      : account.customerauthenticationType;
-    const authValue = vendorReport
-      ? account.vendorauthenticationValue || account.customerauthenticationValue
-      : account.customerauthenticationValue;
-    const authValues = normalizeAuthValues(authValue);
-    const meta = buildMeta(account);
-
-    if (authType === "ip" && authValues.length > 0) {
-      authValues.forEach((v) => ipToAccount.set(v, meta));
-    } else if (authType === "custom" && authValues.length > 0) {
-      authValues.forEach((v) => codeToAccount.set(v, meta));
-    } else {
-      const code = vendorReport
-        ? account.vendorCode || account.gatewayId
-        : account.customerCode || account.gatewayId;
-      if (code) codeToAccount.set(code, meta);
-    }
-  });
-
-  if (allConditions.length === 0) return [];
-
-  const attrKey = (a) => (Array.isArray(a) ? a[1] : a);
-  const attrNames = attributes.map(attrKey);
-  const neededFields = [codeField, ipField];
-  const missingAttrs = neededFields.filter((f) => !attrNames.includes(f));
-  const finalAttributes = [...attributes, ...missingAttrs];
-  const finalGroup = [...group, ...neededFields.filter((f) => !group.includes(f))];
-
-  const where = {
-    [Op.and]: [
-      timerangeCondition,
-      { [Op.or]: allConditions },
-      ...(trunkCondition ? [trunkCondition] : []),
-    ],
-  };
-
-  try {
-    const rows = await CDR.findAll({
-      attributes: finalAttributes,
-      where,
-      group: finalGroup,
-      raw: true,
     });
-
-    const allRows = [];
-    for (let i = 0; i < rows.length; i++) {
-      const row = rows[i];
-      const meta = ipToAccount.get(row[ipField]) || codeToAccount.get(row[codeField]);
-      if (!meta) continue;
-      allRows.push({ ...row, _account: meta });
-    }
-
-    logger.debug(
-      `fetchCDRsForAccounts: ${accounts.length} accounts → ${allRows.length} rows (single query)`,
-    );
-    return allRows;
-  } catch (err) {
-    logger.error("CDR consolidated query failed:", err.message);
-    return [];
-  }
-};
 
     const filteredCdrs = filterRowsByCountry(
       cdrs,
       countryCodes,
       country,
-     (row) => getCountryLookupFromCdrRow(row, vendorReport)
+      (row) => getCountryLookupFromCdrRow(row, vendorReport),
     );
 
     if (filteredCdrs.length === 0) {
@@ -949,6 +824,7 @@ const fetchCDRsForAccounts = async ({
     res.status(500).json({ error: e.message });
   }
 };
+
 /* =====================  NEGATIVE MARGIN REPORT ===================== */
 exports.negativeMarginReport = async (req, res) => {
   try {
@@ -1873,8 +1749,6 @@ exports.getReportAccounts = async (req, res) => {
     res.status(500).json({ success: false, error: e.message });
   }
 };
-
-
 
 /* ===================== EXPORT REPORT ===================== */
 exports.exportReport = async (req, res) => {
@@ -3001,4 +2875,3 @@ exports.sendSOAEmail = async (req, res) => {
     res.status(500).json({ error: e.message });
   }
 };
-
