@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from "react";
 import { Box, Card, CardBody, VStack } from "@chakra-ui/react";
-import { CARD_PROPS } from "../constants";
+import { CARD_PROPS } from "../Constants";
 import SectionHeader from "../components/SectionHeader";
 import ToggleRow from "../components/ToggleRow";
 

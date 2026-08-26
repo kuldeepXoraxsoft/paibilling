@@ -7,7 +7,7 @@ import {
   FiDatabase,
   FiUpload,
 } from "react-icons/fi";
-import { SETTINGS_KEYS } from "./constants";
+import { SETTINGS_KEYS } from "./Constants";
 
 // ─── Settings shape helpers ───────────────────────────────────────────────────
 

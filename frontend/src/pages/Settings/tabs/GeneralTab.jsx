@@ -4,7 +4,7 @@ import {
   MemoizedInput as Input,
   MemoizedSelect as Select,
 } from "../../../components/memoizedinput/memoizedinput";
-import { CARD_PROPS, FORM_LABEL_PROPS, INPUT_PROPS } from "../constants";
+import { CARD_PROPS, FORM_LABEL_PROPS, INPUT_PROPS } from "../Constants";
 import SectionHeader from "../components/SectionHeader";
 import ToggleRow from "../components/ToggleRow";
 

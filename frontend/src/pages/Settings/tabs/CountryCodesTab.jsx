@@ -42,7 +42,7 @@ import {
 import DataTable from "../../../components/DataTable";
 import ActionButton from "../../../components/Button";
 import LineTabs from "../../../components/LineTabs";
-import { CARD_PROPS, FORM_LABEL_PROPS, INPUT_PROPS } from "../constants";
+import { CARD_PROPS, FORM_LABEL_PROPS, INPUT_PROPS } from "../Constants";
 import SectionHeader from "../components/SectionHeader";
 import FileUpload from "../../../components/FileUpload";
 

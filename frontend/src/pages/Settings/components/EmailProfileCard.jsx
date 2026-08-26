@@ -18,7 +18,7 @@ import {
 } from "@chakra-ui/react";
 import { FiEye, FiEyeOff, FiKey, FiMail, FiRefreshCw, FiServer } from "react-icons/fi";
 import { MemoizedInput as Input } from "../../../components/memoizedinput/memoizedinput";
-import { CARD_PROPS, FORM_LABEL_PROPS, INPUT_PROPS, EMAIL_PROFILE_KEYS } from "../constants";
+import { CARD_PROPS, FORM_LABEL_PROPS, INPUT_PROPS, EMAIL_PROFILE_KEYS } from "../Constants";
 import { applyProfileSnapshot, getProfileSnapshot } from "../helpers";
 
 const EmailProfileCard = ({

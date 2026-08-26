@@ -8,7 +8,7 @@ import {
 } from "../../../components/memoizedinput/memoizedinput";
 import { sendTestEmail } from "../../../utils/api";
 import ActionButton from "../../../components/Button";
-import { CARD_PROPS, EMAIL_PROFILE_CARDS, INPUT_PROPS } from "../constants";
+import { CARD_PROPS, EMAIL_PROFILE_CARDS, INPUT_PROPS } from "../Constants";
 import { applyProfileSnapshot, getProfileSnapshot } from "../helpers";
 import SectionHeader from "../components/SectionHeader";
 import EmailProfileCard from "../components/EmailProfileCard";

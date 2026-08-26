@@ -13,7 +13,7 @@ import PageNavBar from "../../components/PageNavBar";
 import ActionButton from "../../components/Button";
 import LineTabs from "../../components/LineTabs";
 
-import { DEFAULT_SETTINGS, DEFAULT_TABS, POLLING_MAX, POLLING_MIN } from "./constants";
+import { DEFAULT_SETTINGS, DEFAULT_TABS, POLLING_MAX, POLLING_MIN } from "./Constants";
 import { buildTabsFromSections, normalizeSettingsShape, validateNumericInput } from "./helpers";
 
 import GeneralTab from "./tabs/GeneralTab";

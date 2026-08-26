@@ -27,7 +27,7 @@ import {
   deleteBillingClassProfile,
 } from "../../../utils/api";
 import ConfirmDialog from "../../../components/modals/ConfirmDialog";
-import { CARD_PROPS, FORM_LABEL_PROPS, INPUT_PROPS } from "../constants";
+import { CARD_PROPS, FORM_LABEL_PROPS, INPUT_PROPS } from "../Constants";
 import { normalizeBillingProfile } from "../helpers";
 
 const BillingProfileCard = ({ profile, onSaved, profiles = [] }) => {

@@ -5,7 +5,7 @@ import useNotify from "../../../utils/notify";
 import { MemoizedInput as Input } from "../../../components/memoizedinput/memoizedinput";
 import { fetchBillingClassProfiles, updateBillingClassProfile } from "../../../utils/api";
 import ActionButton from "../../../components/Button";
-import { CARD_PROPS, INPUT_PROPS } from "../constants";
+import { CARD_PROPS, INPUT_PROPS } from "../Constants";
 import { normalizeBillingProfile } from "../helpers";
 import SectionHeader from "../components/SectionHeader";
 import BillingProfileCard from "../components/BillingProfileCard";
