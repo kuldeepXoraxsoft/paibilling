@@ -1007,7 +1007,6 @@ const Invoices = () => {
                       _hover={{ bg: "blue.200" }} borderRadius="8px" color="blue.700" fontWeight={600}
                 as={Button}
                 leftIcon={<FiPlus />}
-                borderRadius="md"
                 transition="all 0.2s"
               >
                 Generate Invoice
