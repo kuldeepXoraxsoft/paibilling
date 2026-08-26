@@ -31,6 +31,7 @@ import {
   FiUpload,
   FiX,
 } from "react-icons/fi";
+
 import useNotify from "../../../utils/notify";
 import { MemoizedInput as Input } from "../../../components/memoizedinput/memoizedinput";
 import {
