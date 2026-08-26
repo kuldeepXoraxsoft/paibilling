@@ -9,7 +9,7 @@ import {
 import { sendTestEmail } from "../../../utils/api";
 import ActionButton from "../../../components/Button";
 import { CARD_PROPS, EMAIL_PROFILE_CARDS, INPUT_PROPS } from "../Constants";
-import { applyProfileSnapshot, getProfileSnapshot } from "../helpers";
+import { applyProfileSnapshot, getProfileSnapshot } from "../Helpers";
 import SectionHeader from "../components/SectionHeader";
 import EmailProfileCard from "../components/EmailProfileCard";
 

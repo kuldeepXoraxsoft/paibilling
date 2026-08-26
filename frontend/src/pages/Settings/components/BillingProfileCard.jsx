@@ -28,7 +28,7 @@ import {
 } from "../../../utils/api";
 import ConfirmDialog from "../../../components/modals/ConfirmDialog";
 import { CARD_PROPS, FORM_LABEL_PROPS, INPUT_PROPS } from "../Constants";
-import { normalizeBillingProfile } from "../helpers";
+import { normalizeBillingProfile } from "../Helpers";
 
 const BillingProfileCard = ({ profile, onSaved, profiles = [] }) => {
   const notify = useNotify();

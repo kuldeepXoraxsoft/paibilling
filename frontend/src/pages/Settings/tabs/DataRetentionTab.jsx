@@ -18,7 +18,7 @@ import { FiRefreshCw } from "react-icons/fi";
 import useNotify from "../../../utils/notify";
 import { fetchCDRCount, runRetentionCleanup } from "../../../utils/api";
 import { CARD_PROPS, FORM_LABEL_PROPS, INPUT_PROPS, POLLING_MAX, POLLING_MIN } from "../Constants";
-import { validateNumericInput } from "../helpers";
+import { validateNumericInput } from "../Helpers";
 import SectionHeader from "../components/SectionHeader";
 
 const DataRetentionTab = ({

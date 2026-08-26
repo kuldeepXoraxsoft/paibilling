@@ -14,7 +14,7 @@ import ActionButton from "../../components/Button";
 import LineTabs from "../../components/LineTabs";
 
 import { DEFAULT_SETTINGS, DEFAULT_TABS, POLLING_MAX, POLLING_MIN } from "./Constants";
-import { buildTabsFromSections, normalizeSettingsShape, validateNumericInput } from "./helpers";
+import { buildTabsFromSections, normalizeSettingsShape, validateNumericInput } from "./Helpers";
 
 import GeneralTab from "./tabs/GeneralTab";
 import DataRetentionTab from "./tabs/DataRetentionTab";

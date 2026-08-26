@@ -19,7 +19,7 @@ import {
 import { FiEye, FiEyeOff, FiKey, FiMail, FiRefreshCw, FiServer } from "react-icons/fi";
 import { MemoizedInput as Input } from "../../../components/memoizedinput/memoizedinput";
 import { CARD_PROPS, FORM_LABEL_PROPS, INPUT_PROPS, EMAIL_PROFILE_KEYS } from "../Constants";
-import { applyProfileSnapshot, getProfileSnapshot } from "../helpers";
+import { applyProfileSnapshot, getProfileSnapshot } from "../Helpers";
 
 const EmailProfileCard = ({
   profileKey,
