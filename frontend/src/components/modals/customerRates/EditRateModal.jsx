@@ -80,6 +80,7 @@ const EditRateModal = ({
   onBulkSave,
   loading,
   applyMode = "individual",
+  bulkTargetCount,
 }) => {
   const borderColor = useColorModeValue("gray.200", "gray.700");
   const [drafts, setDrafts] = useState([]);
@@ -91,6 +92,9 @@ const EditRateModal = ({
   });
   const isCommon = applyMode === "common";
   const isBatch = rows.length > 1;
+
+   const targetCount = bulkTargetCount ?? rows.length;
+   const isAllMode = isCommon && rows.length === 0 && targetCount > 0;
 
   useEffect(() => {
     if (!isOpen) {
@@ -272,6 +276,7 @@ const EditRateModal = ({
                   <Text fontSize="xs" fontWeight="600" color="gray.500" mb={2}>
                     Applies to
                   </Text>
+                  {rows.length > 0 ? (
                   <TableContainer maxH="240px" overflowY="auto" border="1px solid" borderColor={borderColor} borderRadius="md">
                     <Table size="sm" variant="simple">
                       <Thead position="sticky" top={0} bg="gray.50" zIndex={1}>
@@ -300,6 +305,15 @@ const EditRateModal = ({
                       </Tbody>
                     </Table>
                   </TableContainer>
+                  ) : (
+                  <Alert status="info" borderRadius="md" fontSize="sm">
+                    <AlertIcon />
+                    <AlertDescription>
+                      This will apply to all {targetCount} destination{targetCount !== 1 ? "s" : ""} matching your
+                      current filters — a per-row preview isn't available in this mode.
+                    </AlertDescription>
+                  </Alert>
+                )} 
                 </Box>
               </>
             ) : isBatch ? (

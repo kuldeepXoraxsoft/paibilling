@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import {
   Box,
-  Container,
   Heading,
   VStack,
   Text,
@@ -27,6 +26,7 @@ import {
   MemoizedSelect as Select,
 } from "../components/memoizedinput/memoizedinput";
 import PageNavBar from "../components/PageNavBar";
+import LineTabs from "../components/LineTabs";
 import { formatDate } from "../utils/formatDate";
 import {
   FiPlus,
@@ -42,16 +42,15 @@ import {
   FiUpload,
   FiEye,
   FiCloud,
+  FiUsers,
 } from "react-icons/fi";
 import DataTable from "../components/DataTable";
 import useNotify from "../utils/notify";
 import ConfirmDialog from "../components/modals/ConfirmDialog";
-import CreateAccountModal from "../components/modals/Accounts/CreateAccountModal";
+import AccountFormPanel from "../components/modals/Accounts/AccountFormPanel";
 import BulkAccountUploadModal from "../components/modals/Accounts/BulkAccountUploadModal";
 import {
   fetchCustomers,
-  createCustomer,
-  updateCustomer,
   deleteCustomer,
   fetchUsers,
 } from "../utils/api";
@@ -59,64 +58,6 @@ import { useAuth } from "../context/AuthContext";
 import ActionButton from "../components/Button";
 
 // ─── constants ───
-
-const DEFAULT_CDR_STATS = {
-  totalCalls: 0,
-  totalDuration: 0,
-  totalRevenue: 0,
-  totalTax: 0,
-  answeredCalls: 0,
-};
-
-const BLANK_FORM = {
-  accountRole: "customer",
-  accountType: "prepaid",
-  accountStatus: "active",
-  accountId: "",
-  customerauthenticationType: "ip",
-  customerauthenticationValue: "",
-  vendorauthenticationType: "ip",
-  vendorauthenticationValue: "",
-  customerCode: "",
-  vendorCode: "",
-  gatewayId: "",
-  productId: "",
-  accountName: "",
-  accountOwner: "",
-  ownership: "None",
-  phone: "",
-  vendorFax: "",
-  email: "",
-  billingEmail: "",
-  active: true,
-  vatNumber: "",
-  verificationStatus: "pending",
-  resellerAccount: false,
-  reseller: "",
-  currency: "USD",
-  nominalCode: "",
-  balance: 0.0,
-  outstandingAmount: 0.0,
-  timezone: "UTC",
-  languages: "en",
-  addressLine1: "",
-  addressLine2: "",
-  addressLine3: "",
-  city: "",
-  state: "",
-  postalCode: "",
-  country: "US",
-  countryCode: "US",
-  billingClass: "",
-  billingType: "prepaid",
-  billingTimezone: "UTC",
-  billingStartDate: new Date().toISOString().split("T")[0],
-  billingCycle: "monthly",
-  lastbillingdate: null,
-  nextbillingdate: null,
-  sendInvoiceEmail: true,
-  lateFeeEnabled: true,
-};
 
 const accountRoleOptions = [
   { value: "customer", label: "Customer" },
@@ -140,23 +81,9 @@ const roleColorScheme = {
   both:     "purple",
 };
 
-// ─── helpers ──────────────────────────────────────────────────────────────────
-
-const genCustomerCode = () => `C_${Math.floor(10000 + Math.random() * 90000)}`;
-const genVendorCode   = () => `P_${Math.floor(10000 + Math.random() * 90000)}`;
-
-function validateForm(formData) {
-  const errors = [];
-  if (!formData.accountName?.trim()) errors.push("Account name is required");
-  if (!formData.email?.trim())       errors.push("Email is required");
-  if (formData.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email))
-    errors.push("Invalid email format");
-  if ((formData.accountRole === "customer" || formData.accountRole === "both") && !formData.customerCode)
-    errors.push("Customer code is required for customer accounts");
-  if ((formData.accountRole === "vendor" || formData.accountRole === "both") && !formData.vendorCode)
-    errors.push("Vendor code is required for vendor accounts");
-  return errors;
-}
+// Tab ids: 0 = Accounts list, 1 = Add/Edit/View Account (inline panel)
+const LIST_TAB = 0;
+const FORM_TAB = 1;
 
 // ─── component ────────────────────────────────────────────────────────────────
 
@@ -186,14 +113,14 @@ const Accounts = () => {
   const [billingTypeFilter, setBillingTypeFilter] = useState("all");
   const [ownerFilter,       setOwnerFilter]       = useState(initialOwnerFilter);
 
-  // ── modals / selection ────────────────────────────────────────────────────
-  const [isModalOpen,           setIsModalOpen]           = useState(false);
+  // ── tabs / selection ──────────────────────────────────────────────────────
+  // Replaces the old isModalOpen + CreateAccountModal combo: tab 0 is the list,
+  // tab 1 renders AccountFormPanel inline in create/edit/view mode.
+  const [activeTab,             setActiveTab]             = useState(LIST_TAB);
   const [isDeleteOpen,          setIsDeleteOpen]          = useState(false);
   const [isBulkUploadModalOpen, setIsBulkUploadModalOpen] = useState(false);
   const [selectedCustomer,      setSelectedCustomer]      = useState(null);
-  const [accountModalMode,      setAccountModalMode]      = useState("create");
-  const [formData,              setFormData]              = useState(BLANK_FORM);
-  const [cdrStats,              setCdrStats]              = useState(DEFAULT_CDR_STATS);
+  const [accountFormMode,       setAccountFormMode]       = useState("create");
 
   // ── loading flags ─────────────────────────────────────────────────────────
   const [loading,       setLoading]       = useState(false);
@@ -218,6 +145,20 @@ const Accounts = () => {
     }));
     return isAdmin ? [{ value: "all", label: "All Owners" }, ...options] : options;
   }, [accountOwners, isAdmin]);
+
+  const formTabLabel = useMemo(() => {
+    if (accountFormMode === "edit") return "Edit Account";
+    if (accountFormMode === "view") return "View Account";
+    return "Add Account";
+  }, [accountFormMode]);
+
+  const tabs = useMemo(
+    () => [
+      { id: LIST_TAB, label: "Accounts", icon: FiUsers },
+      { id: FORM_TAB, label: formTabLabel, icon: FiPlus },
+    ],
+    [formTabLabel]
+  );
 
   // ── debounced search ──────────────────────────────────────────────────────
   useEffect(() => {
@@ -285,8 +226,6 @@ const Accounts = () => {
 
   useEffect(() => { loadCustomers(); }, [loadCustomers]);
 
- 
-
   // ── handlers ──────────────────────────────────────────────────────────────
   const handleClearFilters = useCallback(() => {
     setSearchTerm("");
@@ -308,66 +247,42 @@ const Accounts = () => {
     [searchTerm, roleFilter, statusFilter, billingTypeFilter, isAdmin, ownerFilter]
   );
 
-  const openModal = useCallback((mode, customer = null) => {
-    setAccountModalMode(mode);
+  // Opens the inline form tab in the given mode. Passing customer = null means
+  // "create"; AccountFormPanel generates its own account/customer/vendor codes
+  // for a brand-new account the same way it always did inside the modal.
+  const openAccountForm = useCallback((mode, customer = null) => {
+    setAccountFormMode(mode);
     setSelectedCustomer(customer);
-    setFormData(
-      customer
-        ? customer
-        : { ...BLANK_FORM, customerCode: genCustomerCode(), billingStartDate: new Date().toISOString().split("T")[0] }
-    );
-    setIsModalOpen(true);
+    setActiveTab(FORM_TAB);
   }, []);
 
-  const handleAddNew = useCallback(() => openModal("create"), [openModal]);
-  const handleEdit   = useCallback((row) => openModal("edit", row), [openModal]);
-  const handleView   = useCallback((row) => openModal("view", row), [openModal]);
+  const handleAddNew = useCallback(() => openAccountForm("create"), [openAccountForm]);
+  const handleEdit   = useCallback((row) => openAccountForm("edit", row), [openAccountForm]);
+  const handleView   = useCallback((row) => openAccountForm("view", row), [openAccountForm]);
   const handleDelete = useCallback((row) => { setSelectedCustomer(row); setIsDeleteOpen(true); }, []);
 
-  const handleAccountRoleChange = useCallback((role) => {
-    setFormData((prev) => ({
-      ...prev,
-      accountRole:  role,
-      customerCode:
-        (role === "customer" || role === "both") && !prev.customerCode
-          ? genCustomerCode()
-          : role === "vendor" ? "" : prev.customerCode,
-      vendorCode:
-        (role === "vendor" || role === "both") && !prev.vendorCode
-          ? genVendorCode()
-          : role === "customer" ? "" : prev.vendorCode,
-    }));
+  // Tab switching: clicking back to "Accounts" abandons any in-progress
+  // create/edit and clears the selection, same as closing the old modal did.
+  const handleTabChange = useCallback((id) => {
+    setActiveTab(id);
+    if (id === LIST_TAB) {
+      setSelectedCustomer(null);
+      setAccountFormMode("create");
+    }
   }, []);
 
-  const handleSave = useCallback(async () => {
-    const errors = validateForm(formData);
-    if (errors.length) {
-      toast({ title: "Validation Error", description: errors.join(", "), status: "error", duration: 5000, isClosable: true });
-      return;
-    }
-    setLoading(true);
-    try {
-      if (selectedCustomer) {
-        await updateCustomer(selectedCustomer.id, formData);
-      } else {
-        await createCustomer(formData);
-      }
-      await loadCustomers();
-      setIsModalOpen(false);
-      setSelectedCustomer(null);
-      toast({
-        title:       selectedCustomer ? "Account updated" : "Account created",
-        description: `Account ${formData.accountName} has been ${selectedCustomer ? "updated" : "created"} successfully`,
-        status:      "success",
-        duration:    3000,
-        isClosable:  true,
-      });
-    } catch (error) {
-      toast({ title: "Error saving account", description: error.message, status: "error", duration: 5000, isClosable: true });
-    } finally {
-      setLoading(false);
-    }
-  }, [formData, selectedCustomer, loadCustomers, toast]);
+  const handleFormCancel = useCallback(() => {
+    setActiveTab(LIST_TAB);
+    setSelectedCustomer(null);
+    setAccountFormMode("create");
+  }, []);
+
+  const handleFormSuccess = useCallback(async () => {
+    await loadCustomers();
+    setActiveTab(LIST_TAB);
+    setSelectedCustomer(null);
+    setAccountFormMode("create");
+  }, [loadCustomers]);
 
   const confirmDelete = useCallback(async () => {
     setLoading(true);
@@ -478,12 +393,12 @@ const Accounts = () => {
   // ── render ────────────────────────────────────────────────────────────────
   return (
     <Box>
-      <VStack spacing={4} align="stretch">
-        {/* Header */}
-        <PageNavBar
-          title="Accounts Management"
-          description="Manage customers, vendors, resellers and agents"
-          rightContent={
+      {/* Header */}
+      <PageNavBar
+        title="Accounts Management"
+        description="Manage customers, vendors, resellers and agents"
+        rightContent={
+          activeTab === LIST_TAB && (
             <Flex align={{ base: "start", md: "center" }} direction="row" gap={2} w={{ base: "auto", md: "auto" }}>
               {isAdmin && (
                 <ActionButton leftIcon={<FiCloud/>}
@@ -496,133 +411,145 @@ const Accounts = () => {
                 Add Account
               </ActionButton>
             </Flex>
-          }
-        />
+          )
+        }
+      />
 
-        {/* Stats */}
-        <Grid templateColumns={{ base: "repeat(2, 1fr)", lg: "repeat(4, 1fr)" }} gap={2}>
-          {[
-            { label: "Active", value: customers.filter((c) => c.active === true).length },
-            { label: "Customers",       value: customers.filter((c) => c.accountRole === "customer").length },
-            { label: "Vendors",         value: customers.filter((c) => c.accountRole === "vendor").length },
-            { label: "Bilateral",       value: customers.filter((c) => c.accountRole === "both").length },
-          ].map(({ label, value }) => (
-            <Box key={label} p={3} px={5} bg="gray.50" borderRadius="lg" border="1px solid" borderColor="gray.200" shadow="sm">
-              <HStack justify="space-between" align="center">
-              <Text fontSize="xs" fontWeight="500" color="gray.600" letterSpacing="wider" textTransform="uppercase" mb={1}>{label}</Text>
-                <Text fontSize="2xl" fontWeight="500" color="gray.700" lineHeight="1">{value}</Text>
-              </HStack>
-            </Box>
-          ))}
-        </Grid>
+      <LineTabs tabs={tabs} activeTab={activeTab} onChange={handleTabChange} />
 
-        {/* Filters */}
-        <Flex
-          align={{ base: "stretch", md: "center" }}
-          direction="row"
-          gap={2}
-          w="full"
-          wrap="wrap"
-        >
-          <Select size="sm" w={{ base: "calc(50% - 4px)", md: "170px" }} value={roleFilter}
-            onChange={(e) => { setRoleFilter(e.target.value); setPage(1); }}>
-            <option value="all">All Account Type</option>
-            {accountRoleOptions.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
-          </Select>
+      {activeTab === LIST_TAB && (
+        <VStack spacing={4} align="stretch">
+            {/* Stats */}
+            <Grid templateColumns={{ base: "repeat(2, 1fr)", lg: "repeat(4, 1fr)" }} gap={2}>
+              {[
+                { label: "Active", value: customers.filter((c) => c.active === true).length },
+                { label: "Customers",       value: customers.filter((c) => c.accountRole === "customer").length },
+                { label: "Vendors",         value: customers.filter((c) => c.accountRole === "vendor").length },
+                { label: "Bilateral",       value: customers.filter((c) => c.accountRole === "both").length },
+              ].map(({ label, value }) => (
+                <Box key={label} p={3} px={5} bg="gray.50" borderRadius="lg" border="1px solid" borderColor="gray.200" shadow="sm">
+                  <HStack justify="space-between" align="center">
+                  <Text fontSize="xs" fontWeight="500" color="gray.600" letterSpacing="wider" textTransform="uppercase" mb={1}>{label}</Text>
+                    <Text fontSize="2xl" fontWeight="500" color="gray.700" lineHeight="1">{value}</Text>
+                  </HStack>
+                </Box>
+              ))}
+            </Grid>
 
-          <Select size="sm" w={{ base: "calc(50% - 4px)", md: "150px" }} value={statusFilter}
-            onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }}>
-            <option value="all">All Status</option>
-            {statusOptions.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
-          </Select>
+            {/* Filters */}
+            <Flex
+              align={{ base: "stretch", md: "center" }}
+              direction="row"
+              gap={2}
+              w="full"
+              wrap="wrap"
+            >
+              <Select size="sm" w={{ base: "calc(50% - 4px)", md: "170px" }} value={roleFilter}
+                onChange={(e) => { setRoleFilter(e.target.value); setPage(1); }}>
+                <option value="all">All Account Type</option>
+                {accountRoleOptions.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
+              </Select>
 
-          <Select size="sm" w={{ base: "calc(50% - 4px)", md: "170px" }} value={billingTypeFilter}
-            onChange={(e) => { setBillingTypeFilter(e.target.value); setPage(1); }}>
-            <option value="all">All Billing Types</option>
-            {billingTypeOptions.map((b) => <option key={b.value} value={b.value}>{b.label}</option>)}
-          </Select>
+              <Select size="sm" w={{ base: "calc(50% - 4px)", md: "150px" }} value={statusFilter}
+                onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }}>
+                <option value="all">All Status</option>
+                {statusOptions.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
+              </Select>
 
-          <Select size="sm" w={{ base: "calc(50% - 4px)", md: "190px" }} value={ownerFilter}
-            onChange={(e) => { setOwnerFilter(e.target.value); setPage(1); }}
-            isDisabled={!isAdmin || ownersLoading}>
-            {ownerOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-          </Select>
+              <Select size="sm" w={{ base: "calc(50% - 4px)", md: "170px" }} value={billingTypeFilter}
+                onChange={(e) => { setBillingTypeFilter(e.target.value); setPage(1); }}>
+                <option value="all">All Billing Types</option>
+                {billingTypeOptions.map((b) => <option key={b.value} value={b.value}>{b.label}</option>)}
+              </Select>
 
-          <InputGroup size="sm" flex={1} minW={{ base: "200px", md: "250px" }} maxW={{ base: "100%", md: "250px" }}>
-            <InputLeftElement pointerEvents="none"><Icon as={FiSearch} color="blue.500" /></InputLeftElement>
-            <Input w="100%" placeholder="Search by account name..." value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              border="none" pl={8} pr={searchTerm ? 10 : 4}
-              _placeholder={{ color: "gray.600", fontSize: "sm" }}
-              _focus={{ outline: "none", boxShadow: "none" }} />
-            {searchTerm && (
-              <InputRightElement>
-                <IconButton aria-label="Clear search" icon={<FiX />} size="xs" variant="ghost"
-                  color="gray.500" _hover={{ color: "red.500", bg: "red.50" }}
-                  onClick={() => setSearchTerm("")} />
-              </InputRightElement>
-            )}
-          </InputGroup>
+              <Select size="sm" w={{ base: "calc(50% - 4px)", md: "190px" }} value={ownerFilter}
+                onChange={(e) => { setOwnerFilter(e.target.value); setPage(1); }}
+                isDisabled={!isAdmin || ownersLoading}>
+                {ownerOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+              </Select>
 
-          <Button color={"red.600"} fontWeight={600} border={"1px solid"} borderColor={"red.600"} size="sm" bg={"red.50"} _hover={{bg: "red.100"}} borderRadius={"8px"}
-            onClick={handleClearFilters} isDisabled={!isFiltersActive}>
-            Clear Filters
-          </Button>
-        </Flex>
+              <InputGroup size="sm" flex={1} minW={{ base: "200px", md: "250px" }} maxW={{ base: "100%", md: "250px" }}>
+                <InputLeftElement pointerEvents="none"><Icon as={FiSearch} color="blue.500" /></InputLeftElement>
+                <Input w="100%" placeholder="Search by account name..." value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  border="none" pl={8} pr={searchTerm ? 10 : 4}
+                  _placeholder={{ color: "gray.600", fontSize: "sm" }}
+                  _focus={{ outline: "none", boxShadow: "none" }} />
+                {searchTerm && (
+                  <InputRightElement>
+                    <IconButton aria-label="Clear search" icon={<FiX />} size="xs" variant="ghost"
+                      color="gray.500" _hover={{ color: "red.500", bg: "red.50" }}
+                      onClick={() => setSearchTerm("")} />
+                  </InputRightElement>
+                )}
+              </InputGroup>
 
-        {/* Table */}
-        <DataTable
-          columns={columns}
-          data={customers}
-          onEdit={handleEdit}
-          onDelete={handleDelete}
-          onView={handleView}
-          getRowBg={getRowBg}
-          serverPagination
-          page={pagination.page || page}
-          pageSize={pagination.limit || pageSize}
-          total={pagination.total || 0}
-          onPageChange={setPage}
-          onPageSizeChange={(size) => { setPageSize(size); setPage(1); }}
-          isPaginationDisabled={loading}
-          rowActions={(row) => (
-            <HStack spacing={2}>
-              <IconButton size="sm" colorScheme="blue" variant="ghost" icon={<FiEye />} onClick={() => handleView(row)} />
-              <IconButton size="sm" colorScheme="blue" variant="ghost" icon={<FiEdit2 />} onClick={() => handleEdit(row)} />
-            </HStack>
-          )}
-          striped
-          height="calc(100vh - 300px)"
-          isLoading={loading}
-          emptyMessage="No accounts found."
-        />
+              <Button color={"red.600"} fontWeight={600} border={"1px solid"} borderColor={"red.600"} size="sm" bg={"red.50"} _hover={{bg: "red.100"}} borderRadius={"8px"}
+                onClick={handleClearFilters} isDisabled={!isFiltersActive}>
+                Clear Filters
+              </Button>
+            </Flex>
 
-        {/* Modals */}
-        <CreateAccountModal
-          isOpen={isModalOpen}
-          onClose={() => { setIsModalOpen(false); setSelectedCustomer(null); setAccountModalMode("create"); setCdrStats(DEFAULT_CDR_STATS); }}
-          onSuccess={loadCustomers}
+            {/* Table */}
+            <DataTable
+              columns={columns}
+              data={customers}
+              onEdit={handleEdit}
+              onDelete={handleDelete}
+              onView={handleView}
+              getRowBg={getRowBg}
+              serverPagination
+              page={pagination.page || page}
+              pageSize={pagination.limit || pageSize}
+              total={pagination.total || 0}
+              onPageChange={setPage}
+              onPageSizeChange={(size) => { setPageSize(size); setPage(1); }}
+              isPaginationDisabled={loading}
+              rowActions={(row) => (
+                <HStack spacing={2}>
+                  <IconButton size="sm" colorScheme="blue" variant="ghost" icon={<FiEye />} onClick={() => handleView(row)} />
+                  <IconButton size="sm" colorScheme="blue" variant="ghost" icon={<FiEdit2 />} onClick={() => handleEdit(row)} />
+                </HStack>
+              )}
+              striped
+              height="calc(100vh - 300px)"
+              isLoading={loading}
+              emptyMessage="No accounts found."
+            />
+        </VStack>
+      )}
+
+      {activeTab === FORM_TAB && (
+        <AccountFormPanel
+          // Remounts fresh whenever the mode or the selected account changes,
+          // so the panel's internal reset-on-mount effect always runs with
+          // the right starting data (same behavior the modal had via isOpen).
+          key={`${accountFormMode}-${selectedCustomer?.id ?? "new"}`}
+          mode={accountFormMode}
           selectedCustomer={selectedCustomer}
-          mode={accountModalMode}
+          onSuccess={handleFormSuccess}
+          onCancel={handleFormCancel}
           users={accountOwners}
           currentUser={user}
         />
-        <BulkAccountUploadModal
-          isOpen={isBulkUploadModalOpen}
-          onClose={() => setIsBulkUploadModalOpen(false)}
-          onUploaded={loadCustomers}
-        />
-        <ConfirmDialog
-          isOpen={isDeleteOpen}
-          onClose={() => setIsDeleteOpen(false)}
-          onConfirm={confirmDelete}
-          title="Delete Account"
-          message={`Are you sure you want to delete account ${selectedCustomer?.accountName}? This will also remove all associated CDRs and invoices.`}
-          confirmText="Delete Account"
-          type="danger"
-          isLoading={loading}
-        />
-      </VStack>
+      )}
+
+      {/* Modals */}
+      <BulkAccountUploadModal
+        isOpen={isBulkUploadModalOpen}
+        onClose={() => setIsBulkUploadModalOpen(false)}
+        onUploaded={loadCustomers}
+      />
+      <ConfirmDialog
+        isOpen={isDeleteOpen}
+        onClose={() => setIsDeleteOpen(false)}
+        onConfirm={confirmDelete}
+        title="Delete Account"
+        message={`Are you sure you want to delete account ${selectedCustomer?.accountName}? This will also remove all associated CDRs and invoices.`}
+        confirmText="Delete Account"
+        type="danger"
+        isLoading={loading}
+      />
     </Box>
   );
 };

@@ -51,7 +51,7 @@ import {
   exportSOA,
   sendSOAEmail,
 } from "../utils/api";
-import { MemoizedSelect as Select } from "../components/memoizedinput/memoizedinput";
+import { MemoizedSearchSelect as SearchSelect } from "../components/memoizedinput/memoizedinput";
 import DateRangePicker from "../components/formats/DateRangepicker";
 import PageNavBar from "../components/PageNavBar";
 import DataTable from "../components/DataTable";
@@ -882,47 +882,43 @@ const clearFilter = useCallback(() => {
             >
               <CardBody display="flex" flexDirection={{ base: "column", md: "row" }} alignItems={{ base: "stretch", md: "end" }} gap={4} py={2} px={3}>
                 <FormControl isRequired flex="1" minW="250px">
-                  <FormLabel
-                    fontWeight="600"
-                    color="gray.500"
-                    fontSize="12px"
-                    whiteSpace="nowrap"
-                  >
-                    Account
-                  </FormLabel>
+                    <FormLabel
+                      fontWeight="600"
+                      color="gray.500"
+                      fontSize="12px"
+                      whiteSpace="nowrap"
+                    >
+                      Account
+                    </FormLabel>
 
-                  <Select
-                    size="sm"
-                    placeholder={loadingAccounts ?"Loading accounts...":"Select an account..."}
-                    minW="220px"
-                    maxW="300px"
-                    flex="1"
-                  
-                    value={
-                      selectedAccount
-                        ? getAccountOptionValue(selectedAccount)
-                        : ""
-                    }
-                    onChange={(e) => {
-                      const found = allAccounts.find(
-                        (a) => getAccountOptionValue(a) === e.target.value,
-                      );
-                      setSelectedAccount(found || null);
-                      setCustomerInvoices([]);
-                      setUploadedVendorInvoices([]);
-                      setInboundPayments([]);
-                      setOutboundPayments([]);
-                    }}
-                  >
-                    {allAccounts.map((acc) => (
-                      <option
-                        key={getAccountOptionValue(acc)}
-                        value={getAccountOptionValue(acc)}
-                      >
-                        {acc.accountName} ({getRoleLabel(acc.accountRole)})
-                      </option>
-                    ))}
-                  </Select>
+                    <SearchSelect
+                      name="accountSearch"
+                      placeholder={loadingAccounts ? "Loading accounts..." : "Search account..."}
+                      bg="gray.100"
+                      minW="220px"
+                      maxW="420px"
+                      flex="1"
+                      data={
+                        selectedAccount
+                          ? `${selectedAccount.accountName} (${getRoleLabel(selectedAccount.accountRole)})`
+                          : ""
+                      }
+                      disabled={loadingAccounts}
+                      options={allAccounts.map(
+                        (acc) => `${acc.accountName} (${getRoleLabel(acc.accountRole)})`,
+                      )}
+                      onSelect={(e) => {
+                        const label = e.target.value;
+                        const match = allAccounts.find(
+                          (acc) => `${acc.accountName} (${getRoleLabel(acc.accountRole)})` === label,
+                        );
+                        setSelectedAccount(match || null);
+                        setCustomerInvoices([]);
+                        setUploadedVendorInvoices([]);
+                        setInboundPayments([]);
+                        setOutboundPayments([]);
+                      }}
+                    />
                   </FormControl>
                   <FormControl isRequired w={{ base: "100%", md: "300px" }}>
                     <FormLabel fontWeight="600"

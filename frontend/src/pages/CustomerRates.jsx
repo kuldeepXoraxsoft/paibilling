@@ -35,6 +35,7 @@ import {
   PopoverArrow,
   PopoverBody,
   Badge,
+  InputRightElement,
 } from "@chakra-ui/react";
 import {
   FiRefreshCw,
@@ -49,7 +50,7 @@ import {
   FiLoader,
   FiTrendingDown,
   FiTrendingUp,
-  FiCloud,
+  FiX,
   FiPlus,
 } from "react-icons/fi";
 import PageNavBar from "../components/PageNavBar";
@@ -76,6 +77,9 @@ import {
   deleteCustomerRateRow,
   bulkPatchCustomerRates,
   bulkDeleteCustomerRateRows,
+  bulkCommonUpdateCustomerRates, // ★ new — explicit-ids common update (existing endpoint, kept)
+  bulkCommonUpdateCustomerRatesBySelector, // ★ new — selector-based common update
+  bulkDeleteCustomerRatesBySelector, // ★ new — selector-based delete
   fetchUsers,
   fetchRateHistory,
   exportCustomerRates,
@@ -157,6 +161,9 @@ const CHECKBOX_SX = {
   },
 };
 
+// ★ "scope" (This Rate / All Rates) is no longer a manual choice — it's
+// derived from the active table view (current => row, past/future/all =>
+// full-destination). So the field list only needs the delete-timing choice.
 const DELETE_MODE_FIELDS = [
   {
     name: "deleteMode",
@@ -174,22 +181,15 @@ const DELETE_MODE_FIELDS = [
     required: true,
     showWhen: (values) => values.deleteMode === "later",
   },
-  {
-    name: "scope",
-    type: "radio",
-    label: "What should be deleted?",     // ← clear label taaki alag hi na lage
-    default: "row",
-    options: [
-      { value: "row", label: "This Rate" },
-      { value: "all", label: "All Rates" },
-    ],
-    showWhen: (values) => values.deleteMode === "now",
-    nested: true,                          // ← "Delete Now" ke andar dikhega
-  },
 ];
 
 // Debounce delay for search-as-you-type before it triggers a server call.
 const SEARCH_DEBOUNCE_MS = 400;
+
+// Maps the current table view to what a delete/bulk-update on it actually
+// touches — shown in confirm dialogs so the user knows what "all selected"
+// really means in past/future/all views.
+const scopeLabelForView = (view) => (view === "current" ? "this rate" : "the full rate timeline (past & upcoming included)");
 
 // ─── Main Component ───────────────────────────────────────────────────────────
 const CustomerRates = () => {
@@ -226,7 +226,17 @@ const CustomerRates = () => {
   const [ downloadingSample, setDownloadingSample] = useState(false);
 
   // ── Row-selection state ────────────────────────────────────────────────
+  // selectionMode:
+  //   'none' — nothing selected
+  //   'page' — explicit row ids selected (selectedRateIds), all from the
+  //            current page — this is the pre-existing behaviour
+  //   'all'  — every row matching the current filters (account/trunk/
+  //            search/view) is considered selected EXCEPT whatever is in
+  //            excludedRateIds. No row ids for the full set ever travel to
+  //            the client — only the (small) exclusion list does.
+  const [selectionMode, setSelectionMode] = useState("none");
   const [selectedRateIds, setSelectedRateIds] = useState([]);
+  const [excludedRateIds, setExcludedRateIds] = useState([]);
   const [page, setPage] = useState(1);
   const [rowsPerPage, setRowsPerPage] = useState(50);
   const [totalRates, setTotalRates] = useState(0);
@@ -275,7 +285,7 @@ const CustomerRates = () => {
       setSelectedTrunk(null);
       setRates([]);
       setTotalRates(0);
-      setSelectedRateIds([]);
+      resetSelection();
     }
   }, [selectedCustomer, customers, rateType]);
 
@@ -309,6 +319,29 @@ const CustomerRates = () => {
   return map;
 }, [users]);
 
+  // ── Selection helpers ────────────────────────────────────────────────────
+  const resetSelection = useCallback(() => {
+    setSelectionMode("none");
+    setSelectedRateIds([]);
+    setExcludedRateIds([]);
+  }, []);
+
+  // How many rows are considered selected right now, regardless of mode.
+  const selectedCount =
+    selectionMode === "all" ? Math.max(totalRates - excludedRateIds.length, 0) : selectedRateIds.length;
+
+  const buildSelector = useCallback(
+    () => ({
+      accountId: selectedCustomer,
+      trunk: selectedTrunk,
+      rateType,
+      search: searchFilter || undefined,
+      view: activeView,
+      excludeIds: excludedRateIds,
+    }),
+    [selectedCustomer, selectedTrunk, rateType, searchFilter, activeView, excludedRateIds],
+  );
+
  
 
   const availableCustomers = React.useMemo(() => {
@@ -341,7 +374,7 @@ const CustomerRates = () => {
     setSelectedTrunk(null);
     setRates([]);
     setTotalRates(0);
-    setSelectedRateIds([]);
+    resetSelection();
   };
 
   const loadCustomerRates = useCallback(
@@ -376,12 +409,12 @@ const CustomerRates = () => {
         setHasPastBillingCycleChanges(!!data.hasPastBillingCycleChanges);
         setHasFutureBillingCycleChanges(!!data.hasFutureBillingCycleChanges);
         setPage(targetPage);
-        setSelectedRateIds([]);
+        resetSelection();
       } catch (error) {
         notify("error", `Failed to load rates: ${error.message}`);
         setRates([]);
         setTotalRates(0);
-        setSelectedRateIds([]);
+        resetSelection();
       } finally {
         setLoading(false);
       }
@@ -394,6 +427,7 @@ const CustomerRates = () => {
       rowsPerPage,
       rateType,
       notify,
+      resetSelection,
     ],
   );
 
@@ -593,7 +627,7 @@ const handleAddRate = async (formValues, confirmOverride = false) => {
       await loadCustomerRates(page, searchFilter);
       onEditClose();
       setEditingRows([]);
-      setSelectedRateIds([]);
+      resetSelection();
 
       const failedCount = result?.failedIds?.length || 0;
       if (failedCount > 0) {
@@ -633,18 +667,21 @@ const handleAddRate = async (formValues, confirmOverride = false) => {
   [selectedCustomer, selectedTrunk, rateType, notify],
 );
 
-  // ── Single-row delete — now asks Delete Now vs Delete Later + cutoff date. ──
+  // ── Single-row delete — Delete Now vs Delete Later + cutoff date.
+  // Scope (this rate vs whole destination) is inferred from activeView,
+  // not asked for. ─────────────────────────────────────────────────────
   const handleDeleteClick = useCallback(
     (row) => {
+      const scope = activeView === "current" ? "row" : "all";
       setConfirmDialog({
         isOpen: true,
         title: "Delete Rate",
-        message: `Are you sure you want to delete the rate for ${row?.destination || "this destination"}?`,
+        message: `Are you sure you want to delete ${scopeLabelForView(activeView)} for ${row?.destination || "this destination"}?`,
         confirmText: "Delete",
         type: "danger",
         isLoading: false,
         fields: DELETE_MODE_FIELDS,
-        onConfirm: async ({ deleteMode, cutoffDate, scope } = {}) => {
+        onConfirm: async ({ deleteMode, cutoffDate } = {}) => {
           try {
             setLoading(true);
             const result = await deleteCustomerRateRow(
@@ -683,7 +720,7 @@ const handleAddRate = async (formValues, confirmOverride = false) => {
         },
       });
     },
-    [page, searchFilter, rateType],
+    [page, searchFilter, rateType, activeView],
   );
 
   const handleHistoryDeleteRequest = useCallback(
@@ -724,49 +761,65 @@ const handleAddRate = async (formValues, confirmOverride = false) => {
     [selectedCustomer, selectedTrunk, historyAreaPrefix, page, searchFilter, rateType],
   );
 
-  // ── Bulk delete — same Delete Now / Delete Later choice. ────────────────
+  // ── Bulk delete — works for BOTH selection modes.
+  //   'page' mode → explicit rateIds, same as before.
+  //   'all'  mode → selector (account/trunk/search/view + excludeIds) —
+  //                 no ids travel from the client, backend resolves them.
+  // Scope is derived from activeView in both cases. ───────────────────────
  const handleDeleteSelectedRates = useCallback(() => {
-  if (selectedRateIds.length === 0) {
+  if (selectedCount === 0) {
     notify("warning", "No rates selected.");
     return;
   }
+  const isAllMode = selectionMode === "all";
   setConfirmDialog({
     isOpen: true,
     title: "Delete Selected Rates",
-    message: `Are you sure you want to delete ${selectedRateIds.length} selected rate${selectedRateIds.length !== 1 ? "s" : ""}?`,
-    confirmText: `Delete ${selectedRateIds.length} Rate${selectedRateIds.length !== 1 ? "s" : ""}`,
+    message: isAllMode
+      ? `Are you sure you want to delete ${selectedCount} matching rate(s) — ${scopeLabelForView(activeView)}?`
+      : `Are you sure you want to delete ${selectedCount} selected rate${selectedCount !== 1 ? "s" : ""}?`,
+    confirmText: `Delete ${selectedCount} Rate${selectedCount !== 1 ? "s" : ""}`,
     type: "danger",
     isLoading: false,
     fields: DELETE_MODE_FIELDS,
-    onConfirm: async ({ deleteMode, cutoffDate, scope } = {}) => {   // ← scope add kiya
+    onConfirm: async ({ deleteMode, cutoffDate } = {}) => {
       try {
         setLoading(true);
-        const result = await bulkDeleteCustomerRateRows(
-          selectedRateIds,
-          {
-            mode: deleteMode,
-            cutoffDate: deleteMode === "later" ? cutoffDate : undefined,
-            scope,   // ← ye bhi add kiya
-          },
-          rateType,
-        );
+        const result = isAllMode
+          ? await bulkDeleteCustomerRatesBySelector(
+              {
+                selector: buildSelector(),
+                mode: deleteMode,
+                cutoffDate: deleteMode === "later" ? cutoffDate : undefined,
+                rateType,
+              },
+            )
+          : await bulkDeleteCustomerRateRows(
+              selectedRateIds,
+              {
+                mode: deleteMode,
+                cutoffDate: deleteMode === "later" ? cutoffDate : undefined,
+                scope: activeView === "current" ? "row" : "all",
+              },
+              rateType,
+            );
+
         await loadCustomerRates(page, searchFilter);
-        setSelectedRateIds([]);
+        resetSelection();
+
+        const successNote = deleteMode === "later" ? ` (scheduled for ${cutoffDate})` : "";
         const failedCount = result?.failedIds?.length || 0;
-        const successNote =
-          deleteMode === "later" ? ` (scheduled for ${cutoffDate})` : "";
         if (failedCount > 0) {
           const detail = buildFailureMessage(result.failedIds);
-          const deletedCount =
-            result?.deletedCount ?? selectedRateIds.length - failedCount;
+          const deletedCount = result?.deletedCount ?? result?.scheduledCount ?? 0;
           notify(
             "warning",
-            `Deleted ${deletedCount} rate(s)${successNote}. ${failedCount} failed: ${detail}`,
+            `Processed ${deletedCount} rate(s)${successNote}. ${failedCount} failed: ${detail}`,
           );
         } else {
           notify(
             "success",
-            `${result?.message || `Deleted ${result?.deletedCount ?? selectedRateIds.length} rate(s)`}${successNote}.`,
+            `${result?.message || `Deleted ${result?.deletedCount ?? result?.scheduledCount ?? selectedCount} rate(s)`}${successNote}.`,
           );
         }
       } catch (error) {
@@ -785,7 +838,7 @@ const handleAddRate = async (formValues, confirmOverride = false) => {
       }
     },
   });
-}, [selectedRateIds, page, searchFilter, rateType]);
+}, [selectionMode, selectedCount, selectedRateIds, buildSelector, page, searchFilter, rateType, activeView, resetSelection]);
 
   const handleExportRates = async () => {
     if (!selectedCustomer || !selectedTrunk) {
@@ -818,46 +871,72 @@ const handleAddRate = async (formValues, confirmOverride = false) => {
 
 
 
+  // ── Individual "Edit (n)" bulk-edit — only meaningful for an explicit,
+  // client-visible id list (it opens EditRateModal with each row's own
+  // current values). Not available when selectionMode === 'all', since
+  // that could mean thousands of rows never fetched to the client — the
+  // caller is responsible for not rendering this button in that mode. ──
   const handleBulkEditClick = useCallback(() => {
-  if (selectedRateIds.length === 0) {
+  if (selectionMode !== "page" || selectedRateIds.length === 0) {
     notify("warning", "No rates selected.");
     return;
   }
   const rowsToEdit = sortedRates.filter((r) => selectedRateIds.includes(r.id));
-  setEditApplyMode("individual");   // ← add karo
+  setEditApplyMode("individual");
   setEditingRows(rowsToEdit);
   onEditOpen();
-}, [selectedRateIds, sortedRates, onEditOpen]);
+}, [selectionMode, selectedRateIds, sortedRates, onEditOpen]);
 
-// ★ NAYA — same rate/increments/date sabhi selected rows pe ek saath
+// Bulk Update — same rate/increments/date onto every selected destination.
+// Works for both selection modes:
+//   'page' → explicit rateIds (same as before, existing endpoint)
+//   'all'  → selector, resolved server-side, prefix-deduped there too
 const handleBulkCommonEditClick = useCallback(() => {
-  if (selectedRateIds.length === 0) {
+  if (selectedCount === 0) {
     notify("warning", "No rates selected.");
     return;
   }
-  const rowsToEdit = sortedRates.filter((r) => selectedRateIds.includes(r.id));
-  setEditApplyMode("common");
-  setEditingRows(rowsToEdit);
+  if (selectionMode === "page") {
+    const rowsToEdit = sortedRates.filter((r) => selectedRateIds.includes(r.id));
+    setEditApplyMode("common");
+    setEditingRows(rowsToEdit);
+  } else {
+    // 'all' mode — EditRateModal just needs to know it's a common-value
+    // form (no individual row values available/needed); pass an empty
+    // rows array plus a count so the modal can still render its fields
+    // and show how many destinations will be touched.
+    setEditApplyMode("common");
+    setEditingRows([]);
+  }
   onEditOpen();
-}, [selectedRateIds, sortedRates, onEditOpen]);
+}, [selectionMode, selectedCount, selectedRateIds, sortedRates, onEditOpen]);
 
-// ★ NAYA — common bulk save handler
+// Common bulk save handler — branches on selectionMode for the payload,
+// everything else (notify/refresh) stays identical.
 const handleBulkCommonSave = async ({ rateIds, fields, effectiveDate }) => {
   try {
     setLoading(true);
-    const result = await bulkPatchCustomerRatesCommon(rateIds, fields, effectiveDate, rateType);
+    const result =
+      selectionMode === "all"
+        ? await bulkCommonUpdateCustomerRatesBySelector({
+            selector: buildSelector(),
+            fields,
+            effectiveDate,
+            rateType,
+          })
+        : await bulkPatchCustomerRatesCommon(rateIds, fields, effectiveDate, rateType);
 
     await loadCustomerRates(page, searchFilter);
     onEditClose();
     setEditingRows([]);
-    setSelectedRateIds([]);
+    resetSelection();
 
     const failedCount = result?.failedIds?.length || 0;
     if (failedCount > 0) {
       const detail = buildFailureMessage(result.failures);
       notify(
         "warning",
-        `${result.updatedCount ?? 0} rate(s) updated, ${failedCount} failed: ${detail}`,
+        `${result.updatedCount ?? 0} destination(s) updated, ${failedCount} failed: ${detail}`,
       );
     } else {
       notify("success", result?.message || "Rates updated successfully.");
@@ -880,16 +959,46 @@ const handleDownloadSample = async () => {
   }
 };
 
+  // Header checkbox — toggles page-level selection on, or clears entirely.
+  // Selecting "all matching" beyond the current page happens via the
+  // banner button below, once the page is fully selected.
   const handleSelectAllRates = useCallback(
-    (e) =>
-      setSelectedRateIds(e.target.checked ? sortedRates.map((r) => r.id) : []),
-    [sortedRates],
+    (e) => {
+      if (e.target.checked) {
+        setSelectionMode("page");
+        setSelectedRateIds(sortedRates.map((r) => r.id));
+        setExcludedRateIds([]);
+      } else {
+        resetSelection();
+      }
+    },
+    [sortedRates, resetSelection],
   );
 
-  const handleRowSelectRate = useCallback((id, checked) => {
-    setSelectedRateIds((prev) =>
-      checked ? [...prev, id] : prev.filter((x) => x !== id),
-    );
+  // Row checkbox — behaviour depends on selectionMode:
+  //   'page' (or 'none') → toggle membership in selectedRateIds, as before
+  //   'all'               → toggle membership in excludedRateIds (a check
+  //                         removes the exclusion, an uncheck adds it)
+  const handleRowSelectRate = useCallback(
+    (id, checked) => {
+      if (selectionMode === "all") {
+        setExcludedRateIds((prev) =>
+          checked ? prev.filter((x) => x !== id) : [...prev, id],
+        );
+      } else {
+        setSelectedRateIds((prev) => {
+          const next = checked ? [...prev, id] : prev.filter((x) => x !== id);
+          setSelectionMode(next.length > 0 ? "page" : "none");
+          return next;
+        });
+      }
+    },
+    [selectionMode],
+  );
+
+  const handleSelectAllMatching = useCallback(() => {
+    setSelectionMode("all");
+    setExcludedRateIds([]);
   }, []);
 
   const handleClearFilters = useCallback(() => {
@@ -909,9 +1018,13 @@ const handleDownloadSample = async () => {
 
   const COLUMNS = React.useMemo(() => {
     const isAllSelected =
-      sortedRates.length > 0 && selectedRateIds.length === sortedRates.length;
+      selectionMode === "all"
+        ? excludedRateIds.length === 0
+        : sortedRates.length > 0 && selectedRateIds.length === sortedRates.length;
     const isIndeterminate =
-      selectedRateIds.length > 0 && selectedRateIds.length < sortedRates.length;
+      selectionMode === "all"
+        ? excludedRateIds.length > 0
+        : selectedRateIds.length > 0 && selectedRateIds.length < sortedRates.length;
 
     const columns = [
       {
@@ -928,7 +1041,11 @@ const handleDownloadSample = async () => {
         render: (_, row) => (
           <Checkbox
             sx={CHECKBOX_SX}
-            isChecked={selectedRateIds.includes(row.id)}
+            isChecked={
+              selectionMode === "all"
+                ? !excludedRateIds.includes(row.id)
+                : selectedRateIds.includes(row.id)
+            }
             onChange={(e) => handleRowSelectRate(row.id, e.target.checked)}
           />
         ),
@@ -1144,6 +1261,8 @@ const handleDownloadSample = async () => {
   }, [
     sortedRates,
     selectedRateIds,
+    selectionMode,
+    excludedRateIds,
     handleSelectAllRates,
     handleRowSelectRate,
     handleEditRow,
@@ -1153,6 +1272,15 @@ const handleDownloadSample = async () => {
     hasPastBillingCycleChanges,
     hasFutureBillingCycleChanges,
   ]);
+
+  // Banner: shown once the whole current page is selected in 'page' mode
+  // and more rows exist beyond it — lets the user extend selection to
+  // every row matching the current filters/view without fetching them.
+  const showSelectAllMatchingBanner =
+    selectionMode === "page" &&
+    sortedRates.length > 0 &&
+    selectedRateIds.length === sortedRates.length &&
+    totalRates > sortedRates.length;
 
   return (
     <Box>
@@ -1191,7 +1319,7 @@ const handleDownloadSample = async () => {
                   setCustomerTrunks([]);
                   setRates([]);
                   setTotalRates(0);
-                  setSelectedRateIds([]);
+                  resetSelection();
                   setCustomerSearchText("");
                 }}
               >
@@ -1249,7 +1377,7 @@ const handleDownloadSample = async () => {
                   setSelectedTrunk(e.target.value || null);
                   setRates([]);
                   setTotalRates(0);
-                  setSelectedRateIds([]);
+                  resetSelection();
                   hasFetchedOnceRef.current = false;
                 }}
                 placeholder="— Select trunk —"
@@ -1433,6 +1561,17 @@ const handleDownloadSample = async () => {
                   w={{ base: "100%", lg: "auto" }}
                   justify={{ base: "space-between", lg: "flex-start" }}
                 >
+                  <Checkbox
+                    sx={CHECKBOX_SX}
+                    isChecked={selectionMode === "all"}
+                    onChange={(e) => {
+                      if (e.target.checked) {
+                        handleSelectAllMatching();
+                      } else {
+                        resetSelection();
+                      }
+                    }}
+                  />
                   <Text
                     pr={{ base: 2, lg: 5 }}
                     fontSize="md"
@@ -1440,26 +1579,33 @@ const handleDownloadSample = async () => {
                     color="gray.600"
                     whiteSpace="nowrap"
                   >
-                    Active Rates
+                     All Active Rates
                   </Text>
-                  {selectedRateIds.length > 0 && (
+                  {selectedCount > 0 && (
                     <HStack spacing={2} flexShrink={0}>
-                      <Button
-                        minW={{ base: "auto", lg: "100px" }}
-                        px={2}
-                        size="sm"
-                        border="1px solid"
-                        borderColor="blue.500"
-                        bg="blue.100"
-                        fontWeight={600}
-                        _hover={{ bg: "blue.200" }}
-                        borderRadius="8px"
-                        color="blue.600"
-                        leftIcon={<FiEdit2 />}
-                        onClick={handleBulkEditClick}
-                      >
-                        Edit ( {selectedRateIds.length} )
-                      </Button>
+                      {/* ★ Individual "Edit (n)" is hidden entirely once the
+                          user has selected every matching row — editing
+                          per-row values needs each row's own data, which we
+                          deliberately never fetch to the client in that
+                          mode. Only visible for explicit page-selection. */}
+                      {selectionMode === "page" && (
+                        <Button
+                          minW={{ base: "auto", lg: "100px" }}
+                          px={2}
+                          size="sm"
+                          border="1px solid"
+                          borderColor="blue.500"
+                          bg="blue.100"
+                          fontWeight={600}
+                          _hover={{ bg: "blue.200" }}
+                          borderRadius="8px"
+                          color="blue.600"
+                          leftIcon={<FiEdit2 />}
+                          onClick={handleBulkEditClick}
+                        >
+                          Edit ( {selectedCount} )
+                        </Button>
+                      )}
 
                        <Button
                         minW={{ base: "auto", lg: "140px" }}
@@ -1475,7 +1621,7 @@ const handleDownloadSample = async () => {
                         leftIcon={<FiEdit2 />}
                         onClick={handleBulkCommonEditClick}
                       >
-                        Bulk Update ( {selectedRateIds.length} )
+                        Bulk Update ( {selectedCount} )
                       </Button>
                       <Button
                         minW={{ base: "auto", lg: "120px" }}
@@ -1491,7 +1637,7 @@ const handleDownloadSample = async () => {
                         leftIcon={<FiTrash2 />}
                         onClick={handleDeleteSelectedRates}
                       >
-                        Delete ( {selectedRateIds.length} )
+                        Delete ( {selectedCount} )
                       </Button>
                     </HStack>
                   )}
@@ -1563,6 +1709,13 @@ const handleDownloadSample = async () => {
                         borderRadius="md"
                         bg="white"
                       />
+                      {searchFilter && (
+                                        <InputRightElement>
+                                          <IconButton aria-label="Clear search" icon={<FiX />} size="xs" variant="ghost"
+                                            color="gray.500" _hover={{ color: "red.500", bg: "red.50" }}
+                                            onClick={() => setSearchFilter("")} />
+                                        </InputRightElement>
+                                      )}
                     </InputGroup>
 
                     {/* Clear Filters — own row, right-aligned on mobile */}
@@ -1589,6 +1742,49 @@ const handleDownloadSample = async () => {
                   </Flex>
                 )}
               </Flex>
+
+              {/* ★ Select-all-matching banner / all-mode summary */}
+              {showSelectAllMatchingBanner && (
+                <HStack
+                  mt={3}
+                  fontSize="sm"
+                  bg="blue.50"
+                  color="blue.700"
+                  px={3}
+                  py={2}
+                  borderRadius="md"
+                  justify="space-between"
+                  wrap="wrap"
+                >
+                  <Text>
+                    All {sortedRates.length} rows on this page are selected.
+                  </Text>
+                  <Button size="xs" variant="link" colorScheme="blue" onClick={handleSelectAllMatching}>
+                    Select all {totalRates} rows matching this filter
+                  </Button>
+                </HStack>
+              )}
+              {selectionMode === "all" && (
+                <HStack
+                  mt={3}
+                  fontSize="sm"
+                  bg="blue.50"
+                  color="blue.700"
+                  px={3}
+                  py={2}
+                  borderRadius="md"
+                  justify="space-between"
+                  wrap="wrap"
+                >
+                  <Text>
+                    {selectedCount} row(s) selected — every row matching the current filters
+                    {excludedRateIds.length > 0 ? ` (${excludedRateIds.length} deselected)` : ""}.
+                  </Text>
+                  <Button size="xs" variant="link" colorScheme="blue" onClick={resetSelection}>
+                    Clear selection
+                  </Button>
+                </HStack>
+              )}
             </Box>
 
             <DataTable
@@ -1637,9 +1833,13 @@ const handleDownloadSample = async () => {
         onClose={onEditClose}
         loading={loading}
         rows={editingRows}
-        applyMode={editApplyMode}       // ← add karo
+        applyMode={editApplyMode}
+        // In 'all' selection mode there are no concrete rows to pass —
+        // give the modal the count instead so it can still show
+        // "Applying to 812 destinations" without needing row data.
+        bulkTargetCount={selectionMode === "all" ? selectedCount : editingRows.length}
         onSave={handleSaveEdit}
-        onBulkSave={handleBulkCommonSave}   // ← add karo
+        onBulkSave={handleBulkCommonSave}
       />
       <EmailRecipientsModal
         isOpen={showEmailModal}

@@ -33,6 +33,11 @@ function getServiceAndModel(rateType) {
     : { service: customerRateService, Model: CustomerRate };
 }
 
+function scopeFromView(view) {
+  const normalizedView = ["current", "past", "future", "all"].includes(view) ? view : "current";
+  return normalizedView === "current" ? "row" : "all";
+}
+
 // ── Helpers ──────────────────────────────────────────────────────────────
 
 const cleanupUpload = (file) => {
@@ -51,9 +56,6 @@ const resolveAccount = async (accountIdParam) => {
   return account;
 };
 
-// NOTE: assumes vendor trunks live on `account.vendorTrunks`, mirroring
-// `account.customerTrunks` used on the customer side. Adjust the field
-// name here if your Account model calls it something else.
 const resolveAccountTrunk = (account, trunkPrefix, rateType) => {
   const trunkListField = rateType === "vendor" ? "vendorTrunks" : "customerTrunks";
   const trunks = Array.isArray(account?.[trunkListField]) ? account[trunkListField] : [];
@@ -497,7 +499,7 @@ exports.getChanges = async (req, res) => {
   }
 };
 
-// ── Patch (single or batch) ─────────────────────────────────────────────
+// ── Patch (single or batch, explicit row ids — used by individual edit) ──
 
 exports.patchRates = async (req, res) => {
   try {
@@ -590,7 +592,84 @@ exports.patchRates = async (req, res) => {
   }
 };
 
-// ── Delete ───────────────────────────────────────────────────────────────
+
+exports.bulkCommonUpdateRates = async (req, res) => {
+  try {
+    const rateType = resolveRateType(req.body.rateType);
+    if (!rateType) {
+      return res.status(400).json({ error: "rateType must be 'customer' or 'vendor'" });
+    }
+    const { fields, effectiveDate, rateIds, selector } = req.body || {};
+    if (!fields || typeof fields !== "object" || Object.keys(fields).length === 0) {
+      return res.status(400).json({ error: "fields object is required" });
+    }
+    if (!effectiveDate) {
+      return res.status(400).json({ error: "effectiveDate is required" });
+    }
+    if (!selector && (!Array.isArray(rateIds) || rateIds.length === 0)) {
+      return res.status(400).json({ error: "Either rateIds (array) or selector is required" });
+    }
+
+    const { service: RateService } = getServiceAndModel(rateType);
+    const userId = req.user?.id;
+
+    let accountId, trunk, result;
+
+    if (selector) {
+      const account = await resolveAccount(selector.accountId);
+      if (!account) return res.status(404).json({ error: "Account not found" });
+      const trunkInfo = resolveAccountTrunk(account, selector.trunk, rateType);
+      if (!trunkInfo) {
+        return res.status(400).json({ error: `Trunk "${selector.trunk}" is not configured for this account` });
+      }
+      accountId = account.id;
+      trunk = selector.trunk;
+
+      result = await RateService.applyCommonRateChangeBySelector({
+        accountId,
+        trunk,
+        search: selector.search,
+        view: selector.view,
+        excludeIds: selector.excludeIds || [],
+        fields,
+        effectiveDate,
+        userId,
+      });
+    } else {
+      const ids = [...new Set(rateIds)];
+      const firstRow = await RateService.Model.findByPk(ids[0]);
+      if (!firstRow) return res.status(404).json({ error: "No matching rate rows found" });
+      accountId = firstRow.accountId;
+      trunk = firstRow.trunk;
+
+      result = await RateService.applyCommonRateChangeByIds({
+        accountId,
+        trunk,
+        ids,
+        fields,
+        effectiveDate,
+        userId,
+      });
+    }
+
+    if (result.targetedPrefixCount === 0) {
+      return res.status(400).json({ error: "No matching destinations to update" });
+    }
+
+    res.json({
+      success: true,
+      rateType,
+      updatedCount: result.updated.length,
+      unchangedCount: result.unchanged.length,
+      targetedPrefixCount: result.targetedPrefixCount,
+      message: `${result.updated.length} of ${result.targetedPrefixCount} destination(s) updated`,
+    });
+  } catch (error) {
+    logger.error("Bulk common update error:", error);
+    res.status(400).json({ error: error.message || "Failed to bulk update rates" });
+  }
+};
+
 
 exports.deleteRates = async (req, res) => {
   try {
@@ -598,14 +677,92 @@ exports.deleteRates = async (req, res) => {
     if (!rateType) {
       return res.status(400).json({ error: "rateType must be 'customer' or 'vendor'" });
     }
-    const ids = resolveTargetRateIds(req);
-    if (ids.length === 0) {
-      return res.status(400).json({ error: "rateIds (array) or :id is required" });
-    }
 
     const { service: RateService } = getServiceAndModel(rateType);
+    const { mode = "now", cutoffDate, selector } = req.body || {};
 
-    const { mode = "now", cutoffDate, scope = "row" } = req.body || {};
+    // ══════════════════ ★ NEW: selector-based path (bulk "all matching") ══
+    if (selector) {
+      const account = await resolveAccount(selector.accountId);
+      if (!account) return res.status(404).json({ error: "Account not found" });
+      const trunkInfo = resolveAccountTrunk(account, selector.trunk, rateType);
+      if (!trunkInfo) {
+        return res.status(400).json({ error: `Trunk "${selector.trunk}" is not configured for this account` });
+      }
+
+      const { ids } = await RateService.resolveSelectorIds({
+        accountId: account.id,
+        trunk: selector.trunk,
+        search: selector.search,
+        view: selector.view,
+        excludeIds: selector.excludeIds || [],
+      });
+
+      if (ids.length === 0) {
+        return res.status(400).json({ error: "No matching rate rows to delete" });
+      }
+
+      const scope = scopeFromView(selector.view);
+
+      if (mode === "later") {
+        if (!cutoffDate) {
+          return res.status(400).json({ error: "cutoffDate is required when mode is 'later'" });
+        }
+        const result = await RateService.bulkScheduleCutoffForPrefixes({
+          accountId: account.id,
+          trunk: selector.trunk,
+          ids,
+          cutoffDate,
+        });
+        if (result.scheduledCount === 0) {
+          return res.status(400).json({ error: "Failed to schedule rate row(s) for deletion" });
+        }
+        return res.json({
+          success: true,
+          rateType,
+          scope,
+          scheduledCount: result.scheduledCount,
+          blockedPrefixes: result.blockedPrefixes,
+          cutoffDate,
+          message: `${result.scheduledCount} destination(s) scheduled for removal on ${cutoffDate}`,
+        });
+      }
+
+      const result =
+        scope === "row"
+          ? await RateService.bulkDeleteRows({ ids })
+          : await RateService.bulkDeleteAllForPrefixes({ accountId: account.id, trunk: selector.trunk, ids });
+
+      if (!result.deletedCount) {
+        return res.status(400).json({
+          error:
+            result.blockedIds?.length
+              ? "Cannot delete the only rate for one or more destinations — add a replacement rate before deleting."
+              : "Failed to remove rate row(s)",
+          blockedIds: result.blockedIds || [],
+        });
+      }
+
+      return res.json({
+        success: true,
+        rateType,
+        scope,
+        deletedCount: result.deletedCount,
+        blockedIds: result.blockedIds || [],
+        message:
+          scope === "all"
+            ? `${result.deletedCount} row(s) removed across matching destination(s) (past & upcoming included)`
+            : `${result.deletedCount} rate row(s) removed`,
+      });
+    }
+
+    // ══════════════════ existing explicit-id path (single row / page-selected) ══
+    const ids = resolveTargetRateIds(req);
+    if (ids.length === 0) {
+      return res.status(400).json({ error: "rateIds (array), selector, or :id is required" });
+    }
+
+    const { scope = "row" } = req.body || {};
     if (!["row", "all"].includes(scope)) {
       return res.status(400).json({ error: "scope must be 'row' or 'all'" });
     }

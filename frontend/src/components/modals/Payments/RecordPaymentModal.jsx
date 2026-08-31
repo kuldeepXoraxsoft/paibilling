@@ -28,6 +28,7 @@ import { toDateInput } from "../../../utils/dateInput";
 import {
   MemoizedInput as Input,
   MemoizedSelect as Select,
+  MemoizedSearchSelect as SearchSelect,
 } from "../../memoizedinput/memoizedinput";
 import useNotify from "../../../utils/notify";
 const BLANK_FORM = {
@@ -209,22 +210,25 @@ const TopupModal = ({ isOpen, onClose, account, onTopupSuccess, customers = [] }
                 <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>
                   Account
                 </FormLabel>
-                <Select
-                  size="sm"
-                  placeholder="Select account"
-                  value={selectedCustomerId}
-                  onChange={(e) => setSelectedCustomerId(e.target.value)}
-                  isDisabled={isLoading}
-                >
-                  {customers.map((c) => (
-                    <option
-                      key={c.accountId}
-                      value={c.accountId}
-                    >
-                      {c.accountName}
-                    </option>
-                  ))}
-                </Select>
+                <SearchSelect
+                  name="accountSearch"
+                  placeholder="Search account..."
+                  bg="gray.100"
+                  data={
+                    selectedCustomerId
+                      ? customers.find(
+                          (c) => String(c.accountId) === String(selectedCustomerId),
+                        )?.accountName || ""
+                      : ""
+                  }
+                  disabled={isLoading}
+                  options={customers.map((c) => c.accountName)}
+                  onSelect={(e) => {
+                    const label = e.target.value;
+                    const match = customers.find((c) => c.accountName === label);
+                    setSelectedCustomerId(match ? match.accountId : "");
+                  }}
+                />
               </FormControl>
             )}
 

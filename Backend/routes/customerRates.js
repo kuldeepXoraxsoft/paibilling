@@ -53,6 +53,7 @@ router.get('/history/:accountId/:areaPrefix', rateType, controller.getHistory);
 router.get('/:accountId/:trunk/changes', rateType, controller.getChanges);
 
 router.patch('/rate/bulk', rateType, controller.patchRates);
+router.patch('/rate/bulk-common', rateType, controller.bulkCommonUpdateRates);
 router.delete('/rate/bulk', rateType, controller.deleteRates);
 router.patch('/:id/rate', rateType, controller.patchRates);
 router.delete('/:id/rate', rateType, controller.deleteRates);

@@ -293,3 +293,27 @@ export const downloadSampleFile = async (rateType = "customer") => {
     throw error;
   }
 };
+// api.js — dono ye same naye route ko hit karenge
+export const bulkCommonUpdateCustomerRatesBySelector = async ({ selector, fields, effectiveDate, rateType = "customer" }) => {
+  return await fetchWithTokenRefresh(`${API_BASE_URL}/${RATE_BASE(rateType)}/rate/bulk-common`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ selector, fields, effectiveDate, rateType }),
+  });
+};
+
+export const bulkCommonUpdateCustomerRates = async (rateIds, fields, effectiveDate, rateType = "customer") => {
+  return await fetchWithTokenRefresh(`${API_BASE_URL}/${RATE_BASE(rateType)}/rate/bulk-common`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ rateIds, fields, effectiveDate, rateType }),
+  });
+};
+
+export const bulkDeleteCustomerRatesBySelector = async ({ selector, mode = "now", cutoffDate, rateType = "customer" }) => {
+  return await fetchWithTokenRefresh(`${API_BASE_URL}/${RATE_BASE(rateType)}/rate/bulk`, {
+    method: 'DELETE',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ selector, mode, cutoffDate, rateType }),
+  });
+};

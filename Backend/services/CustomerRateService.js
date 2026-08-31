@@ -602,12 +602,16 @@ function createRateService({ Model, tableName }) {
   for (const [areaPrefix, rowsAsc] of byPrefix) {
     const { activeRow, pendingRows } = classifyRows([...rowsAsc].reverse(), asOf);
 
+    const activeCutoff = activeRow ? toDateOnlyString(activeRow.cutoffDate) : null;
+    const activeExpired = !!(activeRow && activeCutoff && activeCutoff <= asOf);
+    const effectiveActiveRow = activeExpired ? null : activeRow;
+
     const pendingAsc = [...pendingRows].sort((a, b) =>
       toDateOnlyString(a.effectiveDate).localeCompare(toDateOnlyString(b.effectiveDate))
     );
 
     const chain = [];
-    let previous = activeRow;
+    let previous = effectiveActiveRow;
     for (const pendingRow of pendingAsc) {
       chain.push({
         row: pendingRow,
@@ -617,24 +621,21 @@ function createRateService({ Model, tableName }) {
       previous = pendingRow;
     }
 
-    // 👇 FIX 1: active row has a future cutoffDate — surface it as its own step,
-    // since it never shows up in pendingRows (its effectiveDate is already past/current).
-    const activeCutoff = activeRow ? toDateOnlyString(activeRow.cutoffDate) : null;
-    if (activeRow && activeCutoff && activeCutoff > asOf) {
+    if (effectiveActiveRow && activeCutoff && activeCutoff > asOf) {
       chain.unshift({
-        row: activeRow,
+        row: effectiveActiveRow,
         status: "Pending Delete",
         comparedAgainstEffectiveDate: null,
-        cutoffDate: activeCutoff, // the date it actually takes effect (deletion date)
+        cutoffDate: activeCutoff,
       });
     }
 
-    const anchor = activeRow || pendingAsc[0];
+    const anchor = effectiveActiveRow || pendingAsc[0];
     result.push({
       areaPrefix,
       areaName: anchor?.areaName,
       destination: anchor?.destination,
-      current: activeRow || null,
+      current: effectiveActiveRow || null,
       pending: chain,
     });
   }
@@ -712,6 +713,349 @@ function createRateService({ Model, tableName }) {
     });
   }
 
+  // ══════════════════════════════════════════════════════════════════════
+  // ★ NEW — Selector-based bulk operations (for "select all N matching
+  // rows across all pages" — no row ids travel from client, only a
+  // filter description + explicit exclusions). Everything below is
+  // batched / set-based SQL — no per-row loops — so it stays fast
+  // regardless of how many rows (50 or 50,000) match.
+  // ══════════════════════════════════════════════════════════════════════
+
+  /**
+   * Resolves a { accountId, trunk, search, view, excludeIds } selector into
+   * the concrete set of row ids currently visible in that view, honouring
+   * the SAME "current / past / future / all" semantics as getActiveRates,
+   * so bulk actions only ever touch what the user can actually see.
+   *
+   * - view "current": only the active row per destination
+   * - view "past":    active row + its past rows
+   * - view "future":  active row + its future (pending) rows
+   * - view "all":     active + past + future
+   */
+  async function resolveSelectorIds({ accountId, trunk, search, view, excludeIds = [] }) {
+    const asOf = todayDateOnly();
+    const trimmedSearch = search ? String(search).trim() : "";
+    const hasSearch = trimmedSearch.length > 0;
+    const normalizedView = ["current", "past", "future", "all"].includes(view) ? view : "current";
+    const wantsPast = normalizedView === "past" || normalizedView === "all";
+    const wantsFuture = normalizedView === "future" || normalizedView === "all";
+
+    const baseCTE = `
+      WITH active AS (
+        SELECT DISTINCT ON ("areaPrefix") *
+        FROM ${tableName}
+        WHERE "accountId" = :accountId
+          AND "trunk" = :trunk
+          AND "effectiveDate" <= :asOf
+          AND ("cutoffDate" IS NULL OR "cutoffDate" > :asOf)
+        ORDER BY "areaPrefix", "effectiveDate" DESC, "id" DESC
+      )
+    `;
+    const searchClause = hasSearch
+      ? `WHERE "areaPrefix" ILIKE :searchLike OR "areaName" ILIKE :searchLike`
+      : "";
+
+    const replacements = { accountId, trunk, asOf };
+    if (hasSearch) replacements.searchLike = `${trimmedSearch}%`;
+
+    const activeRows = await sequelize.query(
+      `${baseCTE} SELECT id, "areaPrefix" FROM active ${searchClause}`,
+      { replacements, type: QueryTypes.SELECT },
+    );
+
+    const prefixes = activeRows.map((r) => r.areaPrefix);
+    const activeIds = activeRows.map((r) => r.id);
+    let ids = [...activeIds];
+
+    if (prefixes.length > 0 && wantsPast) {
+      const pastRows = await sequelize.query(
+        `
+        SELECT id FROM ${tableName}
+        WHERE "accountId" = :accountId AND "trunk" = :trunk
+          AND "areaPrefix" IN (:prefixes) AND "effectiveDate" <= :asOf
+          AND id NOT IN (:activeIds)
+        `,
+        {
+          replacements: { accountId, trunk, prefixes, asOf, activeIds: activeIds.length ? activeIds : [0] },
+          type: QueryTypes.SELECT,
+        },
+      );
+      ids.push(...pastRows.map((r) => r.id));
+    }
+
+    if (prefixes.length > 0 && wantsFuture) {
+      const futureRows = await sequelize.query(
+        `
+        SELECT id FROM ${tableName}
+        WHERE "accountId" = :accountId AND "trunk" = :trunk
+          AND "areaPrefix" IN (:prefixes) AND "effectiveDate" > :asOf
+        `,
+        { replacements: { accountId, trunk, prefixes, asOf }, type: QueryTypes.SELECT },
+      );
+      ids.push(...futureRows.map((r) => r.id));
+    }
+
+    const excludeSet = new Set((excludeIds || []).map(String));
+    const finalIds = [...new Set(ids)].filter((id) => !excludeSet.has(String(id)));
+
+    return { ids: finalIds, activeIds, prefixCount: prefixes.length, view: normalizedView };
+  }
+
+  async function applyCommonRateChangeCore({ accountId, trunk, targets, fields, effectiveDate, userId, fileReference = null }) {
+    const effDate = toDateOnlyString(effectiveDate);
+    if (!effDate) throw new Error("effectiveDate is required");
+    if (!targets.length) return { updated: [], unchanged: [], targetedPrefixCount: 0 };
+
+    const candidate = {
+      rate: fields.rate,
+      initialIncrement: fields.initialIncrement,
+      subsequentIncrement: fields.subsequentIncrement,
+    };
+
+    const prefixes = targets.map((t) => t.areaPrefix);
+    const existingRows = await Model.findAll({ where: { accountId, trunk, areaPrefix: { [Op.in]: prefixes } } });
+
+    const byPrefix = new Map();
+    for (const r of existingRows) {
+      const plain = r.get ? r.get({ plain: true }) : r;
+      if (!byPrefix.has(plain.areaPrefix)) byPrefix.set(plain.areaPrefix, []);
+      byPrefix.get(plain.areaPrefix).push(plain);
+    }
+    for (const list of byPrefix.values()) {
+      list.sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate));
+    }
+
+    const rowsToInsert = [];
+    const rowsToUpdate = [];
+    const unchanged = [];
+    const affectedPrefixes = new Set();
+
+    for (const target of targets) {
+      const list = byPrefix.get(target.areaPrefix) || [];
+
+      const previous = [...list].reverse().find((r) => r.effectiveDate < effDate) || null;
+      if (previous && ratesEqual(previous, candidate)) {
+        unchanged.push(previous);
+        continue;
+      }
+
+      const sameDate = list.find((r) => r.effectiveDate === effDate) || null;
+      if (sameDate && ratesEqual(sameDate, candidate)) {
+        unchanged.push(sameDate);
+        continue;
+      }
+
+      if (sameDate) {
+        const updateFields = { ...candidate, fileReference, updatedBy: userId };
+        rowsToUpdate.push({ id: sameDate.id, fields: updateFields });
+        Object.assign(sameDate, updateFields);
+      } else {
+        const newRow = {
+          accountId,
+          trunk,
+          destination: target.destination,
+          areaPrefix: target.areaPrefix,
+          areaName: target.areaName,
+          ...candidate,
+          effectiveDate: effDate,
+          fileReference,
+          createdBy: userId,
+          updatedBy: null,
+        };
+        rowsToInsert.push(newRow);
+        list.push(newRow);
+        list.sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate));
+        byPrefix.set(target.areaPrefix, list);
+      }
+      affectedPrefixes.add(target.areaPrefix);
+    }
+
+    const updatedRows = [];
+
+    await sequelize.transaction(async (transaction) => {
+      if (rowsToInsert.length) {
+        const inserted = await Model.bulkCreate(rowsToInsert, { transaction, returning: true });
+        inserted.forEach((dbRow, i) => {
+          const plain = dbRow.get({ plain: true });
+          Object.assign(rowsToInsert[i], plain);
+          updatedRows.push(plain);
+        });
+      }
+
+      if (rowsToUpdate.length) {
+        await Promise.all(
+          rowsToUpdate.map(({ id, fields: f }) => Model.update(f, { where: { id }, transaction })),
+        );
+        updatedRows.push(...rowsToUpdate.map((r) => ({ id: r.id, ...r.fields })));
+      }
+
+      if (affectedPrefixes.size) {
+        const asOf = todayDateOnly();
+        const idsToDelete = [];
+        for (const prefix of affectedPrefixes) {
+          const list = [...(byPrefix.get(prefix) || [])].sort((a, b) =>
+            b.effectiveDate.localeCompare(a.effectiveDate),
+          );
+          const { inactiveRows } = classifyRows(list, asOf);
+          for (const r of inactiveRows.slice(PAST_DEPTH)) {
+            if (r.id) idsToDelete.push(r.id);
+          }
+        }
+        if (idsToDelete.length) {
+          await Model.destroy({ where: { id: { [Op.in]: idsToDelete } }, transaction });
+        }
+      }
+    });
+
+    return { updated: updatedRows, unchanged, targetedPrefixCount: targets.length };
+  }
+
+  async function applyCommonRateChangeBySelector({ accountId, trunk, search, view, excludeIds, fields, effectiveDate, userId }) {
+    const { ids } = await resolveSelectorIds({ accountId, trunk, search, view, excludeIds });
+    if (!ids.length) return { updated: [], unchanged: [], targetedPrefixCount: 0 };
+
+    const rows = await Model.findAll({ where: { id: { [Op.in]: ids } } });
+
+    const byPrefix = new Map();
+    for (const r of rows) {
+      if (!byPrefix.has(r.areaPrefix)) byPrefix.set(r.areaPrefix, r);
+    }
+    const targets = [...byPrefix.values()];
+
+    return applyCommonRateChangeCore({ accountId, trunk, targets, fields, effectiveDate, userId });
+  }
+
+  async function applyCommonRateChangeByIds({ accountId, trunk, ids, fields, effectiveDate, userId }) {
+    if (!ids?.length) return { updated: [], unchanged: [], targetedPrefixCount: 0 };
+    const rows = await Model.findAll({ where: { id: { [Op.in]: ids }, accountId, trunk } });
+
+    const byPrefix = new Map();
+    for (const r of rows) {
+      if (!byPrefix.has(r.areaPrefix)) byPrefix.set(r.areaPrefix, r);
+    }
+    const targets = [...byPrefix.values()];
+
+    return applyCommonRateChangeCore({ accountId, trunk, targets, fields, effectiveDate, userId });
+  }
+
+  async function bulkDeleteRows({ ids }) {
+    if (!ids?.length) return { deletedCount: 0, blockedIds: [] };
+
+    const targets = await Model.findAll({ where: { id: { [Op.in]: ids } } });
+    if (!targets.length) return { deletedCount: 0, blockedIds: [] };
+
+    const asOf = todayDateOnly();
+
+    const keySet = new Map();
+    for (const t of targets) {
+      const key = `${t.accountId}|${t.trunk}|${t.areaPrefix}`;
+      if (!keySet.has(key)) keySet.set(key, { accountId: t.accountId, trunk: t.trunk, areaPrefix: t.areaPrefix });
+    }
+    const keyConditions = [...keySet.values()];
+    const allSiblings = await Model.findAll({
+      where: { [Op.or]: keyConditions },
+    });
+
+    const siblingsByKey = new Map();
+    for (const s of allSiblings) {
+      const key = `${s.accountId}|${s.trunk}|${s.areaPrefix}`;
+      if (!siblingsByKey.has(key)) siblingsByKey.set(key, []);
+      siblingsByKey.get(key).push(s);
+    }
+
+    const deletableIds = [];
+    const blockedIds = [];
+    for (const t of targets) {
+      const key = `${t.accountId}|${t.trunk}|${t.areaPrefix}`;
+      const { activeRow, inactiveRows } = classifyRows(siblingsByKey.get(key) || [], asOf);
+      const isActive = activeRow && activeRow.id === t.id;
+      if (isActive && inactiveRows.length === 0) {
+        blockedIds.push(t.id);
+      } else {
+        deletableIds.push(t.id);
+      }
+    }
+
+    const deletedCount = deletableIds.length
+      ? await Model.destroy({ where: { id: { [Op.in]: deletableIds } } })
+      : 0;
+
+    return { deletedCount, blockedIds };
+  }
+
+  async function bulkDeleteAllForPrefixes({ accountId, trunk, ids }) {
+    if (!ids?.length) return { deletedCount: 0 };
+    const targets = await Model.findAll({ where: { id: { [Op.in]: ids } }, attributes: ["areaPrefix"] });
+    const prefixes = [...new Set(targets.map((t) => t.areaPrefix))];
+    if (!prefixes.length) return { deletedCount: 0 };
+
+    const deletedCount = await Model.destroy({
+      where: { accountId, trunk, areaPrefix: { [Op.in]: prefixes } },
+    });
+    return { deletedCount, prefixCount: prefixes.length };
+  }
+
+  async function bulkScheduleCutoffForPrefixes({ accountId, trunk, ids, cutoffDate }) {
+    const cutoff = toDateOnlyString(cutoffDate);
+    if (!cutoff) {
+      const err = new Error("A valid cutoffDate is required to schedule a delete");
+      err.status = 400;
+      throw err;
+    }
+    const today = todayDateOnly();
+    if (cutoff < today) {
+      const err = new Error("cutoffDate cannot be in the past");
+      err.status = 400;
+      throw err;
+    }
+    if (!ids?.length) return { scheduledCount: 0, blockedPrefixes: [] };
+
+    const targets = await Model.findAll({ where: { id: { [Op.in]: ids } }, attributes: ["areaPrefix"] });
+    const prefixes = [...new Set(targets.map((t) => t.areaPrefix))];
+    if (!prefixes.length) return { scheduledCount: 0, blockedPrefixes: [] };
+
+    const asOf = todayDateOnly();
+    const allRows = await Model.findAll({ where: { accountId, trunk, areaPrefix: { [Op.in]: prefixes } } });
+
+    const byPrefix = new Map();
+    for (const r of allRows) {
+      if (!byPrefix.has(r.areaPrefix)) byPrefix.set(r.areaPrefix, []);
+      byPrefix.get(r.areaPrefix).push(r);
+    }
+
+    const activeIdByPrefix = new Map();
+    const blockedPrefixes = [];
+    for (const [prefix, rows] of byPrefix) {
+      const { activeRow } = classifyRows(rows, asOf);
+      if (!activeRow) {
+        blockedPrefixes.push(prefix);
+        continue;
+      }
+      activeIdByPrefix.set(prefix, activeRow.id);
+    }
+
+    const activeIds = [...activeIdByPrefix.values()];
+    const idsToDelete = allRows
+      .filter((r) => activeIdByPrefix.has(r.areaPrefix) && r.id !== activeIdByPrefix.get(r.areaPrefix))
+      .map((r) => r.id);
+
+    let scheduledCount = 0;
+    await sequelize.transaction(async (transaction) => {
+      if (activeIds.length) {
+        const [count] = await Model.update(
+          { cutoffDate: cutoff },
+          { where: { id: { [Op.in]: activeIds } }, transaction },
+        );
+        scheduledCount = count;
+      }
+      if (idsToDelete.length) {
+        await Model.destroy({ where: { id: { [Op.in]: idsToDelete } }, transaction });
+      }
+    });
+
+    return { scheduledCount, blockedPrefixes };
+  }
+
   return {
     Model,
     tableName,
@@ -734,6 +1078,13 @@ function createRateService({ Model, tableName }) {
     resetForReplace,
     scheduleRateCutoff,
     scheduleCutoffAllForRow,
+    resolveSelectorIds,
+    applyCommonRateChangeCore,
+    applyCommonRateChangeBySelector,
+    applyCommonRateChangeByIds,
+    bulkDeleteRows,
+    bulkDeleteAllForPrefixes,
+    bulkScheduleCutoffForPrefixes,
   };
 }
 

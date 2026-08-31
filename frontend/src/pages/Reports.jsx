@@ -1908,35 +1908,35 @@ const hasActiveFilters =
                     {isVendorReport ? "Vendor account" : "Customer account"}
                   </FormLabel>
                  <SearchSelect
-                  name="accountSearch"
-                  placeholder={accountsLoading ? "Loading..." : "Search account..."}
-                  bg="gray.100"
-                  data={
-                    selectedAccount === "all"
-                      ? ""
-                      : (() => {
-                          const found = accounts.find(
-                            (a) =>
-                              (isVendorReport ? a.vendorCode : a.customerCode) === selectedAccount
-                          );
-                          if (!found) return "";
-                          const roleLabel =
-                            found.accountRole === "both" ? "Bilateral" : found.accountRole;
-                          return `${found.accountName} (${roleLabel})`;
-                        })()
-                   }
-                  
-                  disabled={accountsLoading}
-                  options={[
-                    "All accounts",
-                    ...accounts.map((account) => {
-                      return `${account.accountName} (${account.accountRole === "both" ? "Bilateral" : account.accountRole })`;
-                    }),
-                  ]}
+                    name="accountSearch"
+                    placeholder={accountsLoading ? "Loading..." : "Search account..."}
+                    bg="gray.100"
+                    data={
+                      selectedAccount === "all"
+                        ? ""
+                        : (() => {
+                            const found = accounts.find(
+                              (a) =>
+                                (isVendorReport ? a.vendorCode : a.customerCode) === selectedAccount
+                            );
+                            if (!found) return "";
+                            const roleLabel =
+                              found.accountRole === "both" ? "Bilateral" : found.accountRole;
+                            return `${found.accountName} (${roleLabel})`;
+                          })()
+                    }
+                    
+                    disabled={accountsLoading}
+                    options={[
+                      "All accounts",
+                      ...accounts.map((account) => {
+                        return `${account.accountName} (${account.accountRole === "both" ? "Bilateral" : account.accountRole })`;
+                      }),
+                    ]}
                   onSelect={(e) => {
                     const label = e.target.value;
 
-                    if (label === "All accounts") {
+                    if (!label || label === "All accounts") {   
                       setSelectedAccount("all");
                       setSelectedTrunk("all");
                       return;
@@ -1953,7 +1953,7 @@ const hasActiveFilters =
                       setSelectedTrunk("all");
                     }
                   }}
-                />
+                  />
                 </FormControl>
 
                 <FormControl>
@@ -1974,43 +1974,43 @@ const hasActiveFilters =
                 </FormControl>
 
                 <FormControl maxW={{ base: "100%", lg: "260px" }}>
-  <FormLabel fontSize="xs" fontWeight="500" color="gray.500" mb={2}
-    display="flex" alignItems="center" gap={1}>
-    <Globe2 size={13} />Country
-  </FormLabel>
-  <SearchSelect
-    name="countrySearch"
-    placeholder={countryLoading ? "Searching…" : "Type to search country..."}
-    bg="gray.100"
-    disabled={loading}
-    data={selectedCountry === "all" ? "" : selectedCountryLabel}
-    options={[
-      "All Countries",
-      ...countryOptions.map((c) =>
-        c.codes?.length ? `${c.label} (${c.codes.join(", ")})` : c.label,
-      ),
-    ]}
-    onChange={(e) => setCountrySearchTerm(e.target.value)}
-    onSelect={(e) => {
-      const label = e.target.value;
-      if (label === "All Countries" || !label) {
-        setSelectedCountry("all");
-        setSelectedCountryLabel("");
-        return;
-      }
-      const match = countryOptions.find((c) => {
-        const formatted = c.codes?.length ? `${c.label} (${c.codes.join(", ")})` : c.label;
-        return formatted === label;
-      });
-      if (match) {
-        setSelectedCountry(match.value);
-        setSelectedCountryLabel(
-          match.codes?.length ? `${match.label} (${match.codes.join(", ")})` : match.label,
-        );
-      }
-    }}
-  />
-</FormControl>
+                  <FormLabel fontSize="xs" fontWeight="500" color="gray.500" mb={2}
+                    display="flex" alignItems="center" gap={1}>
+                    <Globe2 size={13} />Country
+                  </FormLabel>
+                  <SearchSelect
+                    name="countrySearch"
+                    placeholder={countryLoading ? "Searching…" : "Type to search country..."}
+                    bg="gray.100"
+                    disabled={loading}
+                    data={selectedCountry === "all" ? "" : selectedCountryLabel}
+                    options={[
+                      "All Countries",
+                      ...countryOptions.map((c) =>
+                        c.codes?.length ? `${c.label} (${c.codes.join(", ")})` : c.label,
+                      ),
+                    ]}
+                    onChange={(e) => setCountrySearchTerm(e.target.value)}
+                    onSelect={(e) => {
+                      const label = e.target.value;
+                      if (label === "All Countries" || !label) {
+                        setSelectedCountry("all");
+                        setSelectedCountryLabel("");
+                        return;
+                      }
+                      const match = countryOptions.find((c) => {
+                        const formatted = c.codes?.length ? `${c.label} (${c.codes.join(", ")})` : c.label;
+                        return formatted === label;
+                      });
+                      if (match) {
+                        setSelectedCountry(match.value);
+                        setSelectedCountryLabel(
+                          match.codes?.length ? `${match.label} (${match.codes.join(", ")})` : match.label,
+                        );
+                      }
+                    }}
+                  />
+                </FormControl>
               </Grid>
 
               <Divider />
