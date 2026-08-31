@@ -10,7 +10,6 @@ import { normalizeBillingProfile } from "../Helpers";
 import SectionHeader from "../components/SectionHeader";
 import BillingProfileCard from "../components/BillingProfileCard";
 
-
 const BillingSettingsTab = () => {
   const notify = useNotify();
   const [profiles, setProfiles] = useState([]);
