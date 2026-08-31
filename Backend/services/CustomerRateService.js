@@ -713,25 +713,6 @@ function createRateService({ Model, tableName }) {
     });
   }
 
-  // ══════════════════════════════════════════════════════════════════════
-  // ★ NEW — Selector-based bulk operations (for "select all N matching
-  // rows across all pages" — no row ids travel from client, only a
-  // filter description + explicit exclusions). Everything below is
-  // batched / set-based SQL — no per-row loops — so it stays fast
-  // regardless of how many rows (50 or 50,000) match.
-  // ══════════════════════════════════════════════════════════════════════
-
-  /**
-   * Resolves a { accountId, trunk, search, view, excludeIds } selector into
-   * the concrete set of row ids currently visible in that view, honouring
-   * the SAME "current / past / future / all" semantics as getActiveRates,
-   * so bulk actions only ever touch what the user can actually see.
-   *
-   * - view "current": only the active row per destination
-   * - view "past":    active row + its past rows
-   * - view "future":  active row + its future (pending) rows
-   * - view "all":     active + past + future
-   */
   async function resolveSelectorIds({ accountId, trunk, search, view, excludeIds = [] }) {
     const asOf = todayDateOnly();
     const trimmedSearch = search ? String(search).trim() : "";
@@ -797,8 +778,9 @@ function createRateService({ Model, tableName }) {
 
     const excludeSet = new Set((excludeIds || []).map(String));
     const finalIds = [...new Set(ids)].filter((id) => !excludeSet.has(String(id)));
+    const selectedActiveIds = activeIds.filter((id) => !excludeSet.has(String(id)));
 
-    return { ids: finalIds, activeIds, prefixCount: prefixes.length, view: normalizedView };
+    return { ids: finalIds, activeIds: selectedActiveIds, prefixCount: prefixes.length, view: normalizedView };
   }
 
   async function applyCommonRateChangeCore({ accountId, trunk, targets, fields, effectiveDate, userId, fileReference = null }) {
@@ -806,11 +788,13 @@ function createRateService({ Model, tableName }) {
     if (!effDate) throw new Error("effectiveDate is required");
     if (!targets.length) return { updated: [], unchanged: [], targetedPrefixCount: 0 };
 
-    const candidate = {
-      rate: fields.rate,
-      initialIncrement: fields.initialIncrement,
-      subsequentIncrement: fields.subsequentIncrement,
-    };
+    const hasRate = fields.rate !== undefined && fields.rate !== null && fields.rate !== "";
+    const hasInitial = fields.initialIncrement !== undefined && fields.initialIncrement !== null && fields.initialIncrement !== "";
+    const hasSubsequent = fields.subsequentIncrement !== undefined && fields.subsequentIncrement !== null && fields.subsequentIncrement !== "";
+
+    if (!hasRate && !hasInitial && !hasSubsequent) {
+      throw new Error("At least one of rate, initialIncrement or subsequentIncrement must be provided");
+    }
 
     const prefixes = targets.map((t) => t.areaPrefix);
     const existingRows = await Model.findAll({ where: { accountId, trunk, areaPrefix: { [Op.in]: prefixes } } });
@@ -833,12 +817,26 @@ function createRateService({ Model, tableName }) {
     for (const target of targets) {
       const list = byPrefix.get(target.areaPrefix) || [];
 
+      // ★ this destination's own baseline (what it would keep if none of
+      // the checked fields changed it) — the row just before effDate,
+      // falling back to the representative target row itself.
+      const baseline = [...list].reverse().find((r) => r.effectiveDate < effDate) || target;
+
+      const candidate = {
+        rate: hasRate ? fields.rate : Number(baseline.rate),
+        initialIncrement: hasInitial ? fields.initialIncrement : Number(baseline.initialIncrement),
+        subsequentIncrement: hasSubsequent ? fields.subsequentIncrement : Number(baseline.subsequentIncrement),
+      };
+
+      // Same comparison semantics as applySingleRateChange:
+      // 1) compare against the row immediately preceding this effective date
       const previous = [...list].reverse().find((r) => r.effectiveDate < effDate) || null;
       if (previous && ratesEqual(previous, candidate)) {
         unchanged.push(previous);
         continue;
       }
 
+      // 2) same-date row already exists with identical values → no-op
       const sameDate = list.find((r) => r.effectiveDate === effDate) || null;
       if (sameDate && ratesEqual(sameDate, candidate)) {
         unchanged.push(sameDate);
@@ -911,19 +909,19 @@ function createRateService({ Model, tableName }) {
   }
 
   async function applyCommonRateChangeBySelector({ accountId, trunk, search, view, excludeIds, fields, effectiveDate, userId }) {
-    const { ids } = await resolveSelectorIds({ accountId, trunk, search, view, excludeIds });
-    if (!ids.length) return { updated: [], unchanged: [], targetedPrefixCount: 0 };
+    const { activeIds } = await resolveSelectorIds({ accountId, trunk, search, view, excludeIds });
+  if (!activeIds.length) return { updated: [], unchanged: [], targetedPrefixCount: 0 };
 
-    const rows = await Model.findAll({ where: { id: { [Op.in]: ids } } });
+   const rows = await Model.findAll({ where: { id: { [Op.in]: activeIds } } });
 
     const byPrefix = new Map();
-    for (const r of rows) {
-      if (!byPrefix.has(r.areaPrefix)) byPrefix.set(r.areaPrefix, r);
-    }
-    const targets = [...byPrefix.values()];
+      for (const r of rows) {
+        if (!byPrefix.has(r.areaPrefix)) byPrefix.set(r.areaPrefix, r);
+      }
+      const targets = [...byPrefix.values()];
 
-    return applyCommonRateChangeCore({ accountId, trunk, targets, fields, effectiveDate, userId });
-  }
+      return applyCommonRateChangeCore({ accountId, trunk, targets, fields, effectiveDate, userId });
+    }
 
   async function applyCommonRateChangeByIds({ accountId, trunk, ids, fields, effectiveDate, userId }) {
     if (!ids?.length) return { updated: [], unchanged: [], targetedPrefixCount: 0 };

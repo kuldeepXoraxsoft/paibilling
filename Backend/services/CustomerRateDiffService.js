@@ -1,7 +1,7 @@
 "use strict";
 const CountryCode = require("../models/CountryCode");
 
-const DEFAULTS = { initialIncrement: 60, subsequentIncrement: 60 };
+const DEFAULTS = { initialIncrement: 1, subsequentIncrement: 1 };
 const rowKey = (r) => `${r.areaPrefix}||${r.areaName}`;
 
 class CustomerRateDiffService {

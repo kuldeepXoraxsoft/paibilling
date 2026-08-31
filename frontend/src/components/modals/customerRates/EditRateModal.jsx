@@ -19,6 +19,7 @@ import {
   Text,
   Button,
   Box,
+  Checkbox,
   Table,
   Thead,
   Tbody,
@@ -47,17 +48,29 @@ const isRowValid = (draft) =>
   !Number.isNaN(parseInt(draft.subsequentIncrement, 10)) &&
   parseInt(draft.subsequentIncrement, 10) > 0;
 
-// ── Common-mode draft doesn't touch areaName (that's per-destination and
-// wouldn't make sense applied identically to every selected row). ────────
-const isCommonDraftValid = (draft) =>
-  !!draft.effectiveDate &&
-  !Number.isNaN(parseFloat(draft.rate)) &&
-  parseFloat(draft.rate) >= 0 &&
-  parseFloat(draft.rate) <= 100 &&
-  !Number.isNaN(parseInt(draft.initialIncrement, 10)) &&
-  parseInt(draft.initialIncrement, 10) > 0 &&
-  !Number.isNaN(parseInt(draft.subsequentIncrement, 10)) &&
-  parseInt(draft.subsequentIncrement, 10) > 0;
+// ── Common-mode draft validity — ★ CHANGED: rate/initialIncrement/
+// subsequentIncrement are now each independently optional. A field only
+// needs to be valid if its own checkbox is enabled; effectiveDate is
+// always required, and at least ONE of the three toggles must be on
+// (there has to be something to actually change).
+const isCommonDraftValid = (draft, enabled) => {
+  if (!draft.effectiveDate) return false;
+  if (!enabled.rate && !enabled.initialIncrement && !enabled.subsequentIncrement) return false;
+
+  if (enabled.rate) {
+    const r = parseFloat(draft.rate);
+    if (Number.isNaN(r) || r < 0 || r > 100) return false;
+  }
+  if (enabled.initialIncrement) {
+    const i = parseInt(draft.initialIncrement, 10);
+    if (Number.isNaN(i) || i <= 0) return false;
+  }
+  if (enabled.subsequentIncrement) {
+    const s = parseInt(draft.subsequentIncrement, 10);
+    if (Number.isNaN(s) || s <= 0) return false;
+  }
+  return true;
+};
 
 /**
  * rows: array of the original rate rows being edited.
@@ -68,9 +81,14 @@ const isCommonDraftValid = (draft) =>
  *     from the original behavior.
  *   - "common" — ONE set of fields (rate, initialIncrement,
  *     subsequentIncrement, effectiveDate) gets applied identically to every
- *     row in `rows`. The rows themselves render as a read-only reference
- *     list so the user can see what's about to change. On save, calls
- *     `onBulkSave({ rateIds, fields, effectiveDate })`.
+ *     row in `rows`. ★ Each of rate / initialIncrement / subsequentIncrement
+ *     now has its own checkbox — only CHECKED fields are included in the
+ *     payload sent to onBulkSave; an unchecked field is left out entirely
+ *     so the backend leaves each destination's existing value alone for
+ *     that field. The rows themselves render as a read-only reference list
+ *     so the user can see what's about to change. On save, calls
+ *     `onBulkSave({ rateIds, fields, effectiveDate })` where `fields` only
+ *     contains the checked keys.
  */
 const EditRateModal = ({
   isOpen,
@@ -90,6 +108,13 @@ const EditRateModal = ({
     subsequentIncrement: "60",
     effectiveDate: todayISO(),
   });
+  // ★ NEW — per-field "apply this?" toggles for common (bulk) mode.
+  const [commonEnabled, setCommonEnabled] = useState({
+    rate: false,
+    initialIncrement: false,
+    subsequentIncrement: false,
+  });
+
   const isCommon = applyMode === "common";
   const isBatch = rows.length > 1;
 
@@ -109,6 +134,9 @@ const EditRateModal = ({
         subsequentIncrement: "60",
         effectiveDate: todayISO(),
       });
+      // ★ reset toggles every time the modal opens — nothing checked by
+      // default, so nothing gets sent unless the user explicitly opts in.
+      setCommonEnabled({ rate: false, initialIncrement: false, subsequentIncrement: false });
       return;
     }
 
@@ -138,22 +166,28 @@ const EditRateModal = ({
   };
 
   const updateCommonDraft = (patch) => setCommonDraft((prev) => ({ ...prev, ...patch }));
+  const toggleCommonEnabled = (key, checked) =>
+    setCommonEnabled((prev) => ({ ...prev, [key]: checked }));
 
   const allValid = isCommon
-    ? isCommonDraftValid(commonDraft)
+    ? isCommonDraftValid(commonDraft, commonEnabled)
     : drafts.length > 0 && drafts.every(isRowValid);
 
   const handleSaveClick = () => {
     if (!allValid) return;
 
     if (isCommon) {
+      // ★ Only include a field in the payload if its checkbox is checked —
+      // an unchecked field is omitted entirely (not sent as 0/blank), so
+      // the backend knows to leave that field untouched per destination.
+      const fields = {};
+      if (commonEnabled.rate) fields.rate = parseFloat(commonDraft.rate);
+      if (commonEnabled.initialIncrement) fields.initialIncrement = parseInt(commonDraft.initialIncrement, 10);
+      if (commonEnabled.subsequentIncrement) fields.subsequentIncrement = parseInt(commonDraft.subsequentIncrement, 10);
+
       onBulkSave({
         rateIds: rows.map((r) => r.id),
-        fields: {
-          rate: parseFloat(commonDraft.rate),
-          initialIncrement: parseInt(commonDraft.initialIncrement, 10),
-          subsequentIncrement: parseInt(commonDraft.subsequentIncrement, 10),
-        },
+        fields,
         effectiveDate: commonDraft.effectiveDate,
       });
       return;
@@ -184,7 +218,7 @@ const EditRateModal = ({
           color="white"
         >
           {isCommon
-            ? `Bulk Update — Apply Same Values to ${rows.length} Rate${rows.length !== 1 ? "s" : ""}`
+            ? `Bulk Update — Apply Same Values to ${targetCount} Rate${targetCount !== 1 ? "s" : ""}`
             : isBatch
               ? `Edit ${rows.length} Selected Rates`
               : "Edit Customer Rate"}
@@ -194,10 +228,24 @@ const EditRateModal = ({
           <VStack spacing={4} align="stretch">
             {isCommon ? (
               <>
+                <Text fontSize="xs" color="gray.500">
+                  Tick a field to change it for every destination below. Leave a
+                  field unticked to keep each destination's existing value for it.
+                </Text>
+
                 <FormControl isRequired>
-                  <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>
-                    Rate (per minute)
-                  </FormLabel>
+                  <HStack justify="space-between" mb={2}>
+                    <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={0}>
+                      Rate (per minute)
+                    </FormLabel>
+                    <Checkbox
+                      size="sm"
+                      isChecked={commonEnabled.rate}
+                      onChange={(e) => toggleCommonEnabled("rate", e.target.checked)}
+                    >
+                      <Text fontSize="xs" color="gray.500">Change this</Text>
+                    </Checkbox>
+                  </HStack>
                   <NumberInput
                     size="sm"
                     value={commonDraft.rate}
@@ -205,6 +253,7 @@ const EditRateModal = ({
                     max={100}
                     precision={5}
                     step={0.0001}
+                    isDisabled={!commonEnabled.rate}
                     onChange={(v) => updateCommonDraft({ rate: v })}
                   >
                     <NumberInputField />
@@ -217,14 +266,24 @@ const EditRateModal = ({
 
                 <HStack spacing={4} align="flex-start">
                   <FormControl isRequired>
-                    <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>
-                      Initial Increment
-                    </FormLabel>
+                    <HStack justify="space-between" mb={2}>
+                      <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={0}>
+                        Initial Increment
+                      </FormLabel>
+                      <Checkbox
+                        size="sm"
+                        isChecked={commonEnabled.initialIncrement}
+                        onChange={(e) => toggleCommonEnabled("initialIncrement", e.target.checked)}
+                      >
+                        <Text fontSize="xs" color="gray.500">Change this</Text>
+                      </Checkbox>
+                    </HStack>
                     <NumberInput
                       size="sm"
                       value={commonDraft.initialIncrement}
                       min={1}
                       step={1}
+                      isDisabled={!commonEnabled.initialIncrement}
                       onChange={(v) => updateCommonDraft({ initialIncrement: v })}
                     >
                       <NumberInputField />
@@ -236,14 +295,24 @@ const EditRateModal = ({
                   </FormControl>
 
                   <FormControl isRequired>
-                    <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>
-                      Subsequent Increment
-                    </FormLabel>
+                    <HStack justify="space-between" mb={2}>
+                      <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={0}>
+                        Subsequent Increment
+                      </FormLabel>
+                      <Checkbox
+                        size="sm"
+                        isChecked={commonEnabled.subsequentIncrement}
+                        onChange={(e) => toggleCommonEnabled("subsequentIncrement", e.target.checked)}
+                      >
+                        <Text fontSize="xs" color="gray.500">Change this</Text>
+                      </Checkbox>
+                    </HStack>
                     <NumberInput
                       size="sm"
                       value={commonDraft.subsequentIncrement}
                       min={1}
                       step={1}
+                      isDisabled={!commonEnabled.subsequentIncrement}
                       onChange={(v) => updateCommonDraft({ subsequentIncrement: v })}
                     >
                       <NumberInputField />
@@ -522,7 +591,7 @@ const EditRateModal = ({
             fontWeight="600"
           >
             {isCommon
-              ? `Apply to ${rows.length} Rate${rows.length !== 1 ? "s" : ""}`
+              ? `Apply to ${targetCount} Rate${targetCount !== 1 ? "s" : ""}`
               : isBatch
                 ? `Update ${rows.length} Rate${rows.length !== 1 ? "s" : ""}`
                 : "Update Rate"}
