@@ -1,4 +1,6 @@
+
 const Papa = require('papaparse');
+const XLSX = require('xlsx');
 const { Op } = require('sequelize');
 const {
   getGlobalSettings,
@@ -289,34 +291,102 @@ exports.runRetention = async (req, res) => {
 
 // ─── Country codes ──────────────────────────────────────────────────────────
 
+
 exports.uploadCountryCodes = async (req, res) => {
   try {
     const role = req.user?.role?.toLowerCase();
+
     if (role !== 'admin') {
-      return res.status(403).json({ error: 'Only admin can upload country codes' });
+      return res.status(403).json({
+        error: 'Only admin can upload country codes',
+      });
     }
 
     if (!req.file) {
-      return res.status(400).json({ error: 'No CSV file uploaded' });
+      return res.status(400).json({
+        error: 'No CSV or Excel file uploaded',
+      });
     }
 
-    const parsed = Papa.parse(req.file.buffer.toString('utf8'), {
-      header: false,
-      skipEmptyLines: true,
-    });
+    const originalName = String(req.file.originalname || '').toLowerCase();
 
-    if (Array.isArray(parsed.errors) && parsed.errors.length > 0) {
-      return res.status(400).json({ error: `CSV parse error: ${parsed.errors[0].message}` });
+    let rows = [];
+
+    // CSV
+    if (originalName.endsWith('.csv')) {
+      const parsed = Papa.parse(
+        req.file.buffer.toString('utf8'),
+        {
+          header: false,
+          skipEmptyLines: true,
+        }
+      );
+
+      if (Array.isArray(parsed.errors) && parsed.errors.length > 0) {
+        return res.status(400).json({
+          error: `CSV parse error: ${parsed.errors[0].message}`,
+        });
+      }
+
+      rows = parsed.data || [];
     }
 
-    const rows = toCountryCodeRows(parsed.data || []);
-    const replaceExisting = parseBoolean(req.body?.replaceExisting, false);
+    // Excel (.xlsx / .xls)
+    else if (
+      originalName.endsWith('.xlsx') ||
+      originalName.endsWith('.xls')
+    ) {
+      let workbook;
+
+      try {
+        workbook = XLSX.read(req.file.buffer, {
+          type: 'buffer',
+          cellDates: false,
+        });
+      } catch (error) {
+        return res.status(400).json({
+          error: `Excel parse error: ${error.message}`,
+        });
+      }
+
+      const sheetName = workbook.SheetNames?.[0];
+
+      if (!sheetName) {
+        return res.status(400).json({
+          error: 'Excel file does not contain any worksheet',
+        });
+      }
+
+      const worksheet = workbook.Sheets[sheetName];
+
+      rows = XLSX.utils.sheet_to_json(worksheet, {
+        header: 1,
+        defval: '',
+        raw: false,
+      });
+    }
+
+    else {
+      return res.status(400).json({
+        error: 'Only CSV, XLS or XLSX files are allowed',
+      });
+    }
+
+    const countryCodeRows = toCountryCodeRows(rows);
+
+    const replaceExisting = parseBoolean(
+      req.body?.replaceExisting,
+      false
+    );
 
     const summary = await sequelize.transaction(async (transaction) => {
       let deletedCount = 0;
 
       if (replaceExisting) {
-        deletedCount = await CountryCode.count({ transaction });
+        deletedCount = await CountryCode.count({
+          transaction,
+        });
+
         await CountryCode.destroy({
           where: {},
           truncate: true,
@@ -324,23 +394,26 @@ exports.uploadCountryCodes = async (req, res) => {
         });
       }
 
-      await CountryCode.bulkCreate(rows, {
+      await CountryCode.bulkCreate(countryCodeRows, {
         updateOnDuplicate: [
-          "country_name",
-          "initialIncrement",
-          "subsequentIncrement",
+          'country_name',
+          'initialIncrement',
+          'subsequentIncrement',
         ],
         transaction,
       });
 
       return {
         deletedCount: Number(deletedCount) || 0,
-        uploadedCount: rows.length,
+        uploadedCount: countryCodeRows.length,
       };
     });
+
     await createNotification({
       title: 'Country codes uploaded',
-      message: `${summary.uploadedCount} country codes uploaded by ${req.user?.email || 'admin'}.`,
+      message: `${summary.uploadedCount} country codes uploaded by ${
+        req.user?.email || 'admin'
+      }.`,
       type: 'success',
       category: 'settings',
     });
@@ -349,11 +422,17 @@ exports.uploadCountryCodes = async (req, res) => {
       message: 'Country codes uploaded successfully',
       ...summary,
       replaceExisting,
+      fileType: originalName.endsWith('.csv')
+        ? 'csv'
+        : 'excel',
     });
   } catch (error) {
-    return res.status(400).json({ error: error.message });
+    return res.status(400).json({
+      error: error.message,
+    });
   }
 };
+
 
 exports.getCountryCodes = async (req, res) => {
   try {
@@ -500,6 +579,63 @@ exports.deleteCountryCode = async (req, res) => {
     });
   } catch (error) {
     return res.status(400).json({ error: error.message });
+  }
+};
+
+
+exports.downloadCountryCodeSample = async (_req, res) => {
+  try {
+    const sampleRows = [
+      [
+        'code',
+        'country_name',
+        'initialIncrement',
+        'subsequentIncrement',
+      ],
+      ['91', 'India', 60, 60],
+      ['1', 'USA & Canada', 6, 6],
+      ['55', 'Brazil', 30, 6],
+      ['93', 'Afghanistan Mobile AWCC', 60, 1],
+      ['213', 'Algeria', 60, 1],
+    ];
+
+    const workbook = XLSX.utils.book_new();
+
+    const worksheet = XLSX.utils.aoa_to_sheet(sampleRows);
+
+    worksheet['!cols'] = [
+      { wch: 15 },
+      { wch: 32 },
+      { wch: 20 },
+      { wch: 22 },
+    ];
+
+    XLSX.utils.book_append_sheet(
+      workbook,
+      worksheet,
+      'Country Codes'
+    );
+
+    const buffer = XLSX.write(workbook, {
+      type: 'buffer',
+      bookType: 'xlsx',
+    });
+
+    res.setHeader(
+      'Content-Type',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    );
+
+    res.setHeader(
+      'Content-Disposition',
+      'attachment; filename="country-codes-sample.xlsx"'
+    );
+
+    return res.send(buffer);
+  } catch (error) {
+    return res.status(500).json({
+      error: error.message,
+    });
   }
 };
 

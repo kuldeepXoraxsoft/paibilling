@@ -4,10 +4,6 @@ const emailService = require("./EmailService");
 const CustomerRateExcelService = require("./CustomerRateExcelService");
 
 class CustomerRateEmailService {
-  /**
-   * @param {Array} comparison — CustomerRateService.getRateComparisonView()
-   *   output.
-   */
   static async sendRatesChangeEmail({ account, trunk, trunkInfo, comparison, extraRecipients = [], cc = [], ownerEmail = null }) {
     const rows = comparison || [];
 
@@ -15,23 +11,30 @@ class CustomerRateEmailService {
     const safeTrunkName = String(trunk).replace(/[^a-zA-Z0-9_-]/g, "_");
     const attachmentFileName = `rate-comparison-${safeTrunkName}-${Date.now()}.xlsx`;
 
-    let increases = 0;
-    let decreases = 0;
-    let noChange = 0;
-    let newDestinations = 0;
-    let pendingDeletes = 0;
+    // ★ arrays, not counts — template me `.forEach` chalta hai
+    const increases = [];
+    const decreases = [];
+    const noChange = [];
+    const newDestinations = [];
+    const pendingDeletes = [];
     const upcomingDates = [];
 
-  for (const entry of rows) {
-    for (const step of entry.pending) {
-      if (step.status === "Pending Increase") increases++;
-      else if (step.status === "Pending Decrease") decreases++;
-      else if (step.status === "No Change") noChange++;
-      else if (step.status === "New") newDestinations++;
-      else if (step.status === "Pending Delete") pendingDeletes++;   // 👈 naya add karo
-      if (step.row.effectiveDate) upcomingDates.push(step.row.effectiveDate);
+    for (const entry of rows) {
+      for (const step of entry.pending) {
+        const item = {
+          destination: entry.destination,
+          areaPrefix: entry.areaPrefix,
+          rate: step.row.rate,
+          effectiveDate: step.row.effectiveDate,
+        };
+        if (step.status === "Pending Increase") increases.push(item);
+        else if (step.status === "Pending Decrease") decreases.push(item);
+        else if (step.status === "No Change") noChange.push(item);
+        else if (step.status === "New") newDestinations.push(item);
+        else if (step.status === "Pending Delete") pendingDeletes.push(item);
+        if (step.row.effectiveDate) upcomingDates.push(step.row.effectiveDate);
+      }
     }
-  }
 
     upcomingDates.sort();
     const nextEffectiveDate = upcomingDates[0] || null;
@@ -45,9 +48,11 @@ class CustomerRateEmailService {
         noChange,
         newDestinations,
         pendingDeletes,
-        totalPendingChanges: increases + decreases + noChange + newDestinations + pendingDeletes,
+        totalPendingChanges:
+          increases.length + decreases.length + noChange.length + newDestinations.length + pendingDeletes.length,
       },
       effectiveDate: nextEffectiveDate,
+      billingExceptions: [],
       attachments: [
         {
           filename: attachmentFileName,

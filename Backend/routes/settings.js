@@ -3,16 +3,34 @@ const router = express.Router();
 const multer = require('multer');
 const settingsController = require('../controllers/settingsController');
 
+
 const upload = multer({
   storage: multer.memoryStorage(),
+
   limits: {
     fileSize: 10 * 1024 * 1024,
   },
+
   fileFilter: (_req, file, cb) => {
-    const isCsv = file.mimetype === 'text/csv' || file.originalname.toLowerCase().endsWith('.csv');
-    if (!isCsv) {
-      return cb(new Error('Only CSV files are allowed'));
+    const fileName = file.originalname.toLowerCase();
+
+    const isCsv =
+      file.mimetype === 'text/csv' ||
+      fileName.endsWith('.csv');
+
+    const isExcel =
+      file.mimetype ===
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' ||
+      file.mimetype === 'application/vnd.ms-excel' ||
+      fileName.endsWith('.xlsx') ||
+      fileName.endsWith('.xls');
+
+    if (!isCsv && !isExcel) {
+      return cb(
+        new Error('Only CSV, XLS or XLSX files are allowed')
+      );
     }
+
     cb(null, true);
   },
 });
@@ -37,7 +55,7 @@ router.post('/country-codes/upload', handleCountryCodeUpload, settingsController
 router.get('/country-codes', settingsController.getCountryCodes);
 router.post('/country-codes', settingsController.addCountryCode);
 router.delete('/country-codes/:code', settingsController.deleteCountryCode);
-// router.get('/sample', settingsController.downloadSampleSheet);
+router.get( '/country-codes/sample', settingsController.downloadCountryCodeSample );
 
 
 // ─── Test email ─────────────────────────────────────────────────────────────

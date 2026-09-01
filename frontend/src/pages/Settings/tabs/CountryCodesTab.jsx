@@ -39,6 +39,7 @@ import {
   deleteCountryCode,
   fetchCountryCodes,
   uploadCountryCodes,
+  downloadCountryCodeSample,
 } from "../../../utils/api";
 import DataTable from "../../../components/DataTable";
 import ActionButton from "../../../components/Button";
@@ -128,8 +129,8 @@ const CountryCodesTab = ({ loadNotifications }) => {
   const handleUploadCountryCodes = async () => {
     if (!countryCodeFile) {
       notify({
-        title: "CSV file required",
-        description: "Please choose a country code CSV file first.",
+        title: "CSV / Excel file required",
+        description: "Please choose a country code CSV or Excel file first.",
         status: "warning",
         isClosable: true,
       });
@@ -359,7 +360,72 @@ const CountryCodesTab = ({ loadNotifications }) => {
 
   return (
     <VStack spacing={5} align="stretch">
-      {/* Add single */}
+      
+      {/* CSV upload */}
+      <Card {...CARD_PROPS}>
+        <CardBody px={5} py={5}>
+            <SectionHeader>Bulk Upload via CSV</SectionHeader>
+
+            <VStack spacing={4} align="stretch">
+            <FormControl>
+                <FormLabel {...FORM_LABEL_PROPS}>CSV File</FormLabel>   
+
+                <FileUpload
+                  value={countryCodeFile}
+                  onChange={setCountryCodeFile}
+                  accept=".csv,.xls,.xlsx,text/csv,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                  maxSize={10 * 1024 * 1024}
+                  width="300px"
+                  height="140px"
+                  title="Upload CSV or Excel file"
+                  description="Drag & drop CSV/XLS/XLSX here or click to browse"
+                  browseText="Browse File"
+                  loading={uploadingCountryCodes}
+                />
+            </FormControl>
+
+            <HStack
+                justify="space-between"
+                align="center"
+                flexWrap="wrap"
+                gap={3}
+            >
+                <HStack spacing={3}>
+                <Switch
+                    size="sm"
+                    colorScheme="blue"
+                    isChecked={replaceCountryCodes}
+                    onChange={(e) =>
+                    setReplaceCountryCodes(e.target.checked)
+                    }
+                />
+
+                <Text fontSize="13px" color="gray.600">
+                    Replace existing entries
+                </Text>
+                </HStack>
+                <HStack gap={2}>
+                <ActionButton leftIcon={<FiPrinter/>} color="purple" onClick={downloadCountryCodeSample}>Sample Sheet</ActionButton>
+                <ActionButton
+                color="blue"
+                leftIcon={<FiUpload />}
+                onClick={handleUploadCountryCodes}
+                loading={uploadingCountryCodes}
+                loadingText="Uploading..."
+                disabled={
+                    uploadingCountryCodes ||
+                    !countryCodeFile
+                }
+                >
+                Upload
+                </ActionButton>
+                </HStack>
+            </HStack>
+            </VStack>
+        </CardBody>
+     </Card>
+
+     {/* Add single */}
       <Card {...CARD_PROPS}>
         <CardBody px={5} py={5}>
           <SectionHeader>Add Single Entry</SectionHeader>
@@ -451,70 +517,6 @@ const CountryCodesTab = ({ loadNotifications }) => {
           </Grid>
         </CardBody>
       </Card>
-
-      {/* CSV upload */}
-      <Card {...CARD_PROPS}>
-        <CardBody px={5} py={5}>
-            <SectionHeader>Bulk Upload via CSV</SectionHeader>
-
-            <VStack spacing={4} align="stretch">
-            <FormControl>
-                <FormLabel {...FORM_LABEL_PROPS}>CSV File</FormLabel>   
-
-                <FileUpload
-                value={countryCodeFile}
-                onChange={setCountryCodeFile}
-                accept=".csv,text/csv"
-                maxSize={5 * 1024 * 1024}
-                width="300px"
-                height="120px"
-                title="Upload CSV file"
-                description="Drag & drop your CSV here or click to browse"
-                browseText="Browse CSV"
-                loading={uploadingCountryCodes}
-                />
-            </FormControl>
-
-            <HStack
-                justify="space-between"
-                align="center"
-                flexWrap="wrap"
-                gap={3}
-            >
-                <HStack spacing={3}>
-                <Switch
-                    size="sm"
-                    colorScheme="blue"
-                    isChecked={replaceCountryCodes}
-                    onChange={(e) =>
-                    setReplaceCountryCodes(e.target.checked)
-                    }
-                />
-
-                <Text fontSize="13px" color="gray.600">
-                    Replace existing entries
-                </Text>
-                </HStack>
-                <HStack gap={2}>
-                <ActionButton leftIcon={<FiPrinter/>} color="purple" >Sample Sheet</ActionButton>
-                <ActionButton
-                color="blue"
-                leftIcon={<FiUpload />}
-                onClick={handleUploadCountryCodes}
-                loading={uploadingCountryCodes}
-                loadingText="Uploading..."
-                disabled={
-                    uploadingCountryCodes ||
-                    !countryCodeFile
-                }
-                >
-                Upload
-                </ActionButton>
-                </HStack>
-            </HStack>
-            </VStack>
-        </CardBody>
-     </Card>
 
       {/* Table */}
       <Card {...CARD_PROPS}>

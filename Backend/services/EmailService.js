@@ -410,12 +410,13 @@ class EmailService {
    * @param {Object} payload
    */
   async sendRatesUpdateEmail(
-      account,
+    account,
       {
           trunkName,
           trunkPrefix,
           effectiveDate,
           changeTracking,
+          billingExceptions = [],
           attachments = [],
           extraRecipients = [],
           cc = [],
@@ -433,11 +434,23 @@ class EmailService {
       const systemEmails = await this.getSystemEmails();   // 👈 common call
       const combinedCc = this.normalizeRecipients(systemEmails.rates, ownerEmail, cc);
 
+      const settings = await getGlobalSettings();
+      const companyName = String(settings.systemName || "").trim() || null;
+
       return this.sendEmail(
           recipients,
           `Rate Update - ${account.accountName} (${trunkName})`,
           "rates-update",
-          { account, trunkName, trunkPrefix, effectiveDate, changeTracking },
+          {
+            account,
+            trunkName,
+            trunkPrefix,
+            effectiveDate,
+            changeTracking,
+            billingExceptions,
+            companyEmail: systemEmails.rates,
+            companyName,
+          },
           attachments,
           "rates",
           combinedCc,

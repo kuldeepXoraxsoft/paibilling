@@ -69,6 +69,10 @@
             margin: 6px 0;
         }
 
+        .changes-section {
+            margin: 20px 0;
+        }
+
         table.increments {
             width: 100%;
             border-collapse: collapse;
@@ -91,6 +95,26 @@
 
         table.increments tr:nth-child(even) {
             background-color: #fafafa;
+        }
+
+        .status-increase {
+            color: #dc2626;
+            font-weight: 600;
+        }
+
+        .status-decrease {
+            color: #16a34a;
+            font-weight: 600;
+        }
+
+        .status-new {
+            color: #2563eb;
+            font-weight: 600;
+        }
+
+        .status-delete {
+            color: #ea580c;
+            font-weight: 600;
         }
 
         .disclaimer {
@@ -133,21 +157,28 @@
         return `${String(d.getDate()).padStart(2,'0')}/${String(d.getMonth()+1).padStart(2,'0')}/${d.getFullYear()}`;
     };
 
+    const formatRate = (value) => {
+        if (value === null || value === undefined || value === '') return '-';
+        const n = Number(value);
+        return Number.isFinite(n) ? n.toFixed(5) : '-';
+    };
+
     const increases = changeTracking?.increases || [];
     const decreases = changeTracking?.decreases || [];
     const newDestinations = changeTracking?.newDestinations || [];
     const noChange = changeTracking?.noChange || [];
+    const pendingDeletes = changeTracking?.pendingDeletes || [];
 
     const totalPendingChanges =
         changeTracking?.totalPendingChanges ??
         (
             increases.length +
             decreases.length +
-            newDestinations.length
+            newDestinations.length +
+            pendingDeletes.length
         );
 
     const exceptions = Array.isArray(billingExceptions) ? billingExceptions : [];
-    const addressLines = Array.isArray(companyAddress) ? companyAddress : [];
 %>
 
 <div class="container">
@@ -178,8 +209,63 @@
                 destination change<%= totalPendingChanges === 1 ? '' : 's' %>:
                 <% if (increases.length) { %> <%= increases.length %> increase<%= increases.length === 1 ? '' : 's' %>,<% } %>
                 <% if (decreases.length) { %> <%= decreases.length %> decrease<%= decreases.length === 1 ? '' : 's' %>,<% } %>
-                <% if (newDestinations.length) { %> <%= newDestinations.length %> new destination<%= newDestinations.length === 1 ? '' : 's' %><% } %>.
+                <% if (newDestinations.length) { %> <%= newDestinations.length %> new destination<%= newDestinations.length === 1 ? '' : 's' %>,<% } %>
+                <% if (pendingDeletes.length) { %> <%= pendingDeletes.length %> removal<%= pendingDeletes.length === 1 ? '' : 's' %><% } %>.
             </p>
+        </div>
+
+        <!-- ★ Rate change details table — destination-level breakdown in the body itself, not just the Excel attachment -->
+        <div class="changes-section">
+            <p><strong>Rate Change Details:</strong></p>
+            <table class="increments">
+                <thead>
+                    <tr>
+                        <th>Destination</th>
+                        <th>Area Prefix</th>
+                        <th>New Rate</th>
+                        <th>Effective Date</th>
+                        <th>Status</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <% newDestinations.forEach((row) => { %>
+                    <tr>
+                        <td><%= row.destination || '-' %></td>
+                        <td><%= row.areaPrefix || '-' %></td>
+                        <td><%= formatRate(row.rate) %></td>
+                        <td><%= formatDate(row.effectiveDate) %></td>
+                        <td class="status-new">★ New</td>
+                    </tr>
+                    <% }) %>
+                    <% increases.forEach((row) => { %>
+                    <tr>
+                        <td><%= row.destination || '-' %></td>
+                        <td><%= row.areaPrefix || '-' %></td>
+                        <td><%= formatRate(row.rate) %></td>
+                        <td><%= formatDate(row.effectiveDate) %></td>
+                        <td class="status-increase">&#9650; Increase</td>
+                    </tr>
+                    <% }) %>
+                    <% decreases.forEach((row) => { %>
+                    <tr>
+                        <td><%= row.destination || '-' %></td>
+                        <td><%= row.areaPrefix || '-' %></td>
+                        <td><%= formatRate(row.rate) %></td>
+                        <td><%= formatDate(row.effectiveDate) %></td>
+                        <td class="status-decrease">&#9660; Decrease</td>
+                    </tr>
+                    <% }) %>
+                    <% pendingDeletes.forEach((row) => { %>
+                    <tr>
+                        <td><%= row.destination || '-' %></td>
+                        <td><%= row.areaPrefix || '-' %></td>
+                        <td><%= formatRate(row.rate) %></td>
+                        <td><%= formatDate(row.effectiveDate) %></td>
+                        <td class="status-delete">&#10005; Removing</td>
+                    </tr>
+                    <% }) %>
+                </tbody>
+            </table>
         </div>
     <% } else { %>
         <p>No rate changes were detected for this rate update.</p>
@@ -244,8 +330,7 @@
         <p>
             <strong>Rates Department</strong><br>
             <% if (companyName) { %><%= companyName %><br><% } %>
-            <% if (companyEmail) { %>Mail – <a href="mailto:<%= companyEmail %>"><%= companyEmail %></a><br><% } %>
-            <% if (companyWebsite) { %>URL – <a href="<%= companyWebsite %>"><%= companyWebsite %></a><% } %>
+            <% if (companyEmail) { %>Mail – <a href="mailto:<%= companyEmail %>"><%= companyEmail %></a><% } %>
         </p>
 
         <% if (logoSrc) { %>
@@ -269,10 +354,6 @@
     </div>
 
     <div class="footer">
-        <% addressLines.forEach((line) => { %>
-            <%= line %><br>
-        <% }) %>
-        <br>
         © <%= new Date().getFullYear() %> <%= companyName || 'CDR Billing System' %>. All rights reserved.
     </div>
 

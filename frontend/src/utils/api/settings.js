@@ -247,3 +247,43 @@ export const deleteCountryCode = async (code) => {
     throw error;
   }
 };
+
+export const downloadCountryCodeSample = async () => {
+  try {
+    const response = await fetch(
+      `${API_BASE_URL}/settings/country-codes/sample`,
+      {
+        method: 'GET',
+        headers: getAuthHeaders(),
+      }
+    );
+
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      throw new Error(
+        extractApiErrorMessage(
+          data,
+          `HTTP error! status: ${response.status}`
+        )
+      );
+    }
+
+    const blob = await response.blob();
+
+    const url = window.URL.createObjectURL(blob);
+
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'country-codes-sample.xlsx';
+
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+
+    window.URL.revokeObjectURL(url);
+  } catch (error) {
+    console.error('Error downloading country code sample:', error);
+    throw error;
+  }
+};
+
