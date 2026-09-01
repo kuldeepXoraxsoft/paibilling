@@ -192,91 +192,17 @@
     </p>
 
     <p>
-        Enclosed please find the rate notification for
-        <strong><%= trunkName %></strong>
+        Enclosed please find the rate notification
         for your perusal. Kindly confirm receipt of this notification by replying to this email.
     </p>
 
     <p>
         If we do not receive a confirmation, the notification will be considered as received.
     </p>
-
-    <% if (totalPendingChanges > 0) { %>
-        <div class="details">
-            <p>
-                This update includes
-                <span class="count"><%= totalPendingChanges %></span>
-                destination change<%= totalPendingChanges === 1 ? '' : 's' %>:
-                <% if (increases.length) { %> <%= increases.length %> increase<%= increases.length === 1 ? '' : 's' %>,<% } %>
-                <% if (decreases.length) { %> <%= decreases.length %> decrease<%= decreases.length === 1 ? '' : 's' %>,<% } %>
-                <% if (newDestinations.length) { %> <%= newDestinations.length %> new destination<%= newDestinations.length === 1 ? '' : 's' %>,<% } %>
-                <% if (pendingDeletes.length) { %> <%= pendingDeletes.length %> removal<%= pendingDeletes.length === 1 ? '' : 's' %><% } %>.
-            </p>
-        </div>
-
-        <!-- ★ Rate change details table — destination-level breakdown in the body itself, not just the Excel attachment -->
-        <div class="changes-section">
-            <p><strong>Rate Change Details:</strong></p>
-            <table class="increments">
-                <thead>
-                    <tr>
-                        <th>Destination</th>
-                        <th>Area Prefix</th>
-                        <th>New Rate</th>
-                        <th>Effective Date</th>
-                        <th>Status</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    <% newDestinations.forEach((row) => { %>
-                    <tr>
-                        <td><%= row.destination || '-' %></td>
-                        <td><%= row.areaPrefix || '-' %></td>
-                        <td><%= formatRate(row.rate) %></td>
-                        <td><%= formatDate(row.effectiveDate) %></td>
-                        <td class="status-new">★ New</td>
-                    </tr>
-                    <% }) %>
-                    <% increases.forEach((row) => { %>
-                    <tr>
-                        <td><%= row.destination || '-' %></td>
-                        <td><%= row.areaPrefix || '-' %></td>
-                        <td><%= formatRate(row.rate) %></td>
-                        <td><%= formatDate(row.effectiveDate) %></td>
-                        <td class="status-increase">&#9650; Increase</td>
-                    </tr>
-                    <% }) %>
-                    <% decreases.forEach((row) => { %>
-                    <tr>
-                        <td><%= row.destination || '-' %></td>
-                        <td><%= row.areaPrefix || '-' %></td>
-                        <td><%= formatRate(row.rate) %></td>
-                        <td><%= formatDate(row.effectiveDate) %></td>
-                        <td class="status-decrease">&#9660; Decrease</td>
-                    </tr>
-                    <% }) %>
-                    <% pendingDeletes.forEach((row) => { %>
-                    <tr>
-                        <td><%= row.destination || '-' %></td>
-                        <td><%= row.areaPrefix || '-' %></td>
-                        <td><%= formatRate(row.rate) %></td>
-                        <td><%= formatDate(row.effectiveDate) %></td>
-                        <td class="status-delete">&#10005; Removing</td>
-                    </tr>
-                    <% }) %>
-                </tbody>
-            </table>
-        </div>
-    <% } else { %>
-        <p>No rate changes were detected for this rate update.</p>
-    <% } %>
-
-    <p>Please use the following configuration to send the traffic:</p>
-
-    <div class="config-box">
-        <p><span class="config-label">Trunk Prefix:</span> <strong><%= trunkPrefix || '-' %></strong></p>
-        <p><span class="config-label">Trunk Name:</span> <strong><%= trunkName %></strong></p>
-    </div>
+    
+     <p>
+        <strong> Trunk Prefix - <%= trunkName %></strong>
+    </p>
 
     <p>
         Should you have any query regarding the rates, please contact your account manager
