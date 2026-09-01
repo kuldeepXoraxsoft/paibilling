@@ -79,25 +79,25 @@ export const fetchCustomerRatesChanges = async (accountId, trunk, rateType = "cu
   }
 };
 
-export const sendCustomerRatesEmail = async (accountId, trunk, { recipients = [], cc = [] } = {}) => {
-  try {
-    const response = await fetch(
-      `${API_BASE_URL}/customer-rates/${accountId}/${encodeURIComponent(trunk)}/send-email`,
-      {
-        method: 'POST',
-        headers: {
-          ...getAuthHeaders(),
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ recipients, cc }),
-      }
-    );
-    return await handleResponse(response);
-  } catch (error) {
-    console.error(`Error sending customer rates email for account ${accountId}, trunk ${trunk}:`, error);
-    throw error;
-  }
-};
+// export const sendCustomerRatesEmail = async (accountId, trunk, { recipients = [], cc = [] } = {}) => {
+//   try {
+//     const response = await fetch(
+//       `${API_BASE_URL}/customer-rates/${accountId}/${encodeURIComponent(trunk)}/send-email`,
+//       {
+//         method: 'POST',
+//         headers: {
+//           ...getAuthHeaders(),
+//           'Content-Type': 'application/json',
+//         },
+//         body: JSON.stringify({ recipients, cc }),
+//       }
+//     );
+//     return await handleResponse(response);
+//   } catch (error) {
+//     console.error(`Error sending customer rates email for account ${accountId}, trunk ${trunk}:`, error);
+//     throw error;
+//   }
+// };
 
 export const patchCustomerRate = async (id, updatedFields, rateType = "customer") => {
   try {
@@ -316,4 +316,36 @@ export const bulkDeleteCustomerRatesBySelector = async ({ selector, mode = "now"
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ selector, mode, cutoffDate, rateType }),
   });
+};
+
+export const sendCustomerRatesEmail = async (accountId, trunk, { recipients = [], cc = [], billingExceptions } = {}) => {
+  try {
+    const response = await fetch(
+      `${API_BASE_URL}/customer-rates/${accountId}/${encodeURIComponent(trunk)}/send-email`,
+      {
+        method: 'POST',
+        headers: {
+          ...getAuthHeaders(),
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ recipients, cc, billingExceptions }),
+      }
+    );
+    return await handleResponse(response);
+  } catch (error) {
+    console.error(`Error sending customer rates email for account ${accountId}, trunk ${trunk}:`, error);
+    throw error;
+  }
+};
+
+export const fetchDefaultBillingExceptions = async () => {
+  try {
+    const response = await fetch(`${API_BASE_URL}/customer-rates/billing-exceptions/default`, {
+      headers: getAuthHeaders(),
+    });
+    return await handleResponse(response);
+  } catch (error) {
+    console.error('Error fetching default billing exceptions:', error);
+    throw error;
+  }
 };

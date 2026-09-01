@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import {
   Modal,
   ModalOverlay,
@@ -10,6 +10,7 @@ import {
   FormControl,
   FormLabel,
   Input,
+  Textarea,
   Button,
   Text,
   VStack,
@@ -22,6 +23,8 @@ import {
   WrapItem,
   Collapse,
 } from "@chakra-ui/react";
+import { fetchDefaultBillingExceptions } from "../../../utils/api";
+import useNotify from "../../../utils/notify";
 
 const parseEmails = (value) =>
   value
@@ -29,12 +32,31 @@ const parseEmails = (value) =>
     .map((v) => v.trim())
     .filter(Boolean);
 
+// "Destination | Increments" per line -> [{ destination, increments }]
+const parseExceptionsText = (text) =>
+  text
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => {
+      const [destination, increments] = line.split("|").map((p) => p.trim());
+      return { destination: destination || "", increments: increments || "" };
+    })
+    .filter((row) => row.destination);
+
+const exceptionsToText = (list) =>
+  (list || []).map((row) => `${row.destination} | ${row.increments}`).join("\n");
+
 const EmailRecipientsModal = ({ isOpen, onClose, onSend, loading }) => {
+  const notify = useNotify();
   const [showRecipients, setShowRecipients] = useState(false);
   const [showCc, setShowCc] = useState(false);
+  const [showExceptions, setShowExceptions] = useState(false);
 
   const [recipientsText, setRecipientsText] = useState("");
   const [ccText, setCcText] = useState("");
+  const [exceptionsText, setExceptionsText] = useState("");
+  const [loadingDefaults, setLoadingDefaults] = useState(false);
 
   const recipients = parseEmails(recipientsText);
   const ccList = parseEmails(ccText);
@@ -45,10 +67,31 @@ const EmailRecipientsModal = ({ isOpen, onClose, onSend, loading }) => {
   const removeCc = (email) =>
     setCcText(ccList.filter((c) => c !== email).join(", "));
 
+  // Load the hardcoded default list into the textarea the first time the
+  // "billing cycle" section is opened, so the user edits a real starting
+  // point instead of a blank box.
+  useEffect(() => {
+    if (showExceptions && !exceptionsText) {
+      (async () => {
+        try {
+          setLoadingDefaults(true);
+          const result = await fetchDefaultBillingExceptions();
+          setExceptionsText(exceptionsToText(result?.data));
+        } catch (error) {
+          notify("error", `Failed to load default billing cycles: ${error.message}`);
+        } finally {
+          setLoadingDefaults(false);
+        }
+      })();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showExceptions]);
+
   const handleSend = () => {
     onSend({
       recipients,
       cc: ccList,
+      billingExceptions: showExceptions ? parseExceptionsText(exceptionsText) : undefined,
     });
   };
 
@@ -56,24 +99,26 @@ const EmailRecipientsModal = ({ isOpen, onClose, onSend, loading }) => {
     if (loading) return;
     setRecipientsText("");
     setCcText("");
+    setExceptionsText("");
     setShowRecipients(false);
     setShowCc(false);
+    setShowExceptions(false);
     onClose();
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={handleClose} isCentered>
+    <Modal isOpen={isOpen} onClose={handleClose} isCentered size="lg" scrollBehavior="inside">
       <ModalOverlay />
       <ModalContent borderRadius={"2xl"}>
         <ModalHeader bg={"blue.500"} fontSize={"lg"} color={"white"} borderTopRadius={"xl"}>
           Send Rates
         </ModalHeader>
         <ModalCloseButton isDisabled={loading} color={"white"} />
-        <ModalBody>
+        <ModalBody maxH="70vh" overflowY="auto">
           <VStack spacing={4} align="stretch">
             <Text fontSize="sm" color="gray.500">
               This always goes to the account's configured rates email address.
-              Turn on the switches below if you also want to add recipients or Cc.
+              Turn on the switches below if you also want to add recipients, Cc, or change the billing cycle table.
             </Text>
 
             {/* Additional Recipients toggle */}
@@ -160,6 +205,39 @@ const EmailRecipientsModal = ({ isOpen, onClose, onSend, loading }) => {
                       ))}
                     </Wrap>
                   )}
+                </VStack>
+              </Collapse>
+            </FormControl>
+
+            {/* Billing Cycle Exceptions toggle — editable table before send */}
+            <FormControl>
+              <HStack justify="space-between">
+                <FormLabel fontSize="sm" fontWeight="600" color="gray.600" mb={0}>
+                  Edit billing cycle table
+                </FormLabel>
+                <Switch
+                  colorScheme="blue"
+                  isChecked={showExceptions}
+                  isDisabled={loading}
+                  onChange={(e) => setShowExceptions(e.target.checked)}
+                />
+              </HStack>
+              <Collapse in={showExceptions} animateOpacity>
+                <VStack align="stretch" spacing={2} mt={2}>
+                  <Text fontSize="xs" color="gray.500">
+                    One destination per line — format: <code>Destination | Increments</code>
+                    (e.g. <code>China All | 60/1</code>). Leave as-is to use the default list.
+                  </Text>
+                  <Textarea
+                    size="sm"
+                    fontFamily="mono"
+                    fontSize="xs"
+                    rows={12}
+                    isDisabled={loading || loadingDefaults}
+                    placeholder={loadingDefaults ? "Loading default list..." : ""}
+                    value={exceptionsText}
+                    onChange={(e) => setExceptionsText(e.target.value)}
+                  />
                 </VStack>
               </Collapse>
             </FormControl>

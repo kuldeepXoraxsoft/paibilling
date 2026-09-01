@@ -447,14 +447,14 @@ const CustomerRates = () => {
     await loadCustomerRates(1, searchFilter, viewMode);
   };
 
-  const handleSendRatesEmail = async ({ recipients, cc } = {}) => {
+  const handleSendRatesEmail = async ({ recipients, cc, billingExceptions } = {}) => {
     if (!selectedCustomer || !selectedTrunk) return;
     try {
       setSendingEmail(true);
       const result = await sendCustomerRatesEmail(
         selectedCustomer,
         selectedTrunk,
-        { recipients, cc },
+        { recipients, cc, billingExceptions },
       );
       if (result.success) notify("success", "Rates update email sent.");
       setShowEmailModal(false);

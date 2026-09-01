@@ -64,4 +64,6 @@ router.post('/:accountId/:trunk/send-email', rateType, controller.sendRatesEmail
 router.get('/upload-history', rateType, controller.getUploadHistory);
 router.get('/upload-history/:id/download', controller.downloadUploadedRateSheet);
 
+router.get('/billing-exceptions/default', controller.getDefaultBillingExceptions);
+
 module.exports = router;

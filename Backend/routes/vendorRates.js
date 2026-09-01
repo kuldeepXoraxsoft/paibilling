@@ -57,9 +57,6 @@ router.delete('/rate/bulk', rateType, controller.deleteRates);
 router.patch('/:id/rate', rateType, controller.patchRates);
 router.delete('/:id/rate', rateType, controller.deleteRates);
 
-// No send-email route — vendor is the source of these rates, nothing to
-// email back to them. (If hit anyway via a stray call, controller itself
-// also 400s on rateType==='vendor' as a second layer of defense.)
 
 router.get('/upload-history', rateType, controller.getUploadHistory);
 router.get('/upload-history/:id/download', controller.downloadUploadedRateSheet);

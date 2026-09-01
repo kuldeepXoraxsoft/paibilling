@@ -877,7 +877,7 @@ exports.sendRatesEmail = async (req, res) => {
     if (!trunkInfo) {
       return res.status(400).json({ error: `Trunk "${trunk}" is not configured for this account` });
     }
-    const { recipients, cc } = req.body || {};
+    const { recipients, cc, billingExceptions } = req.body || {};
     const extraRecipients = Array.isArray(recipients) ? recipients : [];
     const ccList = Array.isArray(cc) ? cc : [];
 
@@ -890,6 +890,7 @@ exports.sendRatesEmail = async (req, res) => {
     const comparison = await customerRateService.getRateComparisonView({ accountId: account.id, trunk });
     const info = await CustomerRateEmailService.sendRatesChangeEmail({
       account, trunk, trunkInfo, comparison, extraRecipients, cc: ccList, ownerEmail,
+      billingExceptions,   // ★ modal se aaya hua edited array (ya undefined)
     });
 
     res.json({
@@ -900,6 +901,15 @@ exports.sendRatesEmail = async (req, res) => {
   } catch (error) {
     logger.error("Send rates email error:", error);
     res.status(500).json({ error: error.message || "Failed to send rates email" });
+  }
+};
+
+// ★ NEW — modal ke default-fill ke liye default list ka endpoint
+exports.getDefaultBillingExceptions = async (_req, res) => {
+  try {
+    res.json({ success: true, data: CustomerRateEmailService.getDefaultBillingExceptions() });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
   }
 };
 

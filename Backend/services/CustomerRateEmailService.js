@@ -2,147 +2,190 @@
 
 const emailService = require("./EmailService");
 const CustomerRateExcelService = require("./CustomerRateExcelService");
-const CountryCode = require("../models/CountryCode");
+
+// ★ Fixed billing-exceptions list — no computation, no country lookup.
+// This is the DEFAULT shown in the send-email modal; the user can edit it
+// there before sending, and whatever they submit is what actually goes out.
+const DEFAULT_BILLING_EXCEPTIONS = [
+  { destination: "BRAZIL ALL", increments: "30/6" },
+  { destination: "USA & CANADA ALL", increments: "6/6" },
+  { destination: "Afghanistan Mobile AWCC", increments: "60/1" },
+  { destination: "Algeria All", increments: "60/1" },
+  { destination: "Belarus All", increments: "60/1" },
+  { destination: "BRUNEI ALL", increments: "60/1" },
+  { destination: "Burkina Faso All", increments: "60/1" },
+  { destination: "CAMBODIA ALL", increments: "60/1" },
+  { destination: "Cameroon All", increments: "60/1" },
+  { destination: "China All", increments: "60/1" },
+  { destination: "Colombia All", increments: "60/1" },
+  { destination: "DRC of congo All", increments: "60/1" },
+  { destination: "ETHIOPIA ALL", increments: "60/1" },
+  { destination: "Indonesia  ALL", increments: "60/1" },
+  { destination: "Kazakhstan All", increments: "60/1" },
+  { destination: "Kyrgyzstan All", increments: "60/1" },
+  { destination: "Libya All", increments: "60/1" },
+  { destination: "Macao All", increments: "60/1" },
+  { destination: "MACAO ALL", increments: "60/1" },
+  { destination: "Malaysia ALL", increments: "60/1" },
+  { destination: "Morocco Meditel and Orange", increments: "60/1" },
+  { destination: "NEW ZEALAND ALL", increments: "60/1" },
+  { destination: "Nicaragua All", increments: "60/1" },
+  { destination: "Norway All", increments: "60/1" },
+  { destination: "Philippines ALL", increments: "60/1" },
+  { destination: "RUSSIA ALL Expect 7954 Russia Global Mobile", increments: "60/1" },
+  { destination: "SAINT LUCIA ALL", increments: "60/1" },
+  { destination: "Sierra Leone", increments: "60/1" },
+  { destination: "SINGAPORE ALL", increments: "60/1" },
+  { destination: "SOUTH KOREA ALL", increments: "60/1" },
+  { destination: "South Sudan All", increments: "60/1" },
+  { destination: "SUDAN MOBILE ZAIN & MTN  ALL", increments: "60/1" },
+  { destination: "Sweden All", increments: "60/1" },
+  { destination: "Tajikistan All", increments: "60/1" },
+  { destination: "THAILAND ALL", increments: "60/1" },
+  { destination: "Turkmenistan All", increments: "60/1" },
+  { destination: "Uruguay ALL", increments: "60/1" },
+  { destination: "Uruguay All", increments: "60/1" },
+  { destination: "Uzbekistan All", increments: "60/1" },
+  { destination: "Venezuela ALL", increments: "60/1" },
+  { destination: "VIETNAM ALL", increments: "60/1" },
+  { destination: "7954* Russia Global Mobile stat", increments: "60/60" },
+  { destination: "AMERICAN SAMOA", increments: "60/60" },
+  { destination: "ANGUILLA", increments: "60/60" },
+  { destination: "AZERBAIJAN ALL", increments: "60/60" },
+  { destination: "Benin All", increments: "60/60" },
+  { destination: "COMOROS", increments: "60/60" },
+  { destination: "COOK", increments: "60/60" },
+  { destination: "DIEGO GARCIA", increments: "60/60" },
+  { destination: "FIJI", increments: "60/60" },
+  { destination: "FRENCH POLYNESIA", increments: "60/60" },
+  { destination: "HAITI", increments: "60/60" },
+  { destination: "INDIA", increments: "60/60" },
+  { destination: "INMARSAT", increments: "60/60" },
+  { destination: "INTERNATIONAL PREMIUM RATE SERVICE (979*)", increments: "60/60" },
+  { destination: "IRIDIUM ALL(881*)", increments: "60/60" },
+  { destination: "KIRIBATI ALL", increments: "60/60" },
+  { destination: "LESOTHO", increments: "60/60" },
+  { destination: "MALDIVES", increments: "60/60" },
+  { destination: "MALI", increments: "60/60" },
+  { destination: "MAURITANIA", increments: "60/60" },
+  { destination: "MEXICO", increments: "60/60" },
+  { destination: "MICRONESIA ALL", increments: "60/60" },
+  { destination: "MYANMAR", increments: "60/60" },
+  { destination: "NAURU ALL", increments: "60/60" },
+  { destination: "NEPAL", increments: "60/60" },
+  { destination: "NEW CALEDONIA", increments: "60/60" },
+  { destination: "NEW SATELLITE ALL (871*872*873*874*884*885*887*889*)", increments: "60/60" },
+  { destination: "NIUE ISLAND ALL", increments: "60/60" },
+  { destination: "NORFOLK ISLAND", increments: "60/60" },
+  { destination: "Oman All", increments: "60/60" },
+  { destination: "PALAU ALL", increments: "60/60" },
+  { destination: "PAPUA NEW GUINEA", increments: "60/60" },
+  { destination: "QATAR", increments: "60/60" },
+  { destination: "RESERVED GLOBAL SERVICE(999*)", increments: "60/60" },
+  { destination: "RESERVED MARITIME(875*876*877*879*)", increments: "60/60" },
+  { destination: "SAMOA WEST", increments: "60/60" },
+  { destination: "SAO TOME AND PRINCIPE", increments: "60/60" },
+  { destination: "SATELLITE ALL(882*)", increments: "60/60" },
+  { destination: "SOLOMON ISLANDS", increments: "60/60" },
+  { destination: "SRI LANKA", increments: "60/60" },
+  { destination: "ST.HELENA", increments: "60/60" },
+  { destination: "SUDAN Fixed", increments: "60/60" },
+  { destination: "SUDAN MOBILE SUDATEL", increments: "60/60" },
+  { destination: "SURINAME", increments: "60/60" },
+  { destination: "TOGO ALL", increments: "60/60" },
+  { destination: "TOKELAU ALL", increments: "60/60" },
+  { destination: "TONG ALL", increments: "60/60" },
+  { destination: "Tunisia All", increments: "60/60" },
+  { destination: "TUVALU ALL", increments: "60/60" },
+  { destination: "VANUATU", increments: "60/60" },
+  { destination: "Wallis and Futuma All", increments: "60/60" },
+  { destination: "ARMENIA ALL", increments: "60/1" },
+  { destination: "Syria All", increments: "60/60" },
+];
 
 class CustomerRateEmailService {
-  static async _resolveCountriesForPrefixes(prefixes) {
-    const allCodes = await CountryCode.findAll({
-      attributes: ["code", "country_name"],
-      raw: true,
-    });
-
-    const sortedCodes = [...allCodes].sort((a, b) => String(b.code).length - String(a.code).length);
-
-    const resolved = new Map();
-    for (const prefix of prefixes) {
-      const prefixStr = String(prefix);
-      const match = sortedCodes.find((c) => prefixStr.startsWith(String(c.code)));
-      resolved.set(prefix, match ? match.country_name : null);
-    }
-    return resolved;
+  static getDefaultBillingExceptions() {
+    // fresh copy every call — caller (or the modal) can freely mutate it
+    return DEFAULT_BILLING_EXCEPTIONS.map((row) => ({ ...row }));
   }
 
   /**
-   * @param {Array} comparison — CustomerRateService.getRateComparisonView()
+   * @param {Array} comparison — CustomerRateService.getRateComparisonView() output.
+   * @param {Array} [billingExceptions] — explicit list the user edited in the
+   *   send-email modal. Falls back to the default hardcoded list if omitted.
    */
-  static async sendRatesChangeEmail({ account, trunk, trunkInfo, comparison, extraRecipients = [], cc = [], ownerEmail = null }) {
-  const rows = comparison || [];
+  static async sendRatesChangeEmail({
+    account,
+    trunk,
+    trunkInfo,
+    comparison,
+    extraRecipients = [],
+    cc = [],
+    ownerEmail = null,
+    billingExceptions,
+  }) {
+    const rows = comparison || [];
 
-  const excelBuffer = await CustomerRateExcelService.buildComparisonWorkbookBuffer(rows);
-  const safeTrunkName = String(trunk).replace(/[^a-zA-Z0-9_-]/g, "_");
-  const attachmentFileName = `rate-comparison-${safeTrunkName}-${Date.now()}.xlsx`;
+    const excelBuffer = await CustomerRateExcelService.buildComparisonWorkbookBuffer(rows);
+    const safeTrunkName = String(trunk).replace(/[^a-zA-Z0-9_-]/g, "_");
+    const attachmentFileName = `rate-comparison-${safeTrunkName}-${Date.now()}.xlsx`;
 
-  const increases = [];
-  const decreases = [];
-  const noChange = [];
-  const newDestinations = [];
-  const pendingDeletes = [];
-  const upcomingDates = [];
+    const increases = [];
+    const decreases = [];
+    const noChange = [];
+    const newDestinations = [];
+    const pendingDeletes = [];
+    const upcomingDates = [];
 
-  for (const entry of rows) {
-    for (const step of entry.pending) {
-      const item = {
-        destination: entry.destination,
-        areaPrefix: entry.areaPrefix,
-        rate: step.row.rate,
-        effectiveDate: step.row.effectiveDate,
-      };
-      if (step.status === "Pending Increase") increases.push(item);
-      else if (step.status === "Pending Decrease") decreases.push(item);
-      else if (step.status === "No Change") noChange.push(item);
-      else if (step.status === "New") newDestinations.push(item);
-      else if (step.status === "Pending Delete") pendingDeletes.push(item);
-      if (step.row.effectiveDate) upcomingDates.push(step.row.effectiveDate);
+    for (const entry of rows) {
+      for (const step of entry.pending) {
+        const item = {
+          destination: entry.destination,
+          areaPrefix: entry.areaPrefix,
+          rate: step.row.rate,
+          effectiveDate: step.row.effectiveDate,
+        };
+        if (step.status === "Pending Increase") increases.push(item);
+        else if (step.status === "Pending Decrease") decreases.push(item);
+        else if (step.status === "No Change") noChange.push(item);
+        else if (step.status === "New") newDestinations.push(item);
+        else if (step.status === "Pending Delete") pendingDeletes.push(item);
+        if (step.row.effectiveDate) upcomingDates.push(step.row.effectiveDate);
+      }
     }
-  }
 
-  upcomingDates.sort();
-  const nextEffectiveDate = upcomingDates[0] || null;
+    upcomingDates.sort();
+    const nextEffectiveDate = upcomingDates[0] || null;
 
-  // ★ Country-wise billing cycle table
-  const allPrefixes = rows.map((entry) => entry.areaPrefix);
-  const countryByPrefix = await CustomerRateEmailService._resolveCountriesForPrefixes(allPrefixes);
-
-  const stripAllSuffix = (name) => String(name || "").replace(/\s+all\s*$/i, "").trim();
-
-  // ★ FIX: group key normalize karo (lowercase + trim), taaki "China" aur
-  // "china " jaise variants ek hi bucket me jaayen. Display ke liye asli
-  // (pehli baar dekha gaya) naam alag se rakha.
-  const byCountryKey = new Map(); // normalizedKey -> { displayName, prefixRows: [...] }
-
-  for (const entry of rows) {
-    const referenceRow = entry.current || entry.pending[0]?.row;
-    if (!referenceRow) continue;
-
-    const rawCountry = countryByPrefix.get(entry.areaPrefix) || entry.destination || entry.areaName || "Unknown";
-    const displayName = stripAllSuffix(rawCountry);
-    const key = displayName.toLowerCase();
-
-    if (!byCountryKey.has(key)) {
-      byCountryKey.set(key, { displayName, prefixRows: [] });
-    }
-    byCountryKey.get(key).prefixRows.push({
-      areaPrefix: entry.areaPrefix,
-      initial: Number(referenceRow.initialIncrement),
-      subsequent: Number(referenceRow.subsequentIncrement),
+    return emailService.sendRatesUpdateEmail(account, {
+      trunkName: trunk,
+      trunkPrefix: trunkInfo?.prefix,
+      changeTracking: {
+        increases,
+        decreases,
+        noChange,
+        newDestinations,
+        pendingDeletes,
+        totalPendingChanges:
+          increases.length + decreases.length + noChange.length + newDestinations.length + pendingDeletes.length,
+      },
+      effectiveDate: nextEffectiveDate,
+      // ★ user-edited list if provided, else the hardcoded default
+      billingExceptions: Array.isArray(billingExceptions) && billingExceptions.length > 0
+        ? billingExceptions
+        : DEFAULT_BILLING_EXCEPTIONS,
+      attachments: [
+        {
+          filename: attachmentFileName,
+          content: excelBuffer,
+          contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        },
+      ],
+      extraRecipients,
+      cc,
+      ownerEmail,
     });
   }
-
-  // ★ FIX: har country ke groups ko alphabetically sort karo (country
-  // name se), phir har group ke andar summary row + uske exceptions ko
-  // saath rakho — end me global sort MAT lagao, warna grouping tut jaati
-  // hai (prefixes number se alphabetically door chale jaate hain).
-  const sortedCountries = [...byCountryKey.values()].sort((a, b) =>
-    a.displayName.localeCompare(b.displayName),
-  );
-
-  const billingExceptions = [];
-  for (const { displayName, prefixRows } of sortedCountries) {
-    const counts = new Map();
-    for (const r of prefixRows) {
-      const key = `${r.initial}/${r.subsequent}`;
-      counts.set(key, (counts.get(key) || 0) + 1);
-    }
-    const [majorityKey] = [...counts.entries()].sort((a, b) => b[1] - a[1])[0];
-
-    const exceptionRows = prefixRows.filter((r) => `${r.initial}/${r.subsequent}` !== majorityKey);
-
-    // "All" sirf tab jab genuinely koi exception na ho
-    const summaryLabel = exceptionRows.length === 0 ? `${displayName} All` : displayName;
-    billingExceptions.push({ destination: summaryLabel, increments: majorityKey });
-
-    // exceptions turant iske neeche, areaPrefix* format me
-    for (const r of exceptionRows) {
-      billingExceptions.push({ destination: `${r.areaPrefix}*`, increments: `${r.initial}/${r.subsequent}` });
-    }
-  }
-
-  return emailService.sendRatesUpdateEmail(account, {
-    trunkName: trunk,
-    trunkPrefix: trunkInfo?.prefix,
-    changeTracking: {
-      increases,
-      decreases,
-      noChange,
-      newDestinations,
-      pendingDeletes,
-      totalPendingChanges:
-        increases.length + decreases.length + noChange.length + newDestinations.length + pendingDeletes.length,
-    },
-    effectiveDate: nextEffectiveDate,
-    billingExceptions,
-    attachments: [
-      {
-        filename: attachmentFileName,
-        content: excelBuffer,
-        contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-      },
-    ],
-    extraRecipients,
-    cc,
-    ownerEmail,
-  });
-}
 }
 
 module.exports = CustomerRateEmailService;
