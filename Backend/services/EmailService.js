@@ -404,13 +404,11 @@ class EmailService {
     );
   }
   /**
-   * Sends a rates update email.
-   *
    * @param {Object} account
    * @param {Object} payload
    */
   async sendRatesUpdateEmail(
-    account,
+      account,
       {
           trunkName,
           trunkPrefix,
@@ -424,15 +422,22 @@ class EmailService {
       }
   ) {
       const recipients = this.normalizeRecipients(
-          this.getRatesRecipients(account), account.contactPersonEmail, extraRecipients,
+          this.getRatesRecipients(account),
+          extraRecipients,
       );
 
       if (recipients.length === 0) {
           throw new Error("Account has no rates email address configured");
       }
 
-      const systemEmails = await this.getSystemEmails();   // 👈 common call
-      const combinedCc = this.normalizeRecipients(systemEmails.rates, ownerEmail, cc);
+      const systemEmails = await this.getSystemEmails();
+
+      const combinedCc = this.normalizeRecipients(
+          systemEmails.rates,
+          account.contactPersonEmail,
+          ownerEmail,
+          cc,
+      );
 
       const settings = await getGlobalSettings();
       const companyName = String(settings.systemName || "").trim() || null;
@@ -442,14 +447,14 @@ class EmailService {
           `Rate Update - ${account.accountName} (${trunkName})`,
           "rates-update",
           {
-            account,
-            trunkName,
-            trunkPrefix,
-            effectiveDate,
-            changeTracking,
-            billingExceptions,
-            companyEmail: systemEmails.rates,
-            companyName,
+              account,
+              trunkName,
+              trunkPrefix,
+              effectiveDate,
+              changeTracking,
+              billingExceptions,
+              companyEmail: systemEmails.rates,
+              companyName,
           },
           attachments,
           "rates",

@@ -421,7 +421,7 @@ const Accounts = () => {
       {activeTab === LIST_TAB && (
         <VStack spacing={4} align="stretch">
             {/* Stats */}
-            <Grid templateColumns={{ base: "repeat(2, 1fr)", lg: "repeat(4, 1fr)" }} gap={2}>
+            {/* <Grid templateColumns={{ base: "repeat(2, 1fr)", lg: "repeat(4, 1fr)" }} gap={2}>
               {[
                 { label: "Active", value: customers.filter((c) => c.active === true).length },
                 { label: "Customers",       value: customers.filter((c) => c.accountRole === "customer").length },
@@ -435,7 +435,7 @@ const Accounts = () => {
                   </HStack>
                 </Box>
               ))}
-            </Grid>
+            </Grid> */}
 
             {/* Filters */}
             <Flex
