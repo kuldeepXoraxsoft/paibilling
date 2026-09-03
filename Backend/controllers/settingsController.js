@@ -731,3 +731,68 @@ exports.handleCountryCodeUpload = (upload) => (req, res, next) => {
     return next();
   });
 };
+
+// ─── ★ NEW — download ALL saved country codes (not the blank sample) ────────
+// Reuses the same search filter as getCountryCodes so "download what I'm
+// currently looking at" works too, but with no pagination — full result set.
+
+exports.downloadCountryCodes = async (req, res) => {
+  try {
+    const search = String(req.query?.search || '').trim();
+
+    const where = search
+      ? {
+          [Op.or]: [
+            { code: { [Op.iLike]: `${search}%` } },
+            { country_name: { [Op.iLike]: `${search}%` } },
+          ],
+        }
+      : undefined;
+
+    const countryCodes = await CountryCode.findAll({
+      attributes: ['code', 'country_name', 'initialIncrement', 'subsequentIncrement'],
+      where,
+      order: [
+        ['country_name', 'ASC'],
+        ['code', 'ASC'],
+      ],
+      raw: true,
+    });
+
+    const sheetRows = [
+      ['code', 'country_name', 'initialIncrement', 'subsequentIncrement'],
+      ...countryCodes.map((row) => [
+        row.code,
+        row.country_name,
+        row.initialIncrement,
+        row.subsequentIncrement,
+      ]),
+    ];
+
+    const workbook = XLSX.utils.book_new();
+    const worksheet = XLSX.utils.aoa_to_sheet(sheetRows);
+    worksheet['!cols'] = [
+      { wch: 15 },
+      { wch: 32 },
+      { wch: 20 },
+      { wch: 22 },
+    ];
+    XLSX.utils.book_append_sheet(workbook, worksheet, 'Country Codes');
+
+    const buffer = XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' });
+
+    const dateStr = new Date().toISOString().slice(0, 10);
+    res.setHeader(
+      'Content-Type',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    );
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="country-codes-${dateStr}.xlsx"`,
+    );
+
+    return res.send(buffer);
+  } catch (error) {
+    return res.status(500).json({ error: error.message });
+  }
+};

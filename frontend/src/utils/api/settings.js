@@ -287,3 +287,46 @@ export const downloadCountryCodeSample = async () => {
   }
 };
 
+
+export const downloadCountryCodesSheet = async ({ search = '' } = {}) => {
+  try {
+    const params = new URLSearchParams();
+    if (String(search).trim()) {
+      params.set('search', String(search).trim());
+    }
+
+    const response = await fetch(
+      `${API_BASE_URL}/settings/country-codes/download?${params.toString()}`,
+      {
+        method: 'GET',
+        headers: getAuthHeaders(),
+      }
+    );
+
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      throw new Error(
+        extractApiErrorMessage(
+          data,
+          `HTTP error! status: ${response.status}`
+        )
+      );
+    }
+
+    const blob = await response.blob();
+    const url = window.URL.createObjectURL(blob);
+
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'country-codes.xlsx';
+
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+
+    window.URL.revokeObjectURL(url);
+  } catch (error) {
+    console.error('Error downloading country codes sheet:', error);
+    throw error;
+  }
+};

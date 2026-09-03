@@ -40,7 +40,7 @@ import {
   fetchCountryCodes,
   uploadCountryCodes,
   downloadCountryCodeSample,
-} from "../../../utils/api";
+downloadCountryCodesSheet,} from "../../../utils/api";
 import DataTable from "../../../components/DataTable";
 import ActionButton from "../../../components/Button";
 import LineTabs from "../../../components/LineTabs";
@@ -70,6 +70,7 @@ const CountryCodesTab = ({ loadNotifications }) => {
   const [editingCountryCode, setEditingCountryCode] = useState(null);
   const [addingCountryCode, setAddingCountryCode] = useState(false);
   const [deletingCountryCode, setDeletingCountryCode] = useState("");
+  const [downloadingCountryCodes, setDownloadingCountryCodes] = useState(false);
 
   const [activetab, setActivetab] = useState("1");
 
@@ -125,6 +126,22 @@ const CountryCodesTab = ({ loadNotifications }) => {
     if (!countryCodesLoaded) return;
     handleFetchCountryCodes();
   }, [countryCodesLoaded, handleFetchCountryCodes]);
+
+  const handleDownloadCountryCodes = async () => {
+  setDownloadingCountryCodes(true);
+  try {
+    await downloadCountryCodesSheet({ search: debouncedCountryCodeSearch });
+  } catch (error) {
+    notify({
+      title: "Download failed",
+      description: error.message,
+      status: "error",
+      isClosable: true,
+    });
+  } finally {
+    if (isMounted.current) setDownloadingCountryCodes(false);
+  }
+};
 
   const handleUploadCountryCodes = async () => {
     if (!countryCodeFile) {
@@ -525,20 +542,28 @@ const CountryCodesTab = ({ loadNotifications }) => {
             <SectionHeader>
               Country codes
             </SectionHeader>
-            <Button
-              size="sm"
-              variant="ghost"
-              leftIcon={<FiRefreshCw size={12} />}
-              onClick={handleFetchCountryCodes}
-              isLoading={loadingCountryCodes}
-              isDisabled={loadingCountryCodes}
-              fontSize="14px"
-              color="blue.500"
-              fontWeight="600"
-              _hover={{ color: "blue.600", bg: "blue.50", border: "1px solid", borderColor: "blue.200" }}
+            <HStack spacing={2}>
+            <ActionButton
+              leftIcon={<FiPrinter/>}
+              color="purple"
+              onClick={handleDownloadCountryCodes}
+              loading={downloadingCountryCodes}
+              loadingText="Downloading..."
+              disabled={downloadingCountryCodes}
             >
-              {countryCodesLoaded ? "Refresh" : "Fetch"}
-            </Button>
+              Download Sheet
+            </ActionButton>
+            <ActionButton
+              leftIcon={<FiRefreshCw/>}
+              onClick={handleFetchCountryCodes}
+              loading={loadingCountryCodes}
+              loadingText={"loading..."}
+              disabled={loadingCountryCodes}
+              color="blue"
+              _hover={{ color: "blue.600", bg: "blue.50", border: "1px solid", borderColor: "blue.200" }}
+            > Fetch Countries
+            </ActionButton>
+            </HStack>
           </HStack>
 
           {countryCodesLoaded ? (
