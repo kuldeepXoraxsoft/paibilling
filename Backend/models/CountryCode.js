@@ -14,12 +14,12 @@ const CountryCode = sequelize.define('CountryCode', {
   initialIncrement: {
     type: DataTypes.INTEGER,
     allowNull: false,
-    defaultValue: 60
+    defaultValue: 1
   },
   subsequentIncrement: {
     type: DataTypes.INTEGER,
     allowNull: false,
-    defaultValue: 60
+    defaultValue: 1
   }
 }, {
   tableName: 'country_codes',

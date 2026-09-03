@@ -48,12 +48,12 @@ const CustomerRate = sequelize.define(
 
     initialIncrement: {
       type: DataTypes.INTEGER,
-      defaultValue: 60,
+      defaultValue: 1,
     },
 
     subsequentIncrement: {
       type: DataTypes.INTEGER,
-      defaultValue: 60,
+      defaultValue: 1,
     },
 
     effectiveDate: {

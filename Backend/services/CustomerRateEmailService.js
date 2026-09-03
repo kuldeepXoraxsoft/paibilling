@@ -3,9 +3,6 @@
 const emailService = require("./EmailService");
 const CustomerRateExcelService = require("./CustomerRateExcelService");
 
-// ★ Fixed billing-exceptions list — no computation, no country lookup.
-// This is the DEFAULT shown in the send-email modal; the user can edit it
-// there before sending, and whatever they submit is what actually goes out.
 const DEFAULT_BILLING_EXCEPTIONS = [
   { destination: "BRAZIL ALL", increments: "30/6" },
   { destination: "USA & CANADA ALL", increments: "6/6" },
@@ -105,7 +102,6 @@ const DEFAULT_BILLING_EXCEPTIONS = [
 
 class CustomerRateEmailService {
   static getDefaultBillingExceptions() {
-    // fresh copy every call — caller (or the modal) can freely mutate it
     return DEFAULT_BILLING_EXCEPTIONS.map((row) => ({ ...row }));
   }
 
@@ -139,7 +135,7 @@ class CustomerRateEmailService {
     for (const entry of rows) {
       for (const step of entry.pending) {
         const item = {
-          destination: entry.destination,
+          destination: entry.areaName,
           areaPrefix: entry.areaPrefix,
           rate: step.row.rate,
           effectiveDate: step.row.effectiveDate,

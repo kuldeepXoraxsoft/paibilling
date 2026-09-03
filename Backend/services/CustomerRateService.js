@@ -634,7 +634,13 @@ function createRateService({ Model, tableName }) {
     result.push({
       areaPrefix,
       areaName: anchor?.areaName,
-      destination: anchor?.destination,
+      // ★ FIX: `destination` is nullable on the model, `areaName` is
+      // NOT NULL — sheets uploaded without a "Destination" column (like
+      // the sample sheet) leave this blank. This object feeds BOTH the
+      // Excel report attachment (CustomerRateExcelService) and the email
+      // change-tracking lists, so send areaName's value here — it's the
+      // one field guaranteed to always be populated.
+      destination: anchor?.areaName,
       current: effectiveActiveRow || null,
       pending: chain,
     });
@@ -713,6 +719,25 @@ function createRateService({ Model, tableName }) {
     });
   }
 
+  // ══════════════════════════════════════════════════════════════════════
+  // ★ Selector-based bulk operations (for "select all N matching rows
+  // across all pages" — no row ids travel from client, only a filter
+  // description + explicit exclusions). Everything below is batched /
+  // set-based SQL — no per-row loops — so it stays fast regardless of how
+  // many rows (50 or 50,000) match.
+  // ══════════════════════════════════════════════════════════════════════
+
+  /**
+   * Resolves a { accountId, trunk, search, view, excludeIds } selector into
+   * the concrete set of row ids currently visible in that view, honouring
+   * the SAME "current / past / future / all" semantics as getActiveRates,
+   * so bulk actions only ever touch what the user can actually see.
+   *
+   * - view "current": only the active row per destination
+   * - view "past":    active row + its past rows
+   * - view "future":  active row + its future (pending) rows
+   * - view "all":     active + past + future
+   */
   async function resolveSelectorIds({ accountId, trunk, search, view, excludeIds = [] }) {
     const asOf = todayDateOnly();
     const trimmedSearch = search ? String(search).trim() : "";
@@ -778,11 +803,23 @@ function createRateService({ Model, tableName }) {
 
     const excludeSet = new Set((excludeIds || []).map(String));
     const finalIds = [...new Set(ids)].filter((id) => !excludeSet.has(String(id)));
-    const selectedActiveIds = activeIds.filter((id) => !excludeSet.has(String(id)));
 
-    return { ids: finalIds, activeIds: selectedActiveIds, prefixCount: prefixes.length, view: normalizedView };
+    return { ids: finalIds, activeIds, prefixCount: prefixes.length, view: normalizedView };
   }
 
+  /**
+   * Core "apply a common rate/increment change to many destinations"
+   * routine. Takes already-deduped representative rows (one per
+   * areaPrefix) — NOT raw row ids.
+   *
+   * ★ FIX: rate / initialIncrement / subsequentIncrement are each
+   * INDEPENDENTLY OPTIONAL — the frontend only sends the keys whose
+   * checkbox was ticked. Whatever key is missing from `fields` must NOT
+   * become undefined/NaN in the comparison candidate (that broke
+   * ratesEqual() and could insert NULLs) — it falls back to THIS
+   * destination's own current/baseline value instead, so an unticked
+   * field is genuinely left alone per-destination.
+   */
   async function applyCommonRateChangeCore({ accountId, trunk, targets, fields, effectiveDate, userId, fileReference = null }) {
     const effDate = toDateOnlyString(effectiveDate);
     if (!effDate) throw new Error("effectiveDate is required");
@@ -909,19 +946,19 @@ function createRateService({ Model, tableName }) {
   }
 
   async function applyCommonRateChangeBySelector({ accountId, trunk, search, view, excludeIds, fields, effectiveDate, userId }) {
-    const { activeIds } = await resolveSelectorIds({ accountId, trunk, search, view, excludeIds });
-  if (!activeIds.length) return { updated: [], unchanged: [], targetedPrefixCount: 0 };
+    const { ids } = await resolveSelectorIds({ accountId, trunk, search, view, excludeIds });
+    if (!ids.length) return { updated: [], unchanged: [], targetedPrefixCount: 0 };
 
-   const rows = await Model.findAll({ where: { id: { [Op.in]: activeIds } } });
+    const rows = await Model.findAll({ where: { id: { [Op.in]: ids } } });
 
     const byPrefix = new Map();
-      for (const r of rows) {
-        if (!byPrefix.has(r.areaPrefix)) byPrefix.set(r.areaPrefix, r);
-      }
-      const targets = [...byPrefix.values()];
-
-      return applyCommonRateChangeCore({ accountId, trunk, targets, fields, effectiveDate, userId });
+    for (const r of rows) {
+      if (!byPrefix.has(r.areaPrefix)) byPrefix.set(r.areaPrefix, r);
     }
+    const targets = [...byPrefix.values()];
+
+    return applyCommonRateChangeCore({ accountId, trunk, targets, fields, effectiveDate, userId });
+  }
 
   async function applyCommonRateChangeByIds({ accountId, trunk, ids, fields, effectiveDate, userId }) {
     if (!ids?.length) return { updated: [], unchanged: [], targetedPrefixCount: 0 };
