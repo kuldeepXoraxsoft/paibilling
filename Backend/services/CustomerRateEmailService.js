@@ -112,7 +112,6 @@ class CustomerRateEmailService {
   /**
    * @param {Array} comparison — CustomerRateService.getRateComparisonView() output.
    * @param {Array} [billingExceptions] — explicit list the user edited in the
-   *   send-email modal. Falls back to the default hardcoded list if omitted.
    */
   static async sendRatesChangeEmail({
     account,
@@ -128,7 +127,7 @@ class CustomerRateEmailService {
 
     const excelBuffer = await CustomerRateExcelService.buildComparisonWorkbookBuffer(rows);
     const safeTrunkName = String(trunk).replace(/[^a-zA-Z0-9_-]/g, "_");
-    const attachmentFileName = `rate-comparison-${safeTrunkName}-${Date.now()}.xlsx`;
+    const attachmentFileName = `Rate-notice-${safeTrunkName}-${Date.now()}.xlsx`;
 
     const increases = [];
     const decreases = [];
@@ -170,7 +169,6 @@ class CustomerRateEmailService {
           increases.length + decreases.length + noChange.length + newDestinations.length + pendingDeletes.length,
       },
       effectiveDate: nextEffectiveDate,
-      // ★ user-edited list if provided, else the hardcoded default
       billingExceptions: Array.isArray(billingExceptions) && billingExceptions.length > 0
         ? billingExceptions
         : DEFAULT_BILLING_EXCEPTIONS,
