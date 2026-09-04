@@ -13,9 +13,6 @@ const STATUS_FILL = {
 class CustomerRateExcelService {
   /**
    * @param {Array} comparison — CustomerRateService.getRateComparisonView()
-   *   output: [{ areaPrefix, areaName, destination, current, pending: [
-   *     { row, status, comparedAgainstEffectiveDate, cutoffDate? }, ...
-   *   ] }, ...]
    */
   static async buildComparisonWorkbookBuffer(comparison = []) {
     const workbook = new ExcelJS.Workbook();
@@ -60,17 +57,16 @@ class CustomerRateExcelService {
     const billingOf = (row) => `${row.initialIncrement}/${row.subsequentIncrement}`;
 
     for (const entry of comparison) {
-      const { areaPrefix, destination, current, pending } = entry;
+      const { areaPrefix, destination, current, currentStatus, pending } = entry;
 
       if (pending.length === 0) {
-        // Koi pending change nahi — sirf current rate ko "No Change" dikhao.
         if (current) {
           addRow({
             destinationName: destination,
             code: areaPrefix,
             effectiveDate: current.effectiveDate,
             rate: Number(current.rate),
-            status: "No Change",
+            status: currentStatus || "No Change",
             billingIncrement: billingOf(current),
           });
         }

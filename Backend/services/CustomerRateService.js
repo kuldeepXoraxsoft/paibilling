@@ -600,7 +600,7 @@ function createRateService({ Model, tableName }) {
 
   const result = [];
   for (const [areaPrefix, rowsAsc] of byPrefix) {
-    const { activeRow, pendingRows } = classifyRows([...rowsAsc].reverse(), asOf);
+    const { activeRow, inactiveRows, pendingRows } = classifyRows([...rowsAsc].reverse(), asOf);
 
     const activeCutoff = activeRow ? toDateOnlyString(activeRow.cutoffDate) : null;
     const activeExpired = !!(activeRow && activeCutoff && activeCutoff <= asOf);
@@ -630,6 +630,18 @@ function createRateService({ Model, tableName }) {
       });
     }
 
+    // ★ FIX: `inactiveRows` (descending order, so [0] is the row
+    // immediately before the current active one, if any) tells us whether
+    // this destination has EVER had a prior rate. When there's no pending
+    // chain to show and no history either, the active row IS the very
+    // first version ever created for this destination — that's "New", not
+    // "No Change". classifyRateChange(null, row) already returns "New"
+    // for exactly this case, so reuse it instead of hardcoding elsewhere.
+    const previousBeforeActive = inactiveRows[0] || null;
+    const currentRowStatus = effectiveActiveRow
+      ? classifyRateChange(previousBeforeActive, effectiveActiveRow)
+      : null;
+
     const anchor = effectiveActiveRow || pendingAsc[0];
     result.push({
       areaPrefix,
@@ -642,6 +654,11 @@ function createRateService({ Model, tableName }) {
       // one field guaranteed to always be populated.
       destination: anchor?.areaName,
       current: effectiveActiveRow || null,
+      // ★ NEW — status of the CURRENT row itself when there is no pending
+      // chain: "New" if it has no prior rate ever, "No Change" if it's a
+      // settled/established rate. Consumers (e.g. the Excel report) should
+      // use this instead of assuming "No Change" whenever pending is empty.
+      currentStatus: currentRowStatus,
       pending: chain,
     });
   }
