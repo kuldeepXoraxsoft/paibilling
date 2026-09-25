@@ -2,6 +2,7 @@
 
 const emailService = require("./EmailService");
 const CustomerRateExcelService = require("./CustomerRateExcelService");
+const CustomerRate = require("../models/CustomerRate");
 
 const DEFAULT_BILLING_EXCEPTIONS = [
   { destination: "BRAZIL ALL", increments: "30/6" },
@@ -29,7 +30,10 @@ const DEFAULT_BILLING_EXCEPTIONS = [
   { destination: "Nicaragua All", increments: "60/1" },
   { destination: "Norway All", increments: "60/1" },
   { destination: "Philippines ALL", increments: "60/1" },
-  { destination: "RUSSIA ALL Expect 7954 Russia Global Mobile", increments: "60/1" },
+  {
+    destination: "RUSSIA ALL Expect 7954 Russia Global Mobile",
+    increments: "60/1",
+  },
   { destination: "SAINT LUCIA ALL", increments: "60/1" },
   { destination: "Sierra Leone", increments: "60/1" },
   { destination: "SINGAPORE ALL", increments: "60/1" },
@@ -58,7 +62,10 @@ const DEFAULT_BILLING_EXCEPTIONS = [
   { destination: "HAITI", increments: "60/60" },
   { destination: "INDIA", increments: "60/60" },
   { destination: "INMARSAT", increments: "60/60" },
-  { destination: "INTERNATIONAL PREMIUM RATE SERVICE (979*)", increments: "60/60" },
+  {
+    destination: "INTERNATIONAL PREMIUM RATE SERVICE (979*)",
+    increments: "60/60",
+  },
   { destination: "IRIDIUM ALL(881*)", increments: "60/60" },
   { destination: "KIRIBATI ALL", increments: "60/60" },
   { destination: "LESOTHO", increments: "60/60" },
@@ -71,7 +78,10 @@ const DEFAULT_BILLING_EXCEPTIONS = [
   { destination: "NAURU ALL", increments: "60/60" },
   { destination: "NEPAL", increments: "60/60" },
   { destination: "NEW CALEDONIA", increments: "60/60" },
-  { destination: "NEW SATELLITE ALL (871*872*873*874*884*885*887*889*)", increments: "60/60" },
+  {
+    destination: "NEW SATELLITE ALL (871*872*873*874*884*885*887*889*)",
+    increments: "60/60",
+  },
   { destination: "NIUE ISLAND ALL", increments: "60/60" },
   { destination: "NORFOLK ISLAND", increments: "60/60" },
   { destination: "Oman All", increments: "60/60" },
@@ -121,7 +131,8 @@ class CustomerRateEmailService {
   }) {
     const rows = comparison || [];
 
-    const excelBuffer = await CustomerRateExcelService.buildComparisonWorkbookBuffer(rows);
+    const excelBuffer =
+      await CustomerRateExcelService.buildComparisonWorkbookBuffer(rows);
     const safeTrunkName = String(trunk).replace(/[^a-zA-Z0-9_-]/g, "_");
     const attachmentFileName = `Rate-notice-${safeTrunkName}-${Date.now()}.xlsx`;
 
@@ -131,28 +142,49 @@ class CustomerRateEmailService {
     const newDestinations = [];
     const pendingDeletes = [];
     const upcomingDates = [];
+    const rateIdsToMarkSent = [];
+
+    const processedIds = new Set();
 
     for (const entry of rows) {
-      for (const step of entry.pending) {
+      const processStep = (row, status, { trackUpcoming = true } = {}) => {
+        if (!row) return;
+        if (row.id != null) {
+          if (processedIds.has(row.id)) return;
+          processedIds.add(row.id);
+        }
+
         const item = {
           destination: entry.areaName,
           areaPrefix: entry.areaPrefix,
-          rate: step.row.rate,
-          effectiveDate: step.row.effectiveDate,
+          rate: row.rate,
+          effectiveDate: row.effectiveDate,
         };
-        if (step.status === "Pending Increase") increases.push(item);
-        else if (step.status === "Pending Decrease") decreases.push(item);
-        else if (step.status === "No Change") noChange.push(item);
-        else if (step.status === "New") newDestinations.push(item);
-        else if (step.status === "Pending Delete") pendingDeletes.push(item);
-        if (step.row.effectiveDate) upcomingDates.push(step.row.effectiveDate);
+
+        if (status === "Pending Increase") increases.push(item);
+        else if (status === "Pending Decrease") decreases.push(item);
+        else if (status === "No Change") noChange.push(item);
+        else if (status === "New") newDestinations.push(item);
+        else if (status === "Pending Delete") pendingDeletes.push(item);
+
+        if (trackUpcoming && row.effectiveDate) upcomingDates.push(row.effectiveDate);
+        if (row.id && !row.sent) rateIdsToMarkSent.push(row.id);
+      };
+
+      // Future-dated / scheduled changes.
+      for (const step of entry.pending) {
+        processStep(step.row, step.status, { trackUpcoming: true });
+      }
+
+      if (entry.current && entry.currentStatus) {
+        processStep(entry.current, entry.currentStatus, { trackUpcoming: false });
       }
     }
 
     upcomingDates.sort();
     const nextEffectiveDate = upcomingDates[0] || null;
 
-    return emailService.sendRatesUpdateEmail(account, {
+    const result = await emailService.sendRatesUpdateEmail(account, {
       trunkName: trunk,
       trunkPrefix: trunkInfo?.prefix,
       changeTracking: {
@@ -162,23 +194,47 @@ class CustomerRateEmailService {
         newDestinations,
         pendingDeletes,
         totalPendingChanges:
-          increases.length + decreases.length + noChange.length + newDestinations.length + pendingDeletes.length,
+          increases.length +
+          decreases.length +
+          noChange.length +
+          newDestinations.length +
+          pendingDeletes.length,
       },
       effectiveDate: nextEffectiveDate,
-      billingExceptions: Array.isArray(billingExceptions) && billingExceptions.length > 0
-        ? billingExceptions
-        : DEFAULT_BILLING_EXCEPTIONS,
+
+      billingExceptions:
+        Array.isArray(billingExceptions) && billingExceptions.length > 0
+          ? billingExceptions
+          : DEFAULT_BILLING_EXCEPTIONS,
+
       attachments: [
         {
           filename: attachmentFileName,
           content: excelBuffer,
-          contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+          contentType:
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         },
       ],
+
       extraRecipients,
       cc,
       ownerEmail,
     });
+
+    if (rateIdsToMarkSent.length > 0) {
+      await CustomerRate.update(
+        {
+          sent: true,
+        },
+        {
+          where: {
+            id: rateIdsToMarkSent,
+          },
+        },
+      );
+    }
+
+    return result;
   }
 }
 

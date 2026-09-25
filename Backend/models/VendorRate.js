@@ -81,6 +81,11 @@ const VendorRate = sequelize.define(
       allowNull: true,
       references: { model: User, key: "id" },
     },
+    sent: {
+      type: DataTypes.BOOLEAN,
+      allowNull: false,
+      defaultValue: false,
+    },
   },
   {
     tableName: "vendor_rates",

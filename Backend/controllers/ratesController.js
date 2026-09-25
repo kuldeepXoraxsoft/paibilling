@@ -16,7 +16,7 @@ const User = require("../models/User");
 
 // ── rateType → service/model resolution ─────────────────────────────────
 
-const customerRateService = require("../services/CustomerRateService"); // pre-built customer instance
+const customerRateService = require("../services/CustomerRateService"); 
 const vendorRateService = createRateService({ Model: VendorRate, tableName: "vendor_rates" });
 
 const RATE_TYPES = ["customer", "vendor"];
@@ -857,8 +857,6 @@ exports.deleteRates = async (req, res) => {
   }
 };
 
-// ── Email — customer-only. Vendor rates come FROM the vendor, so there's
-// nothing to email them back. ────────────────────────────────────────────
 
 exports.sendRatesEmail = async (req, res) => {
   try {
@@ -904,7 +902,6 @@ exports.sendRatesEmail = async (req, res) => {
   }
 };
 
-// ★ NEW — modal ke default-fill ke liye default list ka endpoint
 exports.getDefaultBillingExceptions = async (_req, res) => {
   try {
     res.json({ success: true, data: CustomerRateEmailService.getDefaultBillingExceptions() });
@@ -913,8 +910,6 @@ exports.getDefaultBillingExceptions = async (_req, res) => {
   }
 };
 
-// ── Upload history / file download — already rateType-aware via the
-// RateUploadHistory table (single table, filtered by rateType column) ────
 
 exports.getUploadHistory = async (req, res) => {
   try {

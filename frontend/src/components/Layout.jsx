@@ -49,6 +49,8 @@ import {
   FiMoreHorizontal,
   FiX,
   FiClock,
+  FiMail,
+  FiMap,
 } from "react-icons/fi";
 import { deleteNotification, deleteAllNotifications } from "../utils/api";
 import { NotificationsProvider, useNotifications } from "../context/NotificationsContext";
@@ -115,12 +117,19 @@ const NAV_ITEMS = [
     icon: FiUser,
     roles: ["admin", "sales-manager", "rates-dept", "noc-dept", "view only"],
   },
-  {
-    path: "/settings",
-    label: "Settings",
-    icon: FiSettings,
-    roles: ["admin"],
-  },
+  
+  // { 
+  //   path: "/countries", 
+  //   label: "Countries", 
+  //   icon: FiMap, 
+  //   roles:["admin", "sales-manager", "rates-dept", "view-only"]
+  // },
+  // {
+  //  path: "/email-templates",
+  //  label: "Email Templates",
+  //  icon: FiMail,
+  //  roles: ["admin", "sales-manager", "rates-dept", "noc-dept"],
+  // },
   {
     path: "/adduser",
     label: "Users",
@@ -131,6 +140,12 @@ const NAV_ITEMS = [
     path: "/admin-cdr-download",
     label: "Download CDR",
     icon: FiDownload,
+    roles: ["admin"],
+  },
+  {
+    path: "/settings",
+    label: "Settings",
+    icon: FiSettings,
     roles: ["admin"],
   },
 ];

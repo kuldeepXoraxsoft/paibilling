@@ -3,11 +3,10 @@
 const { Op, QueryTypes } = require("sequelize");
 const sequelize = require("../models/db");
 const CustomerRate = require("../models/CustomerRate");
-const DiffService = require("./CustomerRateDiffService"); // generic, no model coupling — reused as-is
+const DiffService = require("./CustomerRateDiffService"); 
 
 const PAST_DEPTH = 3;
 
-// ── Pure helpers — no Model/tableName dependency, safe to use directly ────
 
 function toDateOnlyString(value) {
   if (!value) return null;
@@ -48,12 +47,16 @@ function ratesEqual(a, b) {
   );
 }
 
-function classifyRateChange(previousRow, nextRow) {
-  if (!previousRow) return "New";
-  const prevRate = Number(previousRow.rate);
-  const nextRate = Number(nextRow.rate);
-  if (nextRate > prevRate) return "Pending Increase";
-  if (nextRate < prevRate) return "Pending Decrease";
+function classifyRateChange(previous, current) {
+  if (!previous) {
+    return current.sent ? "No Change" : "New";
+  }
+  if (Number(previous.rate) < Number(current.rate)) {
+    return "Pending Increase";
+  }
+  if (Number(previous.rate) > Number(current.rate)) {
+    return "Pending Decrease";
+  }
   return "No Change";
 }
 
@@ -121,7 +124,6 @@ function createRateService({ Model, tableName }) {
       )
     `;
 
-    // "starts with" — leading anchor only, no leading %.
     const searchClause = hasSearch
       ? `WHERE "areaPrefix" ILIKE :searchLike OR "areaName" ILIKE :searchLike`
       : "";
@@ -560,12 +562,6 @@ function createRateService({ Model, tableName }) {
     return target;
   }
 
-  // ★ FIX: original file had this function declared TWICE in the same
-  // scope (once with mode==="later"/cutoffDate handling, once without).
-  // In JS, a later function declaration silently overwrites an earlier
-  // one with the same name — so the mode/cutoffDate branch was dead code
-  // and never actually ran; only this simpler "delete everything for this
-  // prefix" version was ever live. Keeping just that live version.
   async function deleteAllForRow({ rateRowId }) {
     const target = await Model.findByPk(rateRowId);
     if (!target) return null;
@@ -630,13 +626,6 @@ function createRateService({ Model, tableName }) {
       });
     }
 
-    // ★ FIX: `inactiveRows` (descending order, so [0] is the row
-    // immediately before the current active one, if any) tells us whether
-    // this destination has EVER had a prior rate. When there's no pending
-    // chain to show and no history either, the active row IS the very
-    // first version ever created for this destination — that's "New", not
-    // "No Change". classifyRateChange(null, row) already returns "New"
-    // for exactly this case, so reuse it instead of hardcoding elsewhere.
     const previousBeforeActive = inactiveRows[0] || null;
     const currentRowStatus = effectiveActiveRow
       ? classifyRateChange(previousBeforeActive, effectiveActiveRow)
@@ -646,18 +635,8 @@ function createRateService({ Model, tableName }) {
     result.push({
       areaPrefix,
       areaName: anchor?.areaName,
-      // ★ FIX: `destination` is nullable on the model, `areaName` is
-      // NOT NULL — sheets uploaded without a "Destination" column (like
-      // the sample sheet) leave this blank. This object feeds BOTH the
-      // Excel report attachment (CustomerRateExcelService) and the email
-      // change-tracking lists, so send areaName's value here — it's the
-      // one field guaranteed to always be populated.
       destination: anchor?.areaName,
       current: effectiveActiveRow || null,
-      // ★ NEW — status of the CURRENT row itself when there is no pending
-      // chain: "New" if it has no prior rate ever, "No Change" if it's a
-      // settled/established rate. Consumers (e.g. the Excel report) should
-      // use this instead of assuming "No Change" whenever pending is empty.
       currentStatus: currentRowStatus,
       pending: chain,
     });
@@ -736,25 +715,6 @@ function createRateService({ Model, tableName }) {
     });
   }
 
-  // ══════════════════════════════════════════════════════════════════════
-  // ★ Selector-based bulk operations (for "select all N matching rows
-  // across all pages" — no row ids travel from client, only a filter
-  // description + explicit exclusions). Everything below is batched /
-  // set-based SQL — no per-row loops — so it stays fast regardless of how
-  // many rows (50 or 50,000) match.
-  // ══════════════════════════════════════════════════════════════════════
-
-  /**
-   * Resolves a { accountId, trunk, search, view, excludeIds } selector into
-   * the concrete set of row ids currently visible in that view, honouring
-   * the SAME "current / past / future / all" semantics as getActiveRates,
-   * so bulk actions only ever touch what the user can actually see.
-   *
-   * - view "current": only the active row per destination
-   * - view "past":    active row + its past rows
-   * - view "future":  active row + its future (pending) rows
-   * - view "all":     active + past + future
-   */
   async function resolveSelectorIds({ accountId, trunk, search, view, excludeIds = [] }) {
     const asOf = todayDateOnly();
     const trimmedSearch = search ? String(search).trim() : "";
@@ -824,19 +784,6 @@ function createRateService({ Model, tableName }) {
     return { ids: finalIds, activeIds, prefixCount: prefixes.length, view: normalizedView };
   }
 
-  /**
-   * Core "apply a common rate/increment change to many destinations"
-   * routine. Takes already-deduped representative rows (one per
-   * areaPrefix) — NOT raw row ids.
-   *
-   * ★ FIX: rate / initialIncrement / subsequentIncrement are each
-   * INDEPENDENTLY OPTIONAL — the frontend only sends the keys whose
-   * checkbox was ticked. Whatever key is missing from `fields` must NOT
-   * become undefined/NaN in the comparison candidate (that broke
-   * ratesEqual() and could insert NULLs) — it falls back to THIS
-   * destination's own current/baseline value instead, so an unticked
-   * field is genuinely left alone per-destination.
-   */
   async function applyCommonRateChangeCore({ accountId, trunk, targets, fields, effectiveDate, userId, fileReference = null }) {
     const effDate = toDateOnlyString(effectiveDate);
     if (!effDate) throw new Error("effectiveDate is required");
@@ -871,9 +818,6 @@ function createRateService({ Model, tableName }) {
     for (const target of targets) {
       const list = byPrefix.get(target.areaPrefix) || [];
 
-      // ★ this destination's own baseline (what it would keep if none of
-      // the checked fields changed it) — the row just before effDate,
-      // falling back to the representative target row itself.
       const baseline = [...list].reverse().find((r) => r.effectiveDate < effDate) || target;
 
       const candidate = {
@@ -882,15 +826,12 @@ function createRateService({ Model, tableName }) {
         subsequentIncrement: hasSubsequent ? fields.subsequentIncrement : Number(baseline.subsequentIncrement),
       };
 
-      // Same comparison semantics as applySingleRateChange:
-      // 1) compare against the row immediately preceding this effective date
       const previous = [...list].reverse().find((r) => r.effectiveDate < effDate) || null;
       if (previous && ratesEqual(previous, candidate)) {
         unchanged.push(previous);
         continue;
       }
 
-      // 2) same-date row already exists with identical values → no-op
       const sameDate = list.find((r) => r.effectiveDate === effDate) || null;
       if (sameDate && ratesEqual(sameDate, candidate)) {
         unchanged.push(sameDate);

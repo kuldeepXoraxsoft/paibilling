@@ -1,4 +1,3 @@
-// migrations/20260820130000-add-cdr-starttime-ms-index.js
 'use strict';
 
 module.exports = {

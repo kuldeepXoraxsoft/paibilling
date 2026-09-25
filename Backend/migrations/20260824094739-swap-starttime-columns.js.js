@@ -1,4 +1,3 @@
-// migrations/20260821090000-swap-starttime-columns.js
 'use strict';
 
 module.exports = {
