@@ -59,7 +59,6 @@ import {
 import { useAuth } from "../context/AuthContext";
 import ActionButton from "../components/Button";
 
-// ─── constants ───
 
 const accountRoleOptions = [
   { value: "customer", label: "Customer" },
