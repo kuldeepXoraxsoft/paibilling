@@ -104,15 +104,9 @@ const CDR = sequelize.define('CDR', {
   tableName: 'cdrs',
   timestamps: true,
   indexes: [
-    {
-      name: 'cdrs_flowno_idx',
-      fields: ['flowno'],
-    },
-    {
-      name: 'cdrs_source_file_flowno_unique',
-      unique: true,
-      fields: ['source_file', 'flowno'],
-    },
+    { name: 'cdrs_flowno_idx', fields: ['flowno'] },
+    { name: 'cdrs_source_file_flowno_unique', unique: true, fields: ['source_file', 'flowno'] },
+    { name: 'cdrs_starttime_idx', fields: ['starttime'] },
   ],
 });
 

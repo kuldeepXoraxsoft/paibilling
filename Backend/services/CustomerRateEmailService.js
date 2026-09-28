@@ -138,6 +138,8 @@ class CustomerRateEmailService {
 
     const increases = [];
     const decreases = [];
+    // const immediateI = [];
+    // const immediateD = [];
     const noChange = [];
     const newDestinations = [];
     const pendingDeletes = [];

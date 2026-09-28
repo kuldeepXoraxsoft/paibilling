@@ -21,10 +21,24 @@ const {
   buildAccountTrunkMap,
   buildGlobalTrunkMap,
   getTrunkWhereCondition,
-  getTrunkName,
-  stripTrunkPrefix,
-  normalizeTrunkFilter,
 } = require("../utils/trunkUtils");
+
+/* ===================== SMALL SHARED HELPERS ===================== */
+
+// Set true only if some accounts are identified by customername/agentname.
+// Name columns have no index, so enabling this makes the OR un-indexable.
+const MATCH_BY_NAME = false;
+
+// UTC date bucket (YYYY-MM-DD) for daily reports
+const DATE_LIT = sequelize.literal(
+  `TO_CHAR(TO_TIMESTAMP("CDR"."starttime" / 1000) AT TIME ZONE 'UTC', 'YYYY-MM-DD')`,
+);
+
+const toNum = (v) => Number(v || 0);
+const round = (v, digits) => parseFloat(Number(v).toFixed(digits));
+const pctOf = (part, whole, digits = 4) =>
+  whole > 0 ? round((part / whole) * 100, digits) : 0;
+const strCmp = (a, b) => String(a || "").localeCompare(String(b || ""));
 
 const normalizeAuthValues = (value) => {
   if (Array.isArray(value)) {
@@ -45,7 +59,9 @@ const normalizeAuthValues = (value) => {
             ),
           ];
         }
-      } catch (_error) {}
+      } catch (_error) {
+        /* fall through to comma split */
+      }
     }
     return [
       ...new Set(
@@ -99,193 +115,89 @@ const formatTime = (date, hour, minute = 0, isEnd = false) => {
   return d.getTime();
 };
 
-/* ===================== HELPER: BUILD ACCOUNT CONDITIONS ===================== */
-const buildAccountConditions = (account, vendorReport) => {
+/* ===================== HELPER: ACCOUNT MATCHING (single source of truth) ===================== */
+const getReportFields = (vendorReport) => ({
+  codeField: vendorReport ? "agentaccount" : "customeraccount",
+  nameField: vendorReport ? "agentname" : "customername",
+  ipField: vendorReport ? "calleeip" : "callerip",
+});
+
+const getAccountMatchers = (account, vendorReport) => {
+  const authType = String(
+    (vendorReport
+      ? account.vendorauthenticationType || account.customerauthenticationType
+      : account.customerauthenticationType) || "",
+  )
+    .trim()
+    .toLowerCase();
+  const authValues = normalizeAuthValues(
+    vendorReport
+      ? account.vendorauthenticationValue || account.customerauthenticationValue
+      : account.customerauthenticationValue,
+  );
+
+  if (authType === "ip" && authValues.length > 0)
+    return { codes: [], ips: authValues, names: [] };
+  if (authType === "custom" && authValues.length > 0)
+    return { codes: authValues, ips: [], names: authValues };
+
+  const code = vendorReport
+    ? account.vendorCode || account.gatewayId
+    : account.customerCode || account.gatewayId;
+  return { codes: code ? [String(code)] : [], ips: [], names: [] };
+};
+
+const eqOrIn = (values) =>
+  values.length === 1 ? values[0] : { [Op.in]: values };
+
+const buildAccountConditions = (
+  account,
+  vendorReport,
+  { includeNames = MATCH_BY_NAME } = {},
+) => {
+  const { codeField, nameField, ipField } = getReportFields(vendorReport);
+  const { codes, ips, names } = getAccountMatchers(account, vendorReport);
   const or = [];
-
-  const authType = vendorReport
-    ? account.vendorauthenticationType || account.customerauthenticationType
-    : account.customerauthenticationType;
-  const authValue = vendorReport
-    ? account.vendorauthenticationValue || account.customerauthenticationValue
-    : account.customerauthenticationValue;
-  const authValues = normalizeAuthValues(authValue);
-
-  if (authType === "ip" && authValues.length > 0) {
-    authValues.forEach((value) => {
-      if (vendorReport) {
-        or.push({ calleeip: value });
-      } else {
-        or.push({ callerip: value });
-      }
-    });
-  }
-
-  if (authType === "custom" && authValues.length > 0) {
-    authValues.forEach((value) => {
-      const v = `${value}`;
-      if (vendorReport) {
-        or.push({ agentaccount: { [Op.like]: v } });
-        or.push({ agentname: { [Op.like]: v } });
-      } else {
-        or.push({ customeraccount: { [Op.like]: v } });
-        or.push({ customername: { [Op.like]: v } });
-      }
-    });
-  }
-
-  if (or.length === 0 && authType !== "ip" && authType !== "custom") {
-    if (vendorReport) {
-      const vCode = account.vendorCode || account.gatewayId;
-      if (vCode) or.push({ agentaccount: vCode });
-    } else {
-      const cCode = account.customerCode || account.gatewayId;
-      if (cCode) or.push({ customeraccount: cCode });
-    }
-  }
-
+  if (codes.length) or.push({ [codeField]: eqOrIn(codes) });
+  if (ips.length) or.push({ [ipField]: eqOrIn(ips) });
+  if (includeNames && names.length) or.push({ [nameField]: eqOrIn(names) });
   return or;
 };
 
-/* ===================== HELPER: GET UNMATCHED CDRS ===================== */
-const getUnmatchedCDRs = async (startTs, endTs, vendorReport) => {
-  try {
-    const accounts = await Account.findAll({
-      where: { active: true },
-      attributes: [
-        "customerCode",
-        "vendorCode",
-        "gatewayId",
-        "customerauthenticationType",
-        "customerauthenticationValue",
-        "vendorauthenticationType",
-        "vendorauthenticationValue",
-        "accountRole",
-      ],
-      raw: true,
-    });
-
-    const exclusionConditions = [];
-
-    accounts.forEach((account) => {
-      const shouldCheck = vendorReport
-        ? ["vendor", "both"].includes(account.accountRole)
-        : ["customer", "both"].includes(account.accountRole);
-      if (!shouldCheck) return;
-
-      const authType = vendorReport
-        ? account.vendorauthenticationType || account.customerauthenticationType
-        : account.customerauthenticationType;
-      const authValue = vendorReport
-        ? account.vendorauthenticationValue ||
-          account.customerauthenticationValue
-        : account.customerauthenticationValue;
-      const authValues = normalizeAuthValues(authValue);
-
-      if (authType === "ip" && authValues.length > 0) {
-        authValues.forEach((value) => {
-          exclusionConditions.push(
-            vendorReport ? { calleeip: value } : { callerip: value },
-          );
-        });
-      } else if (authType === "custom" && authValues.length > 0) {
-        const field = vendorReport ? "agentaccount" : "customeraccount";
-        authValues.forEach((value) => {
-          exclusionConditions.push({ [field]: { [Op.like]: `%${value}%` } });
-        });
-      }
-
-      const code = vendorReport ? account.vendorCode : account.customerCode;
-      const codeField = vendorReport ? "agentaccount" : "customeraccount";
-      if (code) exclusionConditions.push({ [codeField]: code });
-    });
-
-    const where = {
-      [Op.and]: [
-        { starttime: { [Op.between]: [startTs, endTs] } },
-      ],
-    };
-
-    if (exclusionConditions.length > 0) {
-      where[Op.and].push({ [Op.not]: { [Op.or]: exclusionConditions } });
-    }
-
-    const unmatched = await CDR.findAll({
-      attributes: [
-        vendorReport ? "agentaccount" : "customeraccount",
-        vendorReport ? "agentname" : "customername",
-        vendorReport ? "calleeip" : "callerip",
-        [fn("COUNT", col("*")), "count"],
-        [fn("SUM", H.durationSec), "duration"],
-        [fn("SUM", H.revenue), "revenue"],
-        [fn("SUM", H.cost), "cost"],
-      ],
-      where,
-      group: [
-        vendorReport ? "agentaccount" : "customeraccount",
-        vendorReport ? "agentname" : "customername",
-        vendorReport ? "calleeip" : "callerip",
-      ],
-      limit: 100,
-      raw: true,
-    });
-
-    logger.debug(
-      ` Found ${unmatched.length} unmatched CDR groups (missing gate)`,
-    );
-    return unmatched;
-  } catch (error) {
-    logger.error("!! Error fetching unmatched CDRs:", error);
-    return [];
-  }
-};
-
+/* ===================== HELPER: COUNTRY / DESTINATION ===================== */
 const normalizeCountrySelection = (country) =>
   String(country || "")
     .trim()
     .toLowerCase();
 
-const matchesSelectedCountry = (value, countryCodes, selectedCountry) => {
-  const normalizedSelectedCountry = normalizeCountrySelection(selectedCountry);
-  if (!normalizedSelectedCountry || normalizedSelectedCountry === "all")
-    return true;
-  const resolvedCountry = getCountryFromNumber(
-    value.value ?? value,
-    countryCodes,
-  );
-  return (
-    String(resolvedCountry || "")
-      .trim()
-      .toLowerCase() === normalizedSelectedCountry
-  );
+const isCountryFiltered = (country) => {
+  const sel = normalizeCountrySelection(country);
+  return Boolean(sel) && sel !== "all";
 };
 
-const filterRowsByCountry = (
-  rows,
-  countryCodes,
-  selectedCountry,
-  countryValueGetter = (row) => row.calleeareacode,
-) => {
-  if (!selectedCountry || normalizeCountrySelection(selectedCountry) === "all")
-    return rows;
-  return (rows || []).filter((row) =>
-    matchesSelectedCountry(
-      countryValueGetter(row),
-      countryCodes,
-      selectedCountry,
-    ),
-  );
+/**
+ * Resolves destination ONCE per row (row._destination) and, when a country is
+ * selected, returns only the rows matching it. Requires "calleee164" in the
+ * fetched attributes and row._account (set by fetchCDRsForAccounts).
+ */
+const annotateAndFilterByCountry = (rows, countryCodes, selectedCountry) => {
+  const sel = normalizeCountrySelection(selectedCountry);
+  const filterOn = Boolean(sel) && sel !== "all";
+  const out = filterOn ? [] : rows;
+
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    const lookup = getCountryLookupFromCdrRow(row);
+    const country = getCountryFromNumber(lookup.value, countryCodes);
+    row._destination = lookup.trunkResolved ? country : UNMAPPED_TRUNK_LABEL;
+    if (filterOn && String(country || "").trim().toLowerCase() === sel) {
+      out.push(row);
+    }
+  }
+  return out;
 };
 
-const resolveDestination = (countryLookup, countryCodes) => {
-  if (!countryLookup.trunkResolved) return UNMAPPED_TRUNK_LABEL;
-  return getAreacodeCountry(countryLookup.value, countryCodes);
-};
-
-const getAreacodeCountry = (value, countryCodes) =>
-  getCountryFromNumber(value, countryCodes);
-
-/* ===================== CORE: FETCH CDRs PER ACCOUNT (single-query) ===================== */
+/* ===================== CORE: FETCH CDRs (single-query) ===================== */
 const fetchCDRsForAccounts = async ({
   startDate,
   endDate,
@@ -296,7 +208,6 @@ const fetchCDRsForAccounts = async ({
   accountId = "all",
   vendorReport = false,
   accountOwner = "",
-  getDailyReport = false,
   trunk = "all",
   attributes,
   group,
@@ -304,12 +215,12 @@ const fetchCDRsForAccounts = async ({
   const startTs = Number(formatTime(startDate, startHour, startMinute));
   const endTs = Number(formatTime(endDate, endHour, endMinute, true));
 
-  // ── clean BETWEEN, no regex/cast — starttime is BIGINT ──────────────────
+  // starttime is BIGINT -> plain BETWEEN, uses the index on starttime
   const timerangeCondition = {
     starttime: { [Op.between]: [startTs, endTs] },
   };
 
-  // --- Resolve account list ---
+  /* --- Resolve account list --- */
   let accounts = [];
 
   if (!accountId || accountId === "all") {
@@ -338,6 +249,7 @@ const fetchCDRsForAccounts = async ({
         "customerTrunks",
         "vendorTrunks",
       ],
+      order: [["id", "ASC"]], // deterministic collision handling
       raw: true,
     });
   } else {
@@ -365,13 +277,15 @@ const fetchCDRsForAccounts = async ({
     return [];
   }
 
-  // ── Global trunk map — used ONLY for the SQL WHERE trunk filter condition ──
+  // Global trunk map - used ONLY for the SQL WHERE trunk filter
   const globalTrunkMap = buildGlobalTrunkMap(accounts, vendorReport);
-  logger.debug("[fetchCDRsForAccounts] globalTrunkMap:", globalTrunkMap);
+  const trunkCondition = getTrunkWhereCondition(
+    trunk,
+    globalTrunkMap,
+    vendorReport,
+  );
 
-  const trunkCondition = getTrunkWhereCondition(trunk, globalTrunkMap, vendorReport);
-
-  // ── Pre-resolve owner names in one query ──────────────────────────────────
+  // Pre-resolve owner names in one query
   const ownerIds = [
     ...new Set(
       accounts.filter((a) => a.accountOwner).map((a) => a.accountOwner),
@@ -398,7 +312,7 @@ const fetchCDRsForAccounts = async ({
     trunkPrefixMap: buildAccountTrunkMap(account, vendorReport),
   });
 
-  // ── SINGLE-ACCOUNT CASE ─────────────────────────────────────────────────
+  /* ── SINGLE-ACCOUNT CASE ── */
   if (accounts.length === 1) {
     const account = accounts[0];
     const conditions = buildAccountConditions(account, vendorReport);
@@ -412,94 +326,108 @@ const fetchCDRsForAccounts = async ({
       ],
     };
 
-    try {
-      const rows = await CDR.findAll({ attributes, where, group, raw: true });
-      const meta = buildMeta(account);
-      return rows.map((r) => ({ ...r, _account: meta }));
-    } catch (err) {
-      logger.error(
-        `CDR query failed for account ${account.accountName}:`,
-        err.message,
-      );
-      return [];
-    }
+    const t0 = Date.now();
+    const rows = await CDR.findAll({
+      attributes,
+      where,
+      group: group && group.length ? group : undefined,
+      raw: true,
+    });
+    logger.info(
+      `[report] single account db=${Date.now() - t0}ms rows=${rows.length}`,
+    );
+
+    const meta = buildMeta(account);
+    for (let i = 0; i < rows.length; i++) rows[i]._account = meta;
+    return rows;
   }
 
-  // ── MULTI-ACCOUNT ("all") CASE: single query + JS-side mapping ─────────
-  const codeField = vendorReport ? "agentaccount" : "customeraccount";
-  const ipField = vendorReport ? "calleeip" : "callerip";
+  /* ── MULTI-ACCOUNT ("all") CASE: single query + JS-side mapping ── */
+  const { codeField, ipField } = getReportFields(vendorReport);
 
   const codeToAccount = new Map();
   const ipToAccount = new Map();
-  const allConditions = [];
 
-  accounts.forEach((account) => {
-    const conditions = buildAccountConditions(account, vendorReport);
-    if (conditions.length === 0) return;
-    allConditions.push(...conditions);
-
-    const authType = vendorReport
-      ? account.vendorauthenticationType || account.customerauthenticationType
-      : account.customerauthenticationType;
-    const authValue = vendorReport
-      ? account.vendorauthenticationValue || account.customerauthenticationValue
-      : account.customerauthenticationValue;
-    const authValues = normalizeAuthValues(authValue);
-    const meta = buildMeta(account);
-
-    if (authType === "ip" && authValues.length > 0) {
-      authValues.forEach((v) => ipToAccount.set(v, meta));
-    } else if (authType === "custom" && authValues.length > 0) {
-      authValues.forEach((v) => codeToAccount.set(v, meta));
-    } else {
-      const code = vendorReport
-        ? account.vendorCode || account.gatewayId
-        : account.customerCode || account.gatewayId;
-      if (code) codeToAccount.set(code, meta);
+  const register = (map, key, meta, label) => {
+    const existing = map.get(key);
+    if (existing && existing.id !== meta.id) {
+      logger.warn(
+        `[report] ${label} "${key}" is configured on multiple accounts ` +
+          `("${existing.accountName}", "${meta.accountName}") - keeping first`,
+      );
+      return;
     }
-  });
+    map.set(key, meta);
+  };
 
-  if (allConditions.length === 0) return [];
+  for (const account of accounts) {
+    const { codes, ips } = getAccountMatchers(account, vendorReport);
+    if (codes.length === 0 && ips.length === 0) continue;
+    const meta = buildMeta(account);
+    codes.forEach((c) => register(codeToAccount, c, meta, codeField));
+    ips.forEach((ip) => register(ipToAccount, ip, meta, ipField));
+  }
 
+  if (codeToAccount.size === 0 && ipToAccount.size === 0) return [];
+
+  // One IN-list per indexed column instead of hundreds of OR branches
+  const orConditions = [];
+  if (codeToAccount.size > 0)
+    orConditions.push({ [codeField]: { [Op.in]: [...codeToAccount.keys()] } });
+  if (ipToAccount.size > 0)
+    orConditions.push({ [ipField]: { [Op.in]: [...ipToAccount.keys()] } });
+
+  // Add ONLY the mapping fields that are actually needed (keeps GROUP BY small)
   const attrKey = (a) => (Array.isArray(a) ? a[1] : a);
   const attrNames = attributes.map(attrKey);
-  const neededFields = [codeField, ipField];
-  const missingAttrs = neededFields.filter((f) => !attrNames.includes(f));
-  const finalAttributes = [...attributes, ...missingAttrs];
-  const finalGroup = [...group, ...neededFields.filter((f) => !group.includes(f))];
+  const neededFields = [
+    ...(codeToAccount.size > 0 ? [codeField] : []),
+    ...(ipToAccount.size > 0 ? [ipField] : []),
+  ];
+  const finalAttributes = [
+    ...attributes,
+    ...neededFields.filter((f) => !attrNames.includes(f)),
+  ];
+  const finalGroup = [
+    ...(group || []),
+    ...neededFields.filter((f) => !(group || []).includes(f)),
+  ];
 
   const where = {
     [Op.and]: [
       timerangeCondition,
-      { [Op.or]: allConditions },
+      { [Op.or]: orConditions },
       ...(trunkCondition ? [trunkCondition] : []),
     ],
   };
 
-  try {
-    const rows = await CDR.findAll({
-      attributes: finalAttributes,
-      where,
-      group: finalGroup,
-      raw: true,
-    });
+  const t0 = Date.now();
+  const rows = await CDR.findAll({
+    attributes: finalAttributes,
+    where,
+    group: finalGroup,
+    raw: true,
+  });
+  const dbMs = Date.now() - t0;
 
-    const allRows = [];
-    for (let i = 0; i < rows.length; i++) {
-      const row = rows[i];
-      const meta = ipToAccount.get(row[ipField]) || codeToAccount.get(row[codeField]);
-      if (!meta) continue;
-      allRows.push({ ...row, _account: meta });
+  const allRows = [];
+  let dropped = 0;
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    const meta =
+      ipToAccount.get(row[ipField]) || codeToAccount.get(row[codeField]);
+    if (!meta) {
+      dropped++;
+      continue;
     }
-
-    logger.debug(
-      `fetchCDRsForAccounts: ${accounts.length} accounts → ${allRows.length} rows (single query)`,
-    );
-    return allRows;
-  } catch (err) {
-    logger.error("CDR consolidated query failed:", err.message);
-    return [];
+    row._account = meta;
+    allRows.push(row);
   }
+
+  logger.info(
+    `[report] all accounts=${accounts.length} db=${dbMs}ms rows=${rows.length} mapped=${allRows.length} dropped=${dropped}`,
+  );
+  return allRows;
 };
 
 /* ===================== HOURLY REPORT ===================== */
@@ -519,7 +447,10 @@ exports.hourlyReport = async (req, res) => {
       accountOwner = "",
     } = req.body;
 
-    const countryCodes = await getCountryCodes();
+    // calleee164 is needed only to filter by country
+    const needCountry = isCountryFiltered(country);
+    const countryCodes = needCountry ? await getCountryCodes() : null;
+
     const selectedStartHour = Number.isInteger(Number(startHour))
       ? Number(startHour)
       : 0;
@@ -540,7 +471,7 @@ exports.hourlyReport = async (req, res) => {
       accountOwner,
       attributes: [
         [H.hour, "hour"],
-        "calleee164",
+        ...(needCountry ? ["calleee164"] : []),
         [fn("COUNT", col("*")), "attempts"],
         [fn("SUM", H.completedCall), "completed"],
         [fn("SUM", H.failedCall), "failed"],
@@ -548,15 +479,12 @@ exports.hourlyReport = async (req, res) => {
         [fn("SUM", H.revenue), "revenue"],
         [fn("SUM", H.cost), "cost"],
       ],
-      group: ["hour", "calleee164"],
+      group: ["hour", ...(needCountry ? ["calleee164"] : [])],
     });
 
-    const filteredRows = filterRowsByCountry(
-      rows,
-      countryCodes,
-      country,
-      (row) => getCountryLookupFromCdrRow(row, vendorReport),
-    );
+    const filteredRows = needCountry
+      ? annotateAndFilterByCountry(rows, countryCodes, country)
+      : rows;
 
     const utcTodayYmd = new Date().toISOString().slice(0, 10);
     const startDateYmd = String(startDate || "").slice(0, 10);
@@ -585,12 +513,12 @@ exports.hourlyReport = async (req, res) => {
       const h = Number.parseInt(String(r.hour ?? "").trim(), 10);
       if (Number.isNaN(h) || !hourlyMap.has(h)) continue;
       const agg = hourlyMap.get(h);
-      agg.attempts += Number(r.attempts || 0);
-      agg.completed += Number(r.completed || 0);
-      agg.failed += Number(r.failed || 0);
-      agg.duration += Number(r.duration || 0);
-      agg.revenue += Number(r.revenue || 0);
-      agg.cost += Number(r.cost || 0);
+      agg.attempts += toNum(r.attempts);
+      agg.completed += toNum(r.completed);
+      agg.failed += toNum(r.failed);
+      agg.duration += toNum(r.duration);
+      agg.revenue += toNum(r.revenue);
+      agg.cost += toNum(r.cost);
     }
 
     const resolvedOwnerName =
@@ -600,35 +528,28 @@ exports.hourlyReport = async (req, res) => {
 
     const data = [];
     const hourKeys = Array.from(hourlyMap.keys()).sort((a, b) => a - b);
+    let totalAttempts = 0,
+      totalCompleted = 0,
+      totalRevenue = 0;
+
     for (let i = 0; i < hourKeys.length; i++) {
       const r = hourlyMap.get(hourKeys[i]);
-      data.push({
+      const row = {
         hour: r.hour,
         accountOwner: resolvedOwnerName,
         attempts: r.attempts,
         completed: r.completed,
-        asr:
-          r.attempts > 0
-            ? parseFloat(((r.completed / r.attempts) * 100).toFixed(4))
-            : 0,
-        acd:
-          r.completed > 0
-            ? parseFloat((r.duration / 60 / r.completed).toFixed(4))
-            : 0,
+        asr: pctOf(r.completed, r.attempts),
+        acd: r.completed > 0 ? round(r.duration / 60 / r.completed, 4) : 0,
         duration: r.duration,
-        revenue: parseFloat(r.revenue.toFixed(4)),
-        cost: parseFloat(r.cost.toFixed(4)),
-        margin: parseFloat((r.revenue - r.cost).toFixed(4)),
-      });
-    }
-
-    let totalAttempts = 0,
-      totalCompleted = 0,
-      totalRevenue = 0;
-    for (let i = 0; i < data.length; i++) {
-      totalAttempts += data[i].attempts;
-      totalCompleted += data[i].completed;
-      totalRevenue += data[i].revenue;
+        revenue: round(r.revenue, 4),
+        cost: round(r.cost, 4),
+        margin: round(r.revenue - r.cost, 4),
+      };
+      data.push(row);
+      totalAttempts += row.attempts;
+      totalCompleted += row.completed;
+      totalRevenue += row.revenue;
     }
 
     res.json({
@@ -638,10 +559,7 @@ exports.hourlyReport = async (req, res) => {
         totalAttempts,
         totalCompleted,
         totalRevenue,
-        avgASR:
-          totalAttempts > 0
-            ? parseFloat(((totalCompleted / totalAttempts) * 100).toFixed(4))
-            : 0,
+        avgASR: pctOf(totalCompleted, totalAttempts),
       },
     });
   } catch (e) {
@@ -669,11 +587,11 @@ exports.marginReport = async (req, res) => {
       DestinationBreakdown = false,
     } = req.body;
 
-    const countryCodes = await getCountryCodes();
-
-    const dateLit = sequelize.literal(
-      `TO_CHAR(TO_TIMESTAMP("CDR"."starttime" / 1000) AT TIME ZONE 'UTC', 'YYYY-MM-DD')`,
-    );
+    const accountField = vendorReport ? "agentaccount" : "customeraccount";
+    // calleee164 is fetched only when destination is really needed
+    // (keeps the number of GROUP BY rows small)
+    const needDestination = DestinationBreakdown || isCountryFiltered(country);
+    const countryCodes = needDestination ? await getCountryCodes() : null;
 
     const cdrs = await fetchCDRsForAccounts({
       startDate,
@@ -686,13 +604,10 @@ exports.marginReport = async (req, res) => {
       vendorReport,
       trunk,
       accountOwner,
-      getDailyReport,
-      DestinationBreakdown,
       attributes: [
-        ...(getDailyReport ? [[dateLit, "date"]] : []),
-        vendorReport ? "agentaccount" : "customeraccount",
-        vendorReport ? "agentname" : "customername",
-        "calleee164",
+        ...(getDailyReport ? [[DATE_LIT, "date"]] : []),
+        accountField,
+        ...(needDestination ? ["calleee164"] : []),
         [fn("COUNT", col("*")), "attempts"],
         [fn("SUM", H.completedCall), "completed"],
         [fn("SUM", H.durationSec), "duration"],
@@ -700,19 +615,15 @@ exports.marginReport = async (req, res) => {
         [fn("SUM", H.cost), "cost"],
       ],
       group: [
-        vendorReport ? "agentaccount" : "customeraccount",
-        vendorReport ? "agentname" : "customername",
-        "calleee164",
-        ...(getDailyReport ? [dateLit] : []),
+        accountField,
+        ...(needDestination ? ["calleee164"] : []),
+        ...(getDailyReport ? [DATE_LIT] : []),
       ],
     });
 
-    const filteredCdrs = filterRowsByCountry(
-      cdrs,
-      countryCodes,
-      country,
-      (row) => getCountryLookupFromCdrRow(row, vendorReport),
-    );
+    const filteredCdrs = needDestination
+      ? annotateAndFilterByCountry(cdrs, countryCodes, country)
+      : cdrs;
 
     if (filteredCdrs.length === 0) {
       return res.json({
@@ -731,12 +642,11 @@ exports.marginReport = async (req, res) => {
     const groupedData = {};
     for (let i = 0; i < filteredCdrs.length; i++) {
       const r = filteredCdrs[i];
-      const countryLookup = getCountryLookupFromCdrRow(r, vendorReport);
-      const destination = resolveDestination(countryLookup, countryCodes);
+      const destination = DestinationBreakdown ? r._destination : "";
 
       const key = getDailyReport
-        ? `${r.date}|${r._account.accountId}|${DestinationBreakdown ? destination : ""}`
-        : `${r._account.accountId}|${DestinationBreakdown ? destination : ""}`;
+        ? `${r.date}|${r._account.accountId}|${destination}`
+        : `${r._account.accountId}|${destination}`;
 
       if (!groupedData[key]) {
         groupedData[key] = {
@@ -753,22 +663,27 @@ exports.marginReport = async (req, res) => {
         };
       }
       const g = groupedData[key];
-      g.attempts += Number(r.attempts);
-      g.completed += Number(r.completed);
-      g.duration += Number(r.duration);
-      g.revenue += Number(r.revenue);
-      g.cost += Number(r.cost);
+      g.attempts += toNum(r.attempts);
+      g.completed += toNum(r.completed);
+      g.duration += toNum(r.duration);
+      g.revenue += toNum(r.revenue);
+      g.cost += toNum(r.cost);
     }
 
     const grouped = Object.values(groupedData);
     if (getDailyReport) {
-      grouped.sort((a, b) => (a.date > b.date ? 1 : a.date < b.date ? -1 : 0));
+      grouped.sort((a, b) => strCmp(a.date, b.date));
     }
+
     const data = [];
+    let totalRevenue = 0,
+      totalCost = 0,
+      totalMargin = 0;
+
     for (let i = 0; i < grouped.length; i++) {
       const r = grouped[i];
       const margin = r.revenue - r.cost;
-      data.push({
+      const row = {
         ...(getDailyReport ? { date: r.date } : {}),
         accountCode: r.accountCode,
         accountName: r.accountName,
@@ -776,34 +691,18 @@ exports.marginReport = async (req, res) => {
         ...(DestinationBreakdown ? { destination: r.destination } : {}),
         attempts: r.attempts,
         completed: r.completed,
-        asr:
-          r.attempts > 0
-            ? parseFloat(((r.completed / r.attempts) * 100).toFixed(4))
-            : 0,
-        acd:
-          r.completed > 0
-            ? parseFloat((r.duration / 60 / r.completed).toFixed(4))
-            : 0,
+        asr: pctOf(r.completed, r.attempts),
+        acd: r.completed > 0 ? round(r.duration / 60 / r.completed, 4) : 0,
         duration: r.duration,
-        revenue: parseFloat(r.revenue.toFixed(6)),
-        cost: parseFloat(r.cost.toFixed(6)),
-        margin: parseFloat(margin.toFixed(6)),
-        marginPercent:
-          r.revenue > 0
-            ? parseFloat(((margin / r.revenue) * 100).toFixed(4))
-            : 0,
-      });
-    }
-
-    let totalRevenue = 0,
-      totalCost = 0,
-      totalMargin = 0,
-      sumMarginPercent = 0;
-    for (let i = 0; i < data.length; i++) {
-      totalRevenue += data[i].revenue;
-      totalCost += data[i].cost;
-      totalMargin += data[i].margin;
-      sumMarginPercent += data[i].marginPercent;
+        revenue: round(r.revenue, 6),
+        cost: round(r.cost, 6),
+        margin: round(margin, 6),
+        marginPercent: pctOf(margin, r.revenue),
+      };
+      data.push(row);
+      totalRevenue += row.revenue;
+      totalCost += row.cost;
+      totalMargin += row.margin;
     }
 
     res.json({
@@ -813,10 +712,8 @@ exports.marginReport = async (req, res) => {
         totalRevenue,
         totalCost,
         totalMargin,
-        avgMarginPercent:
-          data.length > 0
-            ? parseFloat((sumMarginPercent / data.length).toFixed(4))
-            : 0,
+        // weighted: overall margin / overall revenue
+        avgMarginPercent: pctOf(totalMargin, totalRevenue),
       },
     });
   } catch (e) {
@@ -844,13 +741,7 @@ exports.negativeMarginReport = async (req, res) => {
     } = req.body;
 
     const countryCodes = await getCountryCodes();
-
-    const dateLit = sequelize.literal(
-      `TO_CHAR(TO_TIMESTAMP("CDR"."starttime" / 1000) AT TIME ZONE 'UTC', 'YYYY-MM-DD')`,
-    );
-
     const accountField = vendorReport ? "agentaccount" : "customeraccount";
-    const nameField = vendorReport ? "agentname" : "customername";
 
     const cdrs = await fetchCDRsForAccounts({
       startDate,
@@ -863,11 +754,9 @@ exports.negativeMarginReport = async (req, res) => {
       vendorReport,
       trunk,
       accountOwner,
-      getDailyReport,
       attributes: [
-        ...(getDailyReport ? [[dateLit, "date"]] : []),
+        ...(getDailyReport ? [[DATE_LIT, "date"]] : []),
         accountField,
-        nameField,
         "calleee164",
         [fn("COUNT", col("*")), "attempts"],
         [fn("SUM", H.completedCall), "completed"],
@@ -876,19 +765,13 @@ exports.negativeMarginReport = async (req, res) => {
         [fn("SUM", H.cost), "cost"],
       ],
       group: [
-        ...(getDailyReport ? [dateLit] : []),
+        ...(getDailyReport ? [DATE_LIT] : []),
         accountField,
-        nameField,
         "calleee164",
       ],
     });
 
-    const filteredCdrs = filterRowsByCountry(
-      cdrs,
-      countryCodes,
-      country,
-      (row) => getCountryLookupFromCdrRow(row, vendorReport),
-    );
+    const filteredCdrs = annotateAndFilterByCountry(cdrs, countryCodes, country);
 
     if (filteredCdrs.length === 0) {
       return res.json({
@@ -907,8 +790,7 @@ exports.negativeMarginReport = async (req, res) => {
     const groupedData = {};
     for (let i = 0; i < filteredCdrs.length; i++) {
       const r = filteredCdrs[i];
-      const countryLookup = getCountryLookupFromCdrRow(r, vendorReport);
-      const destination = resolveDestination(countryLookup, countryCodes);
+      const destination = r._destination;
       const key = getDailyReport
         ? `${r.date}|${r._account.accountId}|${destination}`
         : `${r._account.accountId}|${destination}`;
@@ -928,30 +810,38 @@ exports.negativeMarginReport = async (req, res) => {
         };
       }
       const g = groupedData[key];
-      g.attempts += Number(r.attempts || 0);
-      g.completed += Number(r.completed || 0);
-      g.duration += Number(r.duration || 0);
-      g.revenue += Number(r.revenue || 0);
-      g.cost += Number(r.cost || 0);
+      g.attempts += toNum(r.attempts);
+      g.completed += toNum(r.completed);
+      g.duration += toNum(r.duration);
+      g.revenue += toNum(r.revenue);
+      g.cost += toNum(r.cost);
     }
 
     const grouped = Object.values(groupedData);
 
-    // ── Sort by date asc, then accountName ───────────────────────────────────
+    // Sort by date asc, then accountName
     if (getDailyReport) {
       grouped.sort((a, b) =>
         a.date !== b.date
-          ? a.date.localeCompare(b.date)
-          : a.accountName.localeCompare(b.accountName),
+          ? strCmp(a.date, b.date)
+          : strCmp(a.accountName, b.accountName),
       );
     }
 
     const data = [];
+    const accountSet = new Set();
+    const destinationSet = new Set();
+    const unresolvedAccounts = new Set();
+    let totalLoss = 0,
+      negativeMarginCalls = 0,
+      unresolvedTrunkCount = 0;
+
     for (let i = 0; i < grouped.length; i++) {
       const r = grouped[i];
       const margin = r.revenue - r.cost;
       if (margin >= 0) continue;
-      data.push({
+
+      const row = {
         ...(getDailyReport ? { date: r.date } : {}),
         accountCode: r.accountCode,
         accountName: r.accountName,
@@ -959,40 +849,23 @@ exports.negativeMarginReport = async (req, res) => {
         destination: r.destination,
         attempts: r.attempts,
         completed: r.completed,
-        asr:
-          r.attempts > 0
-            ? parseFloat(((r.completed / r.attempts) * 100).toFixed(2))
-            : 0,
-        acd:
-          r.completed > 0
-            ? parseFloat((r.duration / 60 / r.completed).toFixed(4))
-            : 0,
+        asr: pctOf(r.completed, r.attempts, 2),
+        acd: r.completed > 0 ? round(r.duration / 60 / r.completed, 4) : 0,
         duration: r.duration,
-        revenue: parseFloat(r.revenue.toFixed(6)),
-        cost: parseFloat(r.cost.toFixed(6)),
-        margin: parseFloat(margin.toFixed(6)),
-        marginPercent:
-          r.revenue > 0
-            ? parseFloat(((margin / r.revenue) * 100).toFixed(4))
-            : 0,
-      });
-    }
+        revenue: round(r.revenue, 6),
+        cost: round(r.cost, 6),
+        margin: round(margin, 6),
+        marginPercent: pctOf(margin, r.revenue),
+      };
+      data.push(row);
 
-    const accountSet = new Set();
-    const destinationSet = new Set();
-    let totalLoss = 0,
-      negativeMarginCalls = 0;
-    let unresolvedTrunkCount = 0;
-    const unresolvedAccounts = new Set();
-
-    for (let i = 0; i < data.length; i++) {
-      totalLoss += data[i].margin;
-      negativeMarginCalls += data[i].attempts;
-      accountSet.add(data[i].accountCode);
-      destinationSet.add(data[i].destination);
-      if (data[i].destination === UNMAPPED_TRUNK_LABEL) {
-        unresolvedTrunkCount += data[i].attempts;
-        unresolvedAccounts.add(data[i].accountName);
+      totalLoss += row.margin;
+      negativeMarginCalls += row.attempts;
+      accountSet.add(row.accountCode);
+      destinationSet.add(row.destination);
+      if (row.destination === UNMAPPED_TRUNK_LABEL) {
+        unresolvedTrunkCount += row.attempts;
+        unresolvedAccounts.add(row.accountName);
       }
     }
 
@@ -1039,9 +912,8 @@ exports.customerTrafficReport = async (req, res) => {
 
     const countryCodes = await getCountryCodes();
 
-    const dateLit = sequelize.literal(
-      `TO_CHAR(TO_TIMESTAMP("CDR"."starttime" / 1000) AT TIME ZONE 'UTC', 'YYYY-MM-DD')`,
-    );
+    // Selected side's name comes from the account; only the OTHER side's name is fetched
+    const nameCols = vendorReport ? ["customername"] : ["agentname"];
 
     const cdrs = await fetchCDRsForAccounts({
       startDate,
@@ -1054,13 +926,11 @@ exports.customerTrafficReport = async (req, res) => {
       vendorReport,
       trunk,
       accountOwner,
-      getDailyReport,
       attributes: [
-        ...(getDailyReport ? [[dateLit, "date"]] : []),
+        ...(getDailyReport ? [[DATE_LIT, "date"]] : []),
         "customeraccount",
-        "customername",
         "agentaccount",
-        "agentname",
+        ...nameCols,
         "calleee164",
         [fn("COUNT", col("*")), "attempts"],
         [fn("SUM", H.completedCall), "completed"],
@@ -1069,21 +939,15 @@ exports.customerTrafficReport = async (req, res) => {
         [fn("SUM", H.cost), "cost"],
       ],
       group: [
-        ...(getDailyReport ? [dateLit] : []),
+        ...(getDailyReport ? [DATE_LIT] : []),
         "customeraccount",
-        "customername",
         "agentaccount",
-        "agentname",
+        ...nameCols,
         "calleee164",
       ],
     });
 
-    const filteredCdrs = filterRowsByCountry(
-      cdrs,
-      countryCodes,
-      country,
-      (row) => getCountryLookupFromCdrRow(row, vendorReport),
-    );
+    const filteredCdrs = annotateAndFilterByCountry(cdrs, countryCodes, country);
 
     if (filteredCdrs.length === 0) {
       return res.json({
@@ -1103,16 +967,7 @@ exports.customerTrafficReport = async (req, res) => {
     const groupedData = {};
     for (let i = 0; i < filteredCdrs.length; i++) {
       const r = filteredCdrs[i];
-      const customerLookup = getCountryLookupFromCdrRow(r, false);
-      const vendorLookup = getCountryLookupFromCdrRow(r, true);
-      const customerDestination = resolveDestination(
-        customerLookup,
-        countryCodes,
-      );
-      const vendorDestination = resolveDestination(vendorLookup, countryCodes);
-      const destination = vendorReport
-        ? vendorDestination
-        : customerDestination;
+      const destination = r._destination;
       const key = getDailyReport
         ? `${r.date}|${r.customeraccount}|${r.agentaccount}|${destination}`
         : `${r.customeraccount}|${r.agentaccount}|${destination}`;
@@ -1126,9 +981,6 @@ exports.customerTrafficReport = async (req, res) => {
           agentname: vendorReport ? r._account.accountName : r.agentname,
           ownerName: r._account.ownerName,
           destination,
-          custDestination: customerDestination,
-          vendDestination: destination,
-          vendorDestination,
           attempts: 0,
           completed: 0,
           duration: 0,
@@ -1137,11 +989,11 @@ exports.customerTrafficReport = async (req, res) => {
         };
       }
       const g = groupedData[key];
-      g.attempts += Number(r.attempts || 0);
-      g.completed += Number(r.completed || 0);
-      g.duration += Number(r.duration || 0);
-      g.revenue += Number(r.revenue || 0);
-      g.cost += Number(r.cost || 0);
+      g.attempts += toNum(r.attempts);
+      g.completed += toNum(r.completed);
+      g.duration += toNum(r.duration);
+      g.revenue += toNum(r.revenue);
+      g.cost += toNum(r.cost);
     }
 
     const grouped = Object.values(groupedData);
@@ -1149,20 +1001,28 @@ exports.customerTrafficReport = async (req, res) => {
     if (getDailyReport) {
       grouped.sort((a, b) =>
         a.date !== b.date
-          ? a.date.localeCompare(b.date)
-          : a.customername.localeCompare(b.customername),
+          ? strCmp(a.date, b.date)
+          : strCmp(a.customername, b.customername),
       );
     }
 
     const data = [];
+    const customerSet = new Set();
+    let totalAttempts = 0,
+      totalCompleted = 0,
+      totalRevenue = 0,
+      totalCost = 0;
+
     for (let i = 0; i < grouped.length; i++) {
       const r = grouped[i];
       const rev = r.revenue;
       const cst = r.cost;
       const margin = rev - cst;
-      const dur = r.duration / 60;
+      const dur = r.duration / 60; // minutes (duration is in seconds)
       const comp = r.completed;
-      data.push({
+      const acd = comp > 0 ? round(dur / comp, 4) : 0;
+
+      const row = {
         ...(getDailyReport ? { date: r.date } : {}),
         custAccountCode: r.customeraccount,
         vendAccountCode: r.agentaccount,
@@ -1173,38 +1033,27 @@ exports.customerTrafficReport = async (req, res) => {
         vendDestination: r.destination,
         attempts: r.attempts,
         completed: comp,
-        asr:
-          r.attempts > 0
-            ? parseFloat(((comp / r.attempts) * 100).toFixed(4))
-            : 0,
-        acd: comp > 0 ? parseFloat((dur / comp).toFixed(4)) : 0,
+        asr: pctOf(comp, r.attempts),
+        acd,
         rawDuration: dur,
-        custRoundedDuration: comp > 0 ? parseFloat((dur / comp).toFixed(4)) : 0,
-        vendRoundedDuration: comp > 0 ? parseFloat((dur / comp).toFixed(4)) : 0,
-        revenue: parseFloat(rev.toFixed(6)),
-        revenuePerMin: dur > 0 ? parseFloat((rev / (dur / 60)).toFixed(4)) : 0,
-        cost: parseFloat(cst.toFixed(6)),
-        costPerMin: dur > 0 ? parseFloat((cst / (dur / 60)).toFixed(4)) : 0,
-        margin: parseFloat(margin.toFixed(6)),
-        marginPerMin:
-          dur > 0 ? parseFloat((margin / (dur / 60)).toFixed(4)) : 0,
-        marginPercent:
-          rev > 0 ? parseFloat(((margin / rev) * 100).toFixed(4)) : 0,
+        custRoundedDuration: acd,
+        vendRoundedDuration: acd,
+        revenue: round(rev, 6),
+        revenuePerMin: dur > 0 ? round(rev / dur, 4) : 0,
+        cost: round(cst, 6),
+        costPerMin: dur > 0 ? round(cst / dur, 4) : 0,
+        margin: round(margin, 6),
+        marginPerMin: dur > 0 ? round(margin / dur, 4) : 0,
+        marginPercent: pctOf(margin, rev),
         failedCalls: r.attempts - comp,
-      });
-    }
+      };
+      data.push(row);
 
-    const customerSet = new Set();
-    let totalAttempts = 0,
-      totalRevenue = 0,
-      totalCost = 0,
-      sumASR = 0;
-    for (let i = 0; i < data.length; i++) {
-      customerSet.add(data[i].customer);
-      totalAttempts += data[i].attempts;
-      totalRevenue += data[i].revenue;
-      totalCost += data[i].cost;
-      sumASR += data[i].asr;
+      customerSet.add(row.customer);
+      totalAttempts += row.attempts;
+      totalCompleted += row.completed;
+      totalRevenue += row.revenue;
+      totalCost += row.cost;
     }
 
     res.json({
@@ -1215,8 +1064,8 @@ exports.customerTrafficReport = async (req, res) => {
         totalAttempts,
         totalRevenue,
         totalCost,
-        avgASR:
-          data.length > 0 ? parseFloat((sumASR / data.length).toFixed(6)) : 0,
+        // weighted: total completed / total attempts
+        avgASR: pctOf(totalCompleted, totalAttempts, 6),
       },
     });
   } catch (e) {
@@ -1244,10 +1093,6 @@ exports.customerOnlyTrafficReport = async (req, res) => {
 
     const countryCodes = await getCountryCodes();
 
-    const dateLit = sequelize.literal(
-      `TO_CHAR(TO_TIMESTAMP("CDR"."starttime" / 1000) AT TIME ZONE 'UTC', 'YYYY-MM-DD')`,
-    );
-
     const cdrs = await fetchCDRsForAccounts({
       startDate,
       endDate,
@@ -1259,13 +1104,10 @@ exports.customerOnlyTrafficReport = async (req, res) => {
       vendorReport: false,
       trunk,
       accountOwner,
-      getDailyReport,
       attributes: [
-        ...(getDailyReport ? [[dateLit, "date"]] : []),
+        ...(getDailyReport ? [[DATE_LIT, "date"]] : []),
         "customeraccount",
-        "customername",
         "calleee164",
-
         [fn("COUNT", col("*")), "attempts"],
         [fn("SUM", H.completedCall), "completed"],
         [fn("SUM", H.durationSec), "duration"],
@@ -1273,19 +1115,13 @@ exports.customerOnlyTrafficReport = async (req, res) => {
         [fn("SUM", H.cost), "cost"],
       ],
       group: [
-        ...(getDailyReport ? [dateLit] : []),
+        ...(getDailyReport ? [DATE_LIT] : []),
         "customeraccount",
-        "customername",
         "calleee164",
       ],
     });
 
-    const filteredCdrs = filterRowsByCountry(
-      cdrs,
-      countryCodes,
-      country,
-      (row) => getCountryLookupFromCdrRow(row, false),
-    );
+    const filteredCdrs = annotateAndFilterByCountry(cdrs, countryCodes, country);
 
     if (filteredCdrs.length === 0) {
       return res.json({
@@ -1304,8 +1140,7 @@ exports.customerOnlyTrafficReport = async (req, res) => {
     const groupedData = {};
     for (let i = 0; i < filteredCdrs.length; i++) {
       const r = filteredCdrs[i];
-      const customerLookup = getCountryLookupFromCdrRow(r, false);
-      const vendDestination = resolveDestination(customerLookup, countryCodes);
+      const vendDestination = r._destination;
       const key = getDailyReport
         ? `${r.date}|${r._account.accountId}|${vendDestination}`
         : `${r._account.accountId}|${vendDestination}`;
@@ -1317,7 +1152,6 @@ exports.customerOnlyTrafficReport = async (req, res) => {
           customername: r._account.accountName,
           ownerName: r._account.ownerName,
           vendDestination,
-          destination: vendDestination,
           attempts: 0,
           completed: 0,
           duration: 0,
@@ -1326,11 +1160,11 @@ exports.customerOnlyTrafficReport = async (req, res) => {
         };
       }
       const g = groupedData[key];
-      g.attempts += Number(r.attempts || 0);
-      g.completed += Number(r.completed || 0);
-      g.duration += Number(r.duration || 0);
-      g.revenue += Number(r.revenue || 0);
-      g.cost += Number(r.cost || 0);
+      g.attempts += toNum(r.attempts);
+      g.completed += toNum(r.completed);
+      g.duration += toNum(r.duration);
+      g.revenue += toNum(r.revenue);
+      g.cost += toNum(r.cost);
     }
 
     const grouped = Object.values(groupedData);
@@ -1338,20 +1172,25 @@ exports.customerOnlyTrafficReport = async (req, res) => {
     if (getDailyReport) {
       grouped.sort((a, b) =>
         a.date !== b.date
-          ? a.date.localeCompare(b.date)
-          : a.customername.localeCompare(b.customername),
+          ? strCmp(a.date, b.date)
+          : strCmp(a.customername, b.customername),
       );
     }
 
     const data = [];
+    const customerSet = new Set();
+    let totalAttempts = 0,
+      totalCompleted = 0,
+      totalRevenue = 0;
+
     for (let i = 0; i < grouped.length; i++) {
       const r = grouped[i];
       const rev = r.revenue;
-      const cst = r.cost;
-      const margin = rev - cst;
+      const margin = rev - r.cost;
       const dur = r.duration / 60;
       const comp = r.completed;
-      data.push({
+
+      const row = {
         ...(getDailyReport ? { date: r.date } : {}),
         custAccountCode: r.customeraccount,
         accountOwner: r.ownerName,
@@ -1359,28 +1198,19 @@ exports.customerOnlyTrafficReport = async (req, res) => {
         vendDestination: r.vendDestination,
         attempts: r.attempts,
         completed: comp,
-        asr:
-          r.attempts > 0
-            ? parseFloat(((comp / r.attempts) * 100).toFixed(4))
-            : 0,
-        acd: comp > 0 ? parseFloat((dur / comp).toFixed(4)) : 0,
-        revenue: parseFloat(rev.toFixed(6)),
-        cost: parseFloat(cst.toFixed(6)),
-        margin: parseFloat(margin.toFixed(6)),
-        marginPercent:
-          rev > 0 ? parseFloat(((margin / rev) * 100).toFixed(4)) : 0,
-      });
-    }
+        asr: pctOf(comp, r.attempts),
+        acd: comp > 0 ? round(dur / comp, 4) : 0,
+        revenue: round(rev, 6),
+        cost: round(r.cost, 6),
+        margin: round(margin, 6),
+        marginPercent: pctOf(margin, rev),
+      };
+      data.push(row);
 
-    const customerSet = new Set();
-    let totalAttempts = 0,
-      totalRevenue = 0,
-      sumASR = 0;
-    for (let i = 0; i < data.length; i++) {
-      customerSet.add(data[i].customer);
-      totalAttempts += data[i].attempts;
-      totalRevenue += data[i].revenue;
-      sumASR += data[i].asr;
+      customerSet.add(row.customer);
+      totalAttempts += row.attempts;
+      totalCompleted += row.completed;
+      totalRevenue += row.revenue;
     }
 
     res.json({
@@ -1390,8 +1220,7 @@ exports.customerOnlyTrafficReport = async (req, res) => {
         totalCustomers: customerSet.size,
         totalAttempts,
         totalRevenue,
-        avgASR:
-          data.length > 0 ? parseFloat((sumASR / data.length).toFixed(6)) : 0,
+        avgASR: pctOf(totalCompleted, totalAttempts, 6),
       },
     });
   } catch (e) {
@@ -1419,10 +1248,6 @@ exports.vendorTrafficReport = async (req, res) => {
 
     const countryCodes = await getCountryCodes();
 
-    const dateLit = sequelize.literal(
-      `TO_CHAR(TO_TIMESTAMP("CDR"."starttime" / 1000) AT TIME ZONE 'UTC', 'YYYY-MM-DD')`,
-    );
-
     const cdrs = await fetchCDRsForAccounts({
       startDate,
       endDate,
@@ -1434,11 +1259,9 @@ exports.vendorTrafficReport = async (req, res) => {
       vendorReport: true,
       trunk,
       accountOwner,
-      getDailyReport,
       attributes: [
-        ...(getDailyReport ? [[dateLit, "date"]] : []),
+        ...(getDailyReport ? [[DATE_LIT, "date"]] : []),
         "agentaccount",
-        "agentname",
         "calleee164",
         [fn("COUNT", col("*")), "attempts"],
         [fn("SUM", H.completedCall), "completed"],
@@ -1447,19 +1270,13 @@ exports.vendorTrafficReport = async (req, res) => {
         [fn("SUM", H.cost), "cost"],
       ],
       group: [
-        ...(getDailyReport ? [dateLit] : []),
+        ...(getDailyReport ? [DATE_LIT] : []),
         "agentaccount",
-        "agentname",
         "calleee164",
       ],
     });
 
-    const filteredCdrs = filterRowsByCountry(
-      cdrs,
-      countryCodes,
-      country,
-      (row) => getCountryLookupFromCdrRow(row, true),
-    );
+    const filteredCdrs = annotateAndFilterByCountry(cdrs, countryCodes, country);
 
     if (filteredCdrs.length === 0) {
       return res.json({
@@ -1479,8 +1296,7 @@ exports.vendorTrafficReport = async (req, res) => {
     const groupedData = {};
     for (let i = 0; i < filteredCdrs.length; i++) {
       const r = filteredCdrs[i];
-      const vendorLookup = getCountryLookupFromCdrRow(r, true);
-      const vendCountry = resolveDestination(vendorLookup, countryCodes);
+      const vendCountry = r._destination;
       const key = getDailyReport
         ? `${r.date}|${r._account.accountId}|${vendCountry}`
         : `${r._account.accountId}|${vendCountry}`;
@@ -1492,7 +1308,6 @@ exports.vendorTrafficReport = async (req, res) => {
           agentname: r._account.accountName,
           ownerName: r._account.ownerName,
           vendDestination: vendCountry,
-          destination: vendCountry,
           attempts: 0,
           completed: 0,
           duration: 0,
@@ -1501,11 +1316,11 @@ exports.vendorTrafficReport = async (req, res) => {
         };
       }
       const g = groupedData[key];
-      g.attempts += Number(r.attempts || 0);
-      g.completed += Number(r.completed || 0);
-      g.duration += Number(r.duration || 0);
-      g.revenue += Number(r.revenue || 0);
-      g.cost += Number(r.cost || 0);
+      g.attempts += toNum(r.attempts);
+      g.completed += toNum(r.completed);
+      g.duration += toNum(r.duration);
+      g.revenue += toNum(r.revenue);
+      g.cost += toNum(r.cost);
     }
 
     const grouped = Object.values(groupedData);
@@ -1513,12 +1328,18 @@ exports.vendorTrafficReport = async (req, res) => {
     if (getDailyReport) {
       grouped.sort((a, b) =>
         a.date !== b.date
-          ? a.date.localeCompare(b.date)
-          : a.agentname.localeCompare(b.agentname),
+          ? strCmp(a.date, b.date)
+          : strCmp(a.agentname, b.agentname),
       );
     }
 
     const data = [];
+    const vendorSet = new Set();
+    let totalAttempts = 0,
+      totalCompleted = 0,
+      totalRevenue = 0,
+      totalCost = 0;
+
     for (let i = 0; i < grouped.length; i++) {
       const r = grouped[i];
       const rev = r.revenue;
@@ -1526,7 +1347,8 @@ exports.vendorTrafficReport = async (req, res) => {
       const margin = rev - cst;
       const dur = r.duration / 60;
       const comp = r.completed;
-      data.push({
+
+      const row = {
         ...(getDailyReport ? { date: r.date } : {}),
         vendAccountCode: r.agentaccount,
         accountOwner: r.ownerName,
@@ -1534,31 +1356,21 @@ exports.vendorTrafficReport = async (req, res) => {
         vendDestination: r.vendDestination,
         attempts: r.attempts,
         completed: comp,
-        asr:
-          r.attempts > 0
-            ? parseFloat(((comp / r.attempts) * 100).toFixed(4))
-            : 0,
-        acd: comp > 0 ? parseFloat((dur / comp).toFixed(4)) : 0,
-        revenue: parseFloat(rev.toFixed(6)),
-        cost: parseFloat(cst.toFixed(6)),
-        costPerMin: dur > 0 ? parseFloat((cst / (dur / 60)).toFixed(6)) : 0,
-        margin: parseFloat(margin.toFixed(6)),
-        marginPercent:
-          rev > 0 ? parseFloat(((margin / rev) * 100).toFixed(4)) : 0,
-      });
-    }
+        asr: pctOf(comp, r.attempts),
+        acd: comp > 0 ? round(dur / comp, 4) : 0,
+        revenue: round(rev, 6),
+        cost: round(cst, 6),
+        costPerMin: dur > 0 ? round(cst / dur, 6) : 0,
+        margin: round(margin, 6),
+        marginPercent: pctOf(margin, rev),
+      };
+      data.push(row);
 
-    const vendorSet = new Set();
-    let totalAttempts = 0,
-      totalRevenue = 0,
-      totalCost = 0,
-      sumASR = 0;
-    for (let i = 0; i < data.length; i++) {
-      vendorSet.add(data[i].vendor);
-      totalAttempts += data[i].attempts;
-      totalRevenue += data[i].revenue;
-      totalCost += data[i].cost;
-      sumASR += data[i].asr;
+      vendorSet.add(row.vendor);
+      totalAttempts += row.attempts;
+      totalCompleted += row.completed;
+      totalRevenue += row.revenue;
+      totalCost += row.cost;
     }
 
     res.json({
@@ -1569,8 +1381,7 @@ exports.vendorTrafficReport = async (req, res) => {
         totalAttempts,
         totalRevenue,
         totalCost,
-        avgASR:
-          data.length > 0 ? parseFloat((sumASR / data.length).toFixed(6)) : 0,
+        avgASR: pctOf(totalCompleted, totalAttempts, 6),
       },
     });
   } catch (e) {
@@ -1582,7 +1393,7 @@ exports.vendorTrafficReport = async (req, res) => {
 /* ===================== DEBUG ENDPOINT ===================== */
 exports.debugMapping = async (req, res) => {
   try {
-    const { accountId, vendorReport = false, accountOwner = "" } = req.body;
+    const { accountId, vendorReport = false } = req.body;
 
     if (!accountId || accountId === "all") {
       return res.json({
@@ -1590,6 +1401,7 @@ exports.debugMapping = async (req, res) => {
         message: "No specific account selected",
         sampleCdrs: await CDR.findAll({
           limit: 5,
+          order: [["starttime", "DESC"]],
           attributes: [
             "customeraccount",
             "agentaccount",
@@ -1626,11 +1438,21 @@ exports.debugMapping = async (req, res) => {
       });
     }
 
-    const conditions = buildAccountConditions(account, vendorReport);
+    const conditions = buildAccountConditions(account, vendorReport, {
+      includeNames: true,
+    });
     let cdrs = [];
     if (conditions.length > 0) {
+      // Bounded to the last 7 days so this never turns into a full table scan
+      const since = Date.now() - 7 * 24 * 60 * 60 * 1000;
       cdrs = await CDR.findAll({
-        where: { [Op.or]: conditions },
+        where: {
+          [Op.and]: [
+            { starttime: { [Op.gte]: since } },
+            { [Op.or]: conditions },
+          ],
+        },
+        order: [["starttime", "DESC"]],
         limit: 5,
         attributes: [
           "customeraccount",
@@ -1638,7 +1460,7 @@ exports.debugMapping = async (req, res) => {
           "customername",
           "agentname",
           "callerip",
-          "agentip",
+          "calleeip",
           "starttime",
         ],
         raw: true,
@@ -1656,6 +1478,8 @@ exports.debugMapping = async (req, res) => {
         gatewayId: account.gatewayId,
         customerauthenticationType: account.customerauthenticationType,
         customerauthenticationValue: account.customerauthenticationValue,
+        vendorauthenticationType: account.vendorauthenticationType,
+        vendorauthenticationValue: account.vendorauthenticationValue,
         accountRole: account.accountRole,
         accountOwner: account.accountOwner,
       },
@@ -1663,7 +1487,12 @@ exports.debugMapping = async (req, res) => {
       sampleCdrs: cdrs,
       message:
         conditions.length > 0
-          ? `Found ${cdrs.length} sample CDRs using ${account.customerauthenticationType} authentication`
+          ? `Found ${cdrs.length} sample CDRs (last 7 days) using ${
+              vendorReport
+                ? account.vendorauthenticationType ||
+                  account.customerauthenticationType
+                : account.customerauthenticationType
+            } authentication`
           : "No valid authentication conditions found",
     });
   } catch (e) {
@@ -1712,7 +1541,7 @@ exports.getReportAccounts = async (req, res) => {
       ownerIds.length > 0
         ? await User.findAll({
             where: { id: { [Op.in]: ownerIds } },
-            attributes: ["id", "first_name", "last_name","email"],
+            attributes: ["id", "first_name", "last_name", "email"],
             raw: true,
           })
         : [];
@@ -1751,6 +1580,95 @@ exports.getReportAccounts = async (req, res) => {
 };
 
 /* ===================== EXPORT REPORT ===================== */
+const normalizeKey = (s) =>
+  String(s || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "");
+
+const columnToLetter = (colNum) => {
+  let temp;
+  let letter = "";
+  while (colNum > 0) {
+    temp = (colNum - 1) % 26;
+    letter = String.fromCharCode(65 + temp) + letter;
+    colNum = Math.floor((colNum - temp - 1) / 26);
+  }
+  return letter;
+};
+
+const computeColumnTotals = (columns, data) => {
+  const totals = {};
+  for (let i = 0; i < data.length; i++) {
+    const rowObj = data[i];
+    for (let c = 0; c < columns.length; c++) {
+      const colName = columns[c];
+      const v = rowObj[colName];
+      const n = Number(v);
+      if (!Number.isNaN(n) && typeof v !== "object") {
+        totals[colName] = (totals[colName] || 0) + n;
+      }
+    }
+  }
+  return totals;
+};
+
+const nameHas = (n, list) => list.some((k) => n === k || n.includes(k));
+
+/**
+ * Builds the text for one SUMMARY cell. `missing` is what a column with no
+ * numeric total falls back to (0 for Excel, "" for CSV).
+ */
+const summarizeColumn = (colName, totals, rowCount, missing) => {
+  const n = normalizeKey(colName);
+  const total = totals[colName];
+  let label = "";
+  let raw = "";
+
+  if (nameHas(n, ["attempts", "calls", "totalcalls", "total_calls"])) {
+    label = "Total Calls :-";
+    raw = total ?? missing;
+  } else if (nameHas(n, ["completed", "comp", "answeredcalls"])) {
+    label = "Completed Calls :-";
+    raw = total ?? missing;
+  } else if (n.includes("revenue") || n.includes("rev") || n.includes("amount")) {
+    label = "Total Revenue :-";
+    raw = total ?? missing;
+  } else if (n.includes("cost") && !n.includes("costper")) {
+    label = "Total Cost :-";
+    raw = total ?? missing;
+  } else if (n.includes("margin") && !n.includes("marginpercent")) {
+    label = "Total Margin :-";
+    raw = total ?? missing;
+  } else if (n === "duration" || n.includes("duration") || n.includes("acd")) {
+    label = "Total Duration :-";
+    raw = total ?? missing;
+  } else if (n === "asr" || n.includes("asr")) {
+    label = "Avg ASR :-";
+    const attemptsKey = Object.keys(totals).find((k) =>
+      normalizeKey(k).includes("attempt"),
+    );
+    const completedKey = Object.keys(totals).find(
+      (k) =>
+        normalizeKey(k).includes("completed") || normalizeKey(k).includes("comp"),
+    );
+    const attemptsSum = attemptsKey ? totals[attemptsKey] : undefined;
+    const completedSum = completedKey ? totals[completedKey] : undefined;
+    if (attemptsSum > 0 && completedSum >= 0) {
+      raw = parseFloat(((completedSum / attemptsSum) * 100).toFixed(6));
+    } else if (total !== undefined) {
+      raw = parseFloat((total / rowCount).toFixed(6));
+    }
+  } else if (total !== undefined) {
+    label = "Total :-";
+    raw = total;
+  }
+
+  if (raw === "" || raw === undefined) return "";
+  const formatted =
+    typeof raw === "number" ? Number(raw).toFixed(4) : String(raw);
+  return `${label} ${formatted}`.trim();
+};
+
 exports.exportReport = async (req, res) => {
   try {
     const { data, format, fileName, meta = {} } = req.body;
@@ -1779,21 +1697,12 @@ exports.exportReport = async (req, res) => {
       totalRecords: Number(meta.totalRecords || data.length || 0),
     };
 
-    const columnToLetter = (col) => {
-      let temp;
-      let letter = "";
-      while (col > 0) {
-        temp = (col - 1) % 26;
-        letter = String.fromCharCode(65 + temp) + letter;
-        col = Math.floor((col - temp - 1) / 26);
-      }
-      return letter;
-    };
-
-    const normalize = (s) =>
-      String(s || "")
-        .toLowerCase()
-        .replace(/[^a-z0-9]/g, "");
+    const totals = computeColumnTotals(columns, data);
+    const rowCount = data.length;
+    const safeFileName = String(fileName || "report").replace(
+      /[^\w.\-]+/g,
+      "_",
+    );
 
     if (format === "excel") {
       const workbook = new ExcelJS.Workbook();
@@ -1861,21 +1770,6 @@ exports.exportReport = async (req, res) => {
         currentRow++;
       }
 
-      const totals = {};
-      let rowCount = 0;
-      for (let i = 0; i < data.length; i++) {
-        rowCount++;
-        const rowObj = data[i];
-        for (let c = 0; c < columns.length; c++) {
-          const colName = columns[c];
-          const v = rowObj[colName];
-          const n = Number(v);
-          if (!Number.isNaN(n) && typeof v !== "object") {
-            totals[colName] = (totals[colName] || 0) + n;
-          }
-        }
-      }
-
       currentRow++;
       const summaryRow = worksheet.getRow(currentRow);
       summaryRow.getCell(1).value = "SUMMARY";
@@ -1887,82 +1781,12 @@ exports.exportReport = async (req, res) => {
       };
 
       for (let idx = 0; idx < columns.length; idx++) {
-        const colName = columns[idx];
-        const colNorm = normalize(colName);
-        let rawValue = "";
-        let label = "";
-
-        if (
-          ["attempts", "calls", "totalcalls", "total_calls"].some(
-            (k) => colNorm === k || colNorm.includes(k),
-          )
-        ) {
-          label = "Total Calls :-";
-          rawValue = totals[colName] ?? 0;
-        } else if (
-          ["completed", "comp", "answeredcalls"].some(
-            (k) => colNorm === k || colNorm.includes(k),
-          )
-        ) {
-          label = "Completed Calls :-";
-          rawValue = totals[colName] ?? 0;
-        } else if (
-          colNorm.includes("revenue") ||
-          colNorm.includes("rev") ||
-          colNorm.includes("amount")
-        ) {
-          label = "Total Revenue :-";
-          rawValue = totals[colName] ?? 0;
-        } else if (colNorm.includes("cost") && !colNorm.includes("costper")) {
-          label = "Total Cost :-";
-          rawValue = totals[colName] ?? 0;
-        } else if (
-          colNorm.includes("margin") &&
-          !colNorm.includes("marginpercent")
-        ) {
-          label = "Total Margin :-";
-          rawValue = totals[colName] ?? 0;
-        } else if (
-          colNorm === "duration" ||
-          colNorm.includes("duration") ||
-          colNorm.includes("acd")
-        ) {
-          label = "Total Duration :-";
-          rawValue = totals[colName] ?? 0;
-        } else if (colNorm === "asr" || colNorm.includes("asr")) {
-          label = "Avg ASR :-";
-          const attemptsKey = Object.keys(totals).find((k) =>
-            normalize(k).includes("attempt"),
-          );
-          const completedKey = Object.keys(totals).find(
-            (k) =>
-              normalize(k).includes("completed") ||
-              normalize(k).includes("comp"),
-          );
-          const attemptsSum = attemptsKey ? totals[attemptsKey] : undefined;
-          const completedSum = completedKey ? totals[completedKey] : undefined;
-          if (attemptsSum > 0 && completedSum >= 0) {
-            rawValue = parseFloat(
-              ((completedSum / attemptsSum) * 100).toFixed(6),
-            );
-          } else if (totals[colName] !== undefined) {
-            rawValue = parseFloat((totals[colName] / rowCount).toFixed(6));
-          }
-        } else if (totals[colName] !== undefined) {
-          label = "Total :-";
-          rawValue = totals[colName];
-        }
-
-        if (rawValue !== "" && rawValue !== undefined) {
-          const cell = summaryRow.getCell(idx + 1);
-          const formatted =
-            typeof rawValue === "number"
-              ? Number(rawValue).toFixed(4)
-              : String(rawValue);
-          cell.value = `${label} ${formatted}`.trim();
-          cell.font = { bold: true };
-          cell.alignment = { horizontal: "right" };
-        }
+        const text = summarizeColumn(columns[idx], totals, rowCount, 0);
+        if (!text) continue;
+        const cell = summaryRow.getCell(idx + 1);
+        cell.value = text;
+        cell.font = { bold: true };
+        cell.alignment = { horizontal: "right" };
       }
 
       res.setHeader(
@@ -1971,7 +1795,7 @@ exports.exportReport = async (req, res) => {
       );
       res.setHeader(
         "Content-Disposition",
-        `attachment; filename=${fileName || "report"}.xlsx`,
+        `attachment; filename=${safeFileName}.xlsx`,
       );
       await workbook.xlsx.write(res);
       res.end();
@@ -1987,102 +1811,11 @@ exports.exportReport = async (req, res) => {
       ];
       const csvBody = json2csvParser.parse(data);
 
-      const totalsCsv = {};
-      let csvRowCount = 0;
-      for (let i = 0; i < data.length; i++) {
-        csvRowCount++;
-        const rowObj = data[i];
-        for (let c = 0; c < columns.length; c++) {
-          const colName = columns[c];
-          const v = rowObj[colName];
-          const n = Number(v);
-          if (!Number.isNaN(n) && typeof v !== "object") {
-            totalsCsv[colName] = (totalsCsv[colName] || 0) + n;
-          }
-        }
-      }
-
       const summaryRowArr = Array(columns.length).fill("");
       summaryRowArr[0] = "SUMMARY";
-
       for (let i = 0; i < columns.length; i++) {
-        const colName = columns[i];
-        const colNorm = normalize(colName);
-        let rawValue = "";
-        let label = "";
-
-        if (
-          ["attempts", "calls", "totalcalls", "total_calls"].some(
-            (k) => colNorm === k || colNorm.includes(k),
-          )
-        ) {
-          label = "Total Calls :-";
-          rawValue = totalsCsv[colName] ?? "";
-        } else if (
-          ["completed", "comp", "answeredcalls"].some(
-            (k) => colNorm === k || colNorm.includes(k),
-          )
-        ) {
-          label = "Completed Calls :-";
-          rawValue = totalsCsv[colName] ?? "";
-        } else if (
-          colNorm.includes("revenue") ||
-          colNorm.includes("rev") ||
-          colNorm.includes("amount")
-        ) {
-          label = "Total Revenue :-";
-          rawValue = totalsCsv[colName] ?? "";
-        } else if (colNorm.includes("cost") && !colNorm.includes("costper")) {
-          label = "Total Cost :-";
-          rawValue = totalsCsv[colName] ?? "";
-        } else if (
-          colNorm.includes("margin") &&
-          !colNorm.includes("marginpercent")
-        ) {
-          label = "Total Margin :-";
-          rawValue = totalsCsv[colName] ?? "";
-        } else if (
-          colNorm === "duration" ||
-          colNorm.includes("duration") ||
-          colNorm.includes("acd")
-        ) {
-          label = "Total Duration :-";
-          rawValue = totalsCsv[colName] ?? "";
-        } else if (colNorm === "asr" || colNorm.includes("asr")) {
-          label = "Avg ASR :-";
-          const attemptsKey = Object.keys(totalsCsv).find((k) =>
-            normalize(k).includes("attempt"),
-          );
-          const completedKey = Object.keys(totalsCsv).find(
-            (k) =>
-              normalize(k).includes("completed") ||
-              normalize(k).includes("comp"),
-          );
-          const attemptsSum = attemptsKey ? totalsCsv[attemptsKey] : undefined;
-          const completedSum = completedKey
-            ? totalsCsv[completedKey]
-            : undefined;
-          if (attemptsSum > 0 && completedSum >= 0) {
-            rawValue = parseFloat(
-              ((completedSum / attemptsSum) * 100).toFixed(6),
-            );
-          } else if (totalsCsv[colName] !== undefined) {
-            rawValue = parseFloat(
-              (totalsCsv[colName] / csvRowCount).toFixed(6),
-            );
-          }
-        } else if (totalsCsv[colName] !== undefined) {
-          label = "Total :-";
-          rawValue = totalsCsv[colName];
-        }
-
-        if (rawValue !== "" && rawValue !== undefined) {
-          const formatted =
-            typeof rawValue === "number"
-              ? Number(rawValue).toFixed(4)
-              : String(rawValue);
-          summaryRowArr[i] = `${label} ${formatted}`.trim();
-        }
+        const text = summarizeColumn(columns[i], totals, rowCount, "");
+        if (text) summaryRowArr[i] = text;
       }
 
       const csvEscape = (v) => {
@@ -2097,7 +1830,7 @@ exports.exportReport = async (req, res) => {
       res.setHeader("Content-Type", "text/csv");
       res.setHeader(
         "Content-Disposition",
-        `attachment; filename=${fileName || "report"}.csv`,
+        `attachment; filename=${safeFileName}.csv`,
       );
       res.status(200).send(finalCsv);
     }
@@ -2107,16 +1840,159 @@ exports.exportReport = async (req, res) => {
   }
 };
 
-// ─── Shared helper: build the SOA workbook and return a Buffer ────────────────
+/* ===================== SOA: SHARED HELPERS ===================== */
+
+const getRoleLabel = (role) => {
+  const r = String(role || "").toLowerCase();
+  if (r === "both") return "Bilateral";
+  if (r === "customer") return "Customer";
+  if (r === "vendor") return "Vendor";
+  return "Account";
+};
+
+const sumBy = (arr, getter) => arr.reduce((s, x) => s + getter(x), 0);
+
+const computeSOATotals = ({
+  includeCustomer,
+  includeVendor,
+  customerInvoices,
+  customerPayments,
+  vendorInvoices,
+  vendorPayments,
+}) => {
+  const totalCustInv = sumBy(customerInvoices, (i) => Number(i.totalAmount || 0));
+  const totalInbound = sumBy(customerPayments, (p) => Number(p.amount || 0));
+  const custBalance = totalCustInv - totalInbound;
+
+  const totalVendInv = sumBy(
+    vendorInvoices,
+    (i) => Number(i.grandTotal || 0) - Number(i.creditNoteAmount || 0),
+  );
+  const totalOutbound = sumBy(vendorPayments, (p) => Number(p.amount || 0));
+  const vendBalance = totalVendInv - totalOutbound;
+
+  const netRaw =
+    (includeCustomer ? custBalance : 0) - (includeVendor ? vendBalance : 0);
+  const netAmount = Math.abs(netRaw);
+  const netPosition =
+    netRaw > 0.001 ? "Receivable" : netRaw < -0.001 ? "Payable" : "Balanced";
+
+  return {
+    totalCustInv,
+    totalInbound,
+    custBalance,
+    totalVendInv,
+    totalOutbound,
+    vendBalance,
+    netAmount,
+    netPosition,
+  };
+};
+
 /**
- * @param {object} params
- * @param {object}   params.account        - { accountName, customerCode, vendorCode, accountRole }
- * @param {string}   params.startDate      - 'YYYY-MM-DD'
- * @param {string}   params.endDate        - 'YYYY-MM-DD'
- * @param {Array}    params.customerInvoices
- * @param {Array}    params.customerPayments  (inbound)
- * @param {Array}    params.vendorInvoices
- * @param {Array}    params.vendorPayments    (outbound)
+ * Validates the request and loads the 4 SOA data sets.
+ * Returns { error: { status, message } } or the full context.
+ */
+const loadSOAContext = async ({ account, startDate, endDate }) => {
+  if (!account) {
+    return { error: { status: 400, message: "Account is required" } };
+  }
+
+  const { customerCode, vendorCode, accountId } = account;
+  const normalizedRole = String(account.accountRole || "").toLowerCase();
+  const includeCustomer =
+    ["customer", "both"].includes(normalizedRole) || Boolean(customerCode);
+  const includeVendor =
+    ["vendor", "both"].includes(normalizedRole) || Boolean(vendorCode);
+
+  if (!includeCustomer && !includeVendor) {
+    return {
+      error: {
+        status: 400,
+        message: "Account role does not support SOA generation",
+      },
+    };
+  }
+
+  const normalizedStart = String(startDate || "").trim();
+  const normalizedEnd = String(endDate || "").trim();
+  const start = normalizedStart ? new Date(normalizedStart) : new Date(0);
+  const end = normalizedEnd ? new Date(normalizedEnd) : new Date();
+  if (isNaN(start.getTime()) || isNaN(end.getTime())) {
+    return { error: { status: 400, message: "Invalid date range" } };
+  }
+  start.setUTCHours(0, 0, 0, 0);
+  end.setUTCHours(23, 59, 59, 999);
+  const startTs = start.getTime();
+  const endTs = end.getTime();
+
+  const vendorInvWhere = { vendorCode };
+  const vendDateConds = [];
+  if (normalizedEnd)
+    vendDateConds.push({ startDate: { [Op.lte]: normalizedEnd } });
+  if (normalizedStart)
+    vendDateConds.push({ endDate: { [Op.gte]: normalizedStart } });
+  if (vendDateConds.length) vendorInvWhere[Op.and] = vendDateConds;
+
+  const paymentsQuery = (direction) =>
+    Payment.findAll({
+      where: {
+        accountId,
+        paymentDirection: direction,
+        paymentDate: { [Op.between]: [startTs, endTs] },
+      },
+      order: [["paymentDate", "ASC"]],
+      raw: true,
+    });
+
+  const [customerInvoices, customerPayments, vendorInvoices, vendorPayments] =
+    await Promise.all([
+      includeCustomer && customerCode
+        ? Invoice.findAll({
+            where: {
+              customerCode,
+              invoiceDate: { [Op.between]: [startTs, endTs] },
+            },
+            order: [["invoiceDate", "ASC"]],
+            raw: true,
+          })
+        : Promise.resolve([]),
+
+      includeCustomer && accountId
+        ? paymentsQuery("inbound")
+        : Promise.resolve([]),
+
+      includeVendor && vendorCode
+        ? VendorInvoice.findAll({
+            where: vendorInvWhere,
+            order: [["createdAt", "ASC"]],
+            raw: true,
+          })
+        : Promise.resolve([]),
+
+      includeVendor && accountId
+        ? paymentsQuery("outbound")
+        : Promise.resolve([]),
+    ]);
+
+  return {
+    account,
+    includeCustomer,
+    includeVendor,
+    normalizedStart,
+    normalizedEnd,
+    customerInvoices,
+    customerPayments,
+    vendorInvoices,
+    vendorPayments,
+  };
+};
+
+const soaFileName = (accountName, start, end) =>
+  `SOA_${String(accountName || "account").replace(/[^\w.\-]+/g, "_")}_${start}_${end}.xlsx`;
+
+/* ===================== SOA: BUILD EXCEL BUFFER ===================== */
+/**
  * @returns {Promise<Buffer>}
  */
 async function generateSOAExcelBuffer({
@@ -2138,7 +2014,7 @@ async function generateSOAExcelBuffer({
   const normalizedStart = String(startDate || "").trim();
   const normalizedEnd = String(endDate || "").trim();
 
-  // ── UTC-safe date formatter ─────────────────────────────────────────────────
+  // UTC-safe date formatter
   const fmtDate = (ts) => {
     if (!ts) return "";
     const n = Number(ts);
@@ -2150,33 +2026,24 @@ async function generateSOAExcelBuffer({
     return `${day}/${month}/${year}`;
   };
 
-  // ── SOA calculations ────────────────────────────────────────────────────────
-  const totalCustInv = customerInvoices.reduce(
-    (s, i) => s + Number(i.totalAmount || 0),
-    0,
-  );
-  const totalInbound = customerPayments.reduce(
-    (s, p) => s + Number(p.amount || 0),
-    0,
-  );
-  const custBalance = totalCustInv - totalInbound;
+  const {
+    totalCustInv,
+    totalInbound,
+    custBalance,
+    totalVendInv,
+    totalOutbound,
+    vendBalance,
+    netAmount,
+    netPosition,
+  } = computeSOATotals({
+    includeCustomer,
+    includeVendor,
+    customerInvoices,
+    customerPayments,
+    vendorInvoices,
+    vendorPayments,
+  });
 
-  const totalVendInv = vendorInvoices.reduce((s, i) => {
-    return s + (Number(i.grandTotal || 0) - Number(i.creditNoteAmount || 0));
-  }, 0);
-  const totalOutbound = vendorPayments.reduce(
-    (s, p) => s + Number(p.amount || 0),
-    0,
-  );
-  const vendBalance = totalVendInv - totalOutbound;
-
-  const netRaw =
-    (includeCustomer ? custBalance : 0) - (includeVendor ? vendBalance : 0);
-  const netAmount = Math.abs(netRaw);
-  const netPosition =
-    netRaw > 0.001 ? "Receivable" : netRaw < -0.001 ? "Payable" : "Balanced";
-
-  // ── Build workbook ──────────────────────────────────────────────────────────
   const workbook = new ExcelJS.Workbook();
   const ws = workbook.addWorksheet("SOA");
 
@@ -2221,7 +2088,22 @@ async function generateSOAExcelBuffer({
     };
   };
 
-  // ── Title block ─────────────────────────────────────────────────────────────
+  // numFmt BEFORE value - prevents ExcelJS from locking the default format
+  const setMoney = (cell, value, font) => {
+    cell.numFmt = "#,##0.0000";
+    cell.value = value;
+    if (font) cell.font = font;
+  };
+
+  const balanceColor = (v) => (v > 0 ? "FFCC0000" : "FF006600");
+  const positionColor =
+    netPosition === "Receivable"
+      ? "FF006600"
+      : netPosition === "Payable"
+        ? "FFCC0000"
+        : "FF555555";
+
+  // ── Title block
   ws.mergeCells("A1:S1");
   const titleCell = ws.getCell("A1");
   titleCell.value = `Statement of Account — ${accountName}`;
@@ -2234,7 +2116,7 @@ async function generateSOAExcelBuffer({
   periodCell.font = { italic: true, size: 10 };
   periodCell.alignment = { horizontal: "center" };
 
-  // ── Section headers row 4 ───────────────────────────────────────────────────
+  // ── Section headers row 4
   if (includeCustomer) {
     ws.mergeCells("A4:D4");
     applyHeader(ws.getCell("A4"), `${accountName} — Customer Invoices`);
@@ -2248,33 +2130,30 @@ async function generateSOAExcelBuffer({
     applyHeader(ws.getCell("P4"), "Outbound Payments (Sent)");
   }
 
-  // ── Column headers row 5 ────────────────────────────────────────────────────
+  // ── Column headers row 5
   const hRow = ws.getRow(5);
   if (includeCustomer) {
     setColHeader(hRow, 1, "Invoice No.");
     setColHeader(hRow, 2, "Period");
     setColHeader(hRow, 3, "Amount");
     setColHeader(hRow, 4, "Balance");
-    // col 5 = spacer
     setColHeader(hRow, 6, "Payment No.");
     setColHeader(hRow, 7, "Date");
     setColHeader(hRow, 8, "Method");
     setColHeader(hRow, 9, "Amount");
-    // col 10 = spacer
   }
   if (includeVendor) {
     setColHeader(hRow, 11, "Invoice No.");
     setColHeader(hRow, 12, "Period");
     setColHeader(hRow, 13, "Amount (Net)");
     setColHeader(hRow, 14, "Balance");
-    // col 15 = spacer
     setColHeader(hRow, 16, "Payment No.");
     setColHeader(hRow, 17, "Date");
     setColHeader(hRow, 18, "Method");
     setColHeader(hRow, 19, "Amount");
   }
 
-  // ── Data rows ───────────────────────────────────────────────────────────────
+  // ── Data rows
   const maxRows = Math.max(
     includeCustomer ? customerInvoices.length : 0,
     includeCustomer ? customerPayments.length : 0,
@@ -2292,20 +2171,9 @@ async function generateSOAExcelBuffer({
         row.getCell(1).value = inv.invoiceNumber;
         row.getCell(2).value =
           `${fmtDate(inv.billingPeriodStart)}–${fmtDate(inv.billingPeriodEnd)}`;
-
-        // numFmt BEFORE value — prevents ExcelJS from locking the default format
-        const amtCell = row.getCell(3);
-        amtCell.numFmt = "#,##0.0000";
-        amtCell.value = Number(inv.totalAmount);
-
-        const balCell = row.getCell(4);
-        balCell.numFmt = "#,##0.0000";
-        balCell.value = Number(inv.balanceAmount);
-        balCell.font = {
-          color: {
-            argb: Number(inv.balanceAmount) > 0 ? "FFCC0000" : "FF006600",
-          },
-        };
+        setMoney(row.getCell(3), Number(inv.totalAmount));
+        const bal = Number(inv.balanceAmount);
+        setMoney(row.getCell(4), bal, { color: { argb: balanceColor(bal) } });
       }
 
       const pay = customerPayments[i];
@@ -2313,11 +2181,9 @@ async function generateSOAExcelBuffer({
         row.getCell(6).value = pay.paymentNumber;
         row.getCell(7).value = fmtDate(pay.paymentDate);
         row.getCell(8).value = pay.paymentMethod || "";
-
-        const payAmtCell = row.getCell(9);
-        payAmtCell.numFmt = "#,##0.0000";
-        payAmtCell.value = Number(pay.amount);
-        payAmtCell.font = { color: { argb: "FF006600" } };
+        setMoney(row.getCell(9), Number(pay.amount), {
+          color: { argb: "FF006600" },
+        });
       }
     }
 
@@ -2332,17 +2198,8 @@ async function generateSOAExcelBuffer({
         // fmtDate handles both plain date strings (YYYY-MM-DD) and ms timestamps
         row.getCell(12).value =
           `${fmtDate(inv.startDate || inv.billingPeriodStart)}–${fmtDate(inv.endDate || inv.billingPeriodEnd)}`;
-
-        const netCell = row.getCell(13);
-        netCell.numFmt = "#,##0.0000";
-        netCell.value = netInv;
-
-        const vendBalCell = row.getCell(14);
-        vendBalCell.numFmt = "#,##0.0000";
-        vendBalCell.value = bal;
-        vendBalCell.font = {
-          color: { argb: bal > 0 ? "FFCC0000" : "FF006600" },
-        };
+        setMoney(row.getCell(13), netInv);
+        setMoney(row.getCell(14), bal, { color: { argb: balanceColor(bal) } });
       }
 
       const pay = vendorPayments[i];
@@ -2350,17 +2207,15 @@ async function generateSOAExcelBuffer({
         row.getCell(16).value = pay.paymentNumber;
         row.getCell(17).value = fmtDate(pay.paymentDate);
         row.getCell(18).value = pay.paymentMethod || "";
-
-        const vendPayCell = row.getCell(19);
-        vendPayCell.numFmt = "#,##0.0000";
-        vendPayCell.value = Number(pay.amount);
-        vendPayCell.font = { color: { argb: "FFCC6600" } };
+        setMoney(row.getCell(19), Number(pay.amount), {
+          color: { argb: "FFCC6600" },
+        });
       }
     }
 
     // Side borders for all data cells
     [1, 2, 3, 4, 6, 7, 8, 9, 11, 12, 13, 14, 16, 17, 18, 19].forEach((c) => {
-      ws.getRow(currentRow).getCell(c).border = {
+      row.getCell(c).border = {
         left: { style: "thin" },
         right: { style: "thin" },
       };
@@ -2369,53 +2224,34 @@ async function generateSOAExcelBuffer({
     currentRow++;
   }
 
-  // ── Totals row ──────────────────────────────────────────────────────────────
+  // ── Totals row
   currentRow++;
   const totRow = ws.getRow(currentRow);
+  const boldFont = { bold: true };
 
   if (includeCustomer) {
     totRow.getCell(1).value = "TOTALS";
-    totRow.getCell(1).font = { bold: true };
-
-    totRow.getCell(3).numFmt = "#,##0.0000";
-    totRow.getCell(3).value = totalCustInv;
-    totRow.getCell(3).font = { bold: true };
-
-    totRow.getCell(4).numFmt = "#,##0.0000";
-    totRow.getCell(4).value = custBalance;
-    totRow.getCell(4).font = { bold: true };
-
-    totRow.getCell(9).numFmt = "#,##0.0000";
-    totRow.getCell(9).value = totalInbound;
-    totRow.getCell(9).font = { bold: true };
-
+    totRow.getCell(1).font = boldFont;
+    setMoney(totRow.getCell(3), totalCustInv, boldFont);
+    setMoney(totRow.getCell(4), custBalance, boldFont);
+    setMoney(totRow.getCell(9), totalInbound, boldFont);
     [1, 3, 4, 9].forEach((c) => {
-      ws.getRow(currentRow).getCell(c).border = dblBorder;
+      totRow.getCell(c).border = dblBorder;
     });
   }
 
   if (includeVendor) {
     totRow.getCell(11).value = "TOTALS";
-    totRow.getCell(11).font = { bold: true };
-
-    totRow.getCell(13).numFmt = "#,##0.0000";
-    totRow.getCell(13).value = totalVendInv;
-    totRow.getCell(13).font = { bold: true };
-
-    totRow.getCell(14).numFmt = "#,##0.0000";
-    totRow.getCell(14).value = vendBalance;
-    totRow.getCell(14).font = { bold: true };
-
-    totRow.getCell(19).numFmt = "#,##0.0000";
-    totRow.getCell(19).value = totalOutbound;
-    totRow.getCell(19).font = { bold: true };
-
+    totRow.getCell(11).font = boldFont;
+    setMoney(totRow.getCell(13), totalVendInv, boldFont);
+    setMoney(totRow.getCell(14), vendBalance, boldFont);
+    setMoney(totRow.getCell(19), totalOutbound, boldFont);
     [11, 13, 14, 19].forEach((c) => {
-      ws.getRow(currentRow).getCell(c).border = dblBorder;
+      totRow.getCell(c).border = dblBorder;
     });
   }
 
-  // ── Net position block ──────────────────────────────────────────────────────
+  // ── Net position block
   currentRow += 3;
 
   ws.mergeCells(`A${currentRow}:B${currentRow}`);
@@ -2424,20 +2260,11 @@ async function generateSOAExcelBuffer({
   ws.getCell(`A${currentRow}`).alignment = { horizontal: "right" };
 
   const netPosCell = ws.getCell(`D${currentRow}`);
-  netPosCell.numFmt = "#,##0.0000";
-  netPosCell.value = netAmount;
-  netPosCell.font = {
+  setMoney(netPosCell, netAmount, {
     bold: true,
     size: 12,
-    color: {
-      argb:
-        netPosition === "Receivable"
-          ? "FF006600"
-          : netPosition === "Payable"
-            ? "FFCC0000"
-            : "FF555555",
-    },
-  };
+    color: { argb: positionColor },
+  });
   netPosCell.border = { bottom: { style: "double" } };
 
   currentRow++;
@@ -2450,83 +2277,66 @@ async function generateSOAExcelBuffer({
   ws.getCell(`D${currentRow}`).font = {
     bold: true,
     size: 11,
-    color: {
-      argb:
-        netPosition === "Receivable"
-          ? "FF006600"
-          : netPosition === "Payable"
-            ? "FFCC0000"
-            : "FF555555",
-    },
+    color: { argb: positionColor },
   };
 
-  // ── Customer summary block ──────────────────────────────────────────────────
+  // ── Customer summary block
   if (includeCustomer) {
     currentRow += 2;
 
     ws.getCell(`A${currentRow}`).value = "Customer Invoices Total:";
-    ws.getCell(`A${currentRow}`).font = { bold: true };
-    const custInvTotalCell = ws.getCell(`C${currentRow}`);
-    custInvTotalCell.numFmt = "#,##0.0000";
-    custInvTotalCell.value = totalCustInv;
+    ws.getCell(`A${currentRow}`).font = boldFont;
+    setMoney(ws.getCell(`C${currentRow}`), totalCustInv);
 
     currentRow++;
 
     ws.getCell(`A${currentRow}`).value = "Inbound Payments Total:";
-    ws.getCell(`A${currentRow}`).font = { bold: true };
-    const inboundTotalCell = ws.getCell(`C${currentRow}`);
-    inboundTotalCell.numFmt = "#,##0.0000";
-    inboundTotalCell.value = totalInbound;
-    inboundTotalCell.font = { color: { argb: "FF006600" } };
+    ws.getCell(`A${currentRow}`).font = boldFont;
+    setMoney(ws.getCell(`C${currentRow}`), totalInbound, {
+      color: { argb: "FF006600" },
+    });
 
     currentRow++;
 
     ws.getCell(`A${currentRow}`).value = "Customer Balance (Receivable):";
-    ws.getCell(`A${currentRow}`).font = { bold: true };
+    ws.getCell(`A${currentRow}`).font = boldFont;
     const custBalCell = ws.getCell(`C${currentRow}`);
-    custBalCell.numFmt = "#,##0.0000";
-    custBalCell.value = custBalance;
-    custBalCell.font = {
+    setMoney(custBalCell, custBalance, {
       bold: true,
-      color: { argb: custBalance > 0 ? "FFCC0000" : "FF006600" },
-    };
+      color: { argb: balanceColor(custBalance) },
+    });
     custBalCell.border = { bottom: { style: "thin" } };
   }
 
-  // ── Vendor summary block ────────────────────────────────────────────────────
+  // ── Vendor summary block
   if (includeVendor) {
     currentRow += 2;
 
     ws.getCell(`A${currentRow}`).value = "Vendor Invoices Total (Net):";
-    ws.getCell(`A${currentRow}`).font = { bold: true };
-    const vendInvTotalCell = ws.getCell(`C${currentRow}`);
-    vendInvTotalCell.numFmt = "#,##0.0000";
-    vendInvTotalCell.value = totalVendInv;
+    ws.getCell(`A${currentRow}`).font = boldFont;
+    setMoney(ws.getCell(`C${currentRow}`), totalVendInv);
 
     currentRow++;
 
     ws.getCell(`A${currentRow}`).value = "Outbound Payments Total:";
-    ws.getCell(`A${currentRow}`).font = { bold: true };
-    const outboundTotalCell = ws.getCell(`C${currentRow}`);
-    outboundTotalCell.numFmt = "#,##0.0000";
-    outboundTotalCell.value = totalOutbound;
-    outboundTotalCell.font = { color: { argb: "FFCC6600" } };
+    ws.getCell(`A${currentRow}`).font = boldFont;
+    setMoney(ws.getCell(`C${currentRow}`), totalOutbound, {
+      color: { argb: "FFCC6600" },
+    });
 
     currentRow++;
 
     ws.getCell(`A${currentRow}`).value = "Vendor Balance (Payable):";
-    ws.getCell(`A${currentRow}`).font = { bold: true };
+    ws.getCell(`A${currentRow}`).font = boldFont;
     const vendBalCell = ws.getCell(`C${currentRow}`);
-    vendBalCell.numFmt = "#,##0.0000";
-    vendBalCell.value = vendBalance;
-    vendBalCell.font = {
+    setMoney(vendBalCell, vendBalance, {
       bold: true,
-      color: { argb: vendBalance > 0 ? "FFCC0000" : "FF006600" },
-    };
+      color: { argb: balanceColor(vendBalance) },
+    });
     vendBalCell.border = { bottom: { style: "thin" } };
   }
 
-  // ── Column widths ───────────────────────────────────────────────────────────
+  // ── Column widths
   ws.columns = [
     { width: 18 },
     { width: 22 },
@@ -2549,122 +2359,26 @@ async function generateSOAExcelBuffer({
     { width: 14 },
   ];
 
-  // Return as Buffer (needed for email attachment)
+  // Buffer (also needed for the email attachment)
   return workbook.xlsx.writeBuffer();
-}
-
-function getRoleLabel(role) {
-  const r = String(role || "").toLowerCase();
-  if (r === "both") return "Bilateral";
-  if (r === "customer") return "Customer";
-  if (r === "vendor") return "Vendor";
-  return "Account";
 }
 
 /* ===================== EXPORT SOA ===================== */
 exports.exportSOA = async (req, res) => {
   try {
-    const { account, startDate, endDate } = req.body;
-    if (!account) return res.status(400).json({ error: "Account is required" });
-
-    const { accountName, customerCode, vendorCode, accountId } = account;
-    const normalizedRole = String(account.accountRole || "").toLowerCase();
-    const includeCustomer =
-      ["customer", "both"].includes(normalizedRole) || Boolean(customerCode);
-    const includeVendor =
-      ["vendor", "both"].includes(normalizedRole) || Boolean(vendorCode);
-
-    if (!includeCustomer && !includeVendor) {
-      return res
-        .status(400)
-        .json({ error: "Account role does not support SOA generation" });
+    const ctx = await loadSOAContext(req.body);
+    if (ctx.error) {
+      return res.status(ctx.error.status).json({ error: ctx.error.message });
     }
 
-    const normalizedStart = String(startDate || "").trim();
-    const normalizedEnd = String(endDate || "").trim();
-    const start = normalizedStart ? new Date(normalizedStart) : new Date(0);
-    const end = normalizedEnd ? new Date(normalizedEnd) : new Date();
-    if (isNaN(start.getTime()) || isNaN(end.getTime())) {
-      return res.status(400).json({ error: "Invalid date range" });
-    }
-    start.setUTCHours(0, 0, 0, 0);
-    end.setUTCHours(23, 59, 59, 999);
-    const startTs = start.getTime();
-    const endTs = end.getTime();
-
-    const vendorInvWhere = { vendorCode };
-    const vendDateConds = [];
-    if (normalizedEnd)
-      vendDateConds.push({ startDate: { [Op.lte]: normalizedEnd } });
-    if (normalizedStart)
-      vendDateConds.push({ endDate: { [Op.gte]: normalizedStart } });
-    if (vendDateConds.length) vendorInvWhere[Op.and] = vendDateConds;
-
-    const [customerInvoices, customerPayments, vendorInvoices, vendorPayments] =
-      await Promise.all([
-        // Customer Invoices
-        includeCustomer && customerCode
-          ? Invoice.findAll({
-              where: {
-                customerCode,
-                invoiceDate: {
-                  [Op.between]: [startTs, endTs],
-                },
-              },
-              order: [["invoiceDate", "ASC"]],
-              raw: true,
-            })
-          : Promise.resolve([]),
-
-        // Inbound Payments
-        includeCustomer && accountId
-          ? Payment.findAll({
-              where: {
-                accountId,
-                paymentDirection: "inbound",
-                paymentDate: {
-                  [Op.between]: [startTs, endTs],
-                },
-              },
-              order: [["paymentDate", "ASC"]],
-              raw: true,
-            })
-          : Promise.resolve([]),
-
-        // Vendor Invoices
-        includeVendor && vendorCode
-          ? VendorInvoice.findAll({
-              where: vendorInvWhere,
-              order: [["createdAt", "ASC"]],
-              raw: true,
-            })
-          : Promise.resolve([]),
-
-        // Outbound Payments
-        includeVendor && accountId
-          ? Payment.findAll({
-              where: {
-                accountId,
-                paymentDirection: "outbound",
-                paymentDate: {
-                  [Op.between]: [startTs, endTs],
-                },
-              },
-              order: [["paymentDate", "ASC"]],
-              raw: true,
-            })
-          : Promise.resolve([]),
-      ]);
-
-    // Build the Excel using the shared helper
     const buffer = await generateSOAExcelBuffer({
-      account,
-      startDate: normalizedStart,
-      endDate: normalizedEnd,
-      customerInvoices,
-      customerPayments,
-      vendorInvoices,
-      vendorPayments,
+      account: ctx.account,
+      startDate: ctx.normalizedStart,
+      endDate: ctx.normalizedEnd,
+      customerInvoices: ctx.customerInvoices,
+      customerPayments: ctx.customerPayments,
+      vendorInvoices: ctx.vendorInvoices,
+      vendorPayments: ctx.vendorPayments,
     });
 
     res.setHeader(
@@ -2673,7 +2387,7 @@ exports.exportSOA = async (req, res) => {
     );
     res.setHeader(
       "Content-Disposition",
-      `attachment; filename=SOA_${accountName}_${normalizedStart}_${normalizedEnd}.xlsx`,
+      `attachment; filename=${soaFileName(ctx.account.accountName, ctx.normalizedStart, ctx.normalizedEnd)}`,
     );
     res.end(buffer);
   } catch (e) {
@@ -2685,137 +2399,27 @@ exports.exportSOA = async (req, res) => {
 /* ===================== SEND SOA EMAIL ===================== */
 exports.sendSOAEmail = async (req, res) => {
   try {
-    const { account, startDate, endDate } = req.body;
-    if (!account) return res.status(400).json({ error: "Account is required" });
+    const { startDate, endDate } = req.body;
 
-    const { accountName, customerCode, vendorCode, accountId } = account;
-    const normalizedRole = String(account.accountRole || "").toLowerCase();
-    const includeCustomer =
-      ["customer", "both"].includes(normalizedRole) || Boolean(customerCode);
-    const includeVendor =
-      ["vendor", "both"].includes(normalizedRole) || Boolean(vendorCode);
-
-    if (!includeCustomer && !includeVendor) {
-      return res
-        .status(400)
-        .json({ error: "Account role does not support SOA generation" });
+    const ctx = await loadSOAContext(req.body);
+    if (ctx.error) {
+      return res.status(ctx.error.status).json({ error: ctx.error.message });
     }
 
-    const normalizedStart = String(startDate || "").trim();
-    const normalizedEnd = String(endDate || "").trim();
-    const start = normalizedStart ? new Date(normalizedStart) : new Date(0);
-    const end = normalizedEnd ? new Date(normalizedEnd) : new Date();
-    if (isNaN(start.getTime()) || isNaN(end.getTime())) {
-      return res.status(400).json({ error: "Invalid date range" });
-    }
-    start.setUTCHours(0, 0, 0, 0);
-    end.setUTCHours(23, 59, 59, 999);
-    const startTs = start.getTime();
-    const endTs = end.getTime();
+    const { account } = ctx;
+    const { accountName, customerCode, vendorCode } = account;
 
-    const vendorInvWhere = { vendorCode };
-    const vendDateConds = [];
-    if (normalizedEnd)
-      vendDateConds.push({ startDate: { [Op.lte]: normalizedEnd } });
-    if (normalizedStart)
-      vendDateConds.push({ endDate: { [Op.gte]: normalizedStart } });
-    if (vendDateConds.length) vendorInvWhere[Op.and] = vendDateConds;
+    const totals = computeSOATotals(ctx);
 
-    // Fetch all four data sources
-    const [customerInvoices, customerPayments, vendorInvoices, vendorPayments] =
-      await Promise.all([
-        // Customer Invoices
-        includeCustomer && customerCode
-          ? Invoice.findAll({
-              where: {
-                customerCode,
-                invoiceDate: {
-                  [Op.between]: [startTs, endTs],
-                },
-              },
-              order: [["invoiceDate", "ASC"]],
-              raw: true,
-            })
-          : Promise.resolve([]),
-
-        // Inbound Payments
-        includeCustomer && accountId
-          ? Payment.findAll({
-              where: {
-                accountId,
-                paymentDirection: "inbound",
-                paymentDate: {
-                  [Op.between]: [startTs, endTs],
-                },
-              },
-              order: [["paymentDate", "ASC"]],
-              raw: true,
-            })
-          : Promise.resolve([]),
-
-        // Vendor Invoices
-        includeVendor && vendorCode
-          ? VendorInvoice.findAll({
-              where: vendorInvWhere,
-              order: [["createdAt", "ASC"]],
-              raw: true,
-            })
-          : Promise.resolve([]),
-
-        // Outbound Payments
-        includeVendor && accountId
-          ? Payment.findAll({
-              where: {
-                accountId,
-                paymentDirection: "outbound",
-                paymentDate: {
-                  [Op.between]: [startTs, endTs],
-                },
-              },
-              order: [["paymentDate", "ASC"]],
-              raw: true,
-            })
-          : Promise.resolve([]),
-      ]);
-
-    // SOA summary figures for the email body
-    const totalCustInv = customerInvoices.reduce(
-      (s, i) => s + Number(i.totalAmount || 0),
-      0,
-    );
-    const totalInbound = customerPayments.reduce(
-      (s, p) => s + Number(p.amount || 0),
-      0,
-    );
-    const custBalance = totalCustInv - totalInbound;
-
-    const totalVendInv = vendorInvoices.reduce((s, i) => {
-      return s + (Number(i.grandTotal || 0) - Number(i.creditNoteAmount || 0));
-    }, 0);
-    const totalOutbound = vendorPayments.reduce(
-      (s, p) => s + Number(p.amount || 0),
-      0,
-    );
-    const vendBalance = totalVendInv - totalOutbound;
-
-    const netRaw =
-      (includeCustomer ? custBalance : 0) - (includeVendor ? vendBalance : 0);
-    const netAmount = Math.abs(netRaw);
-    const netPosition =
-      netRaw > 0.001 ? "Receivable" : netRaw < -0.001 ? "Payable" : "Balanced";
-
-    // ── Generate the Excel attachment buffer ──────────────────────────────────
     const excelBuffer = await generateSOAExcelBuffer({
       account,
-      startDate: normalizedStart,
-      endDate: normalizedEnd,
-      customerInvoices,
-      customerPayments,
-      vendorInvoices,
-      vendorPayments,
+      startDate: ctx.normalizedStart,
+      endDate: ctx.normalizedEnd,
+      customerInvoices: ctx.customerInvoices,
+      customerPayments: ctx.customerPayments,
+      vendorInvoices: ctx.vendorInvoices,
+      vendorPayments: ctx.vendorPayments,
     });
-
-    const attachmentFilename = `SOA_${accountName}_${normalizedStart}_${normalizedEnd}.xlsx`;
 
     // Resolve account for email recipients
     const accountDetails = await Account.findOne({
@@ -2832,25 +2436,14 @@ exports.sendSOAEmail = async (req, res) => {
       return res.status(404).json({ error: "Account not found" });
 
     const soaData = {
-      customerInvoices,
-      customerPayments,
-      vendorInvoices,
-      vendorPayments,
-      totals: {
-        totalCustInv,
-        totalInbound,
-        custBalance,
-        totalVendInv,
-        totalOutbound,
-        vendBalance,
-        netAmount,
-        netPosition,
-      },
-      // Pass the buffer and filename so EmailService can attach it
+      customerInvoices: ctx.customerInvoices,
+      customerPayments: ctx.customerPayments,
+      vendorInvoices: ctx.vendorInvoices,
+      vendorPayments: ctx.vendorPayments,
+      totals,
       attachment: {
-        filename: attachmentFilename,
+        filename: soaFileName(accountName, ctx.normalizedStart, ctx.normalizedEnd),
         content: excelBuffer,
-        // content-type for xlsx
         contentType:
           "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
       },

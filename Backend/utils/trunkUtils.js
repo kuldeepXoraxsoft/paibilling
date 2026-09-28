@@ -21,34 +21,12 @@ const parseTrunks = (trunks) => {
 const getTrunkSource = (account, vendorReport = false) =>
   parseTrunks(vendorReport ? account?.vendorTrunks : account?.customerTrunks);
 
-const buildAccountTrunkMap = (account, vendorReport = false) => {
-  const map = {};
-  const trunks = getTrunkSource(account, vendorReport);
-
-  for (const trunk of trunks) {
-    const key    = normalizeTrunkName(trunk.name);
-    const prefix = String(trunk.prefix).trim().toLowerCase();
-    if (!key || !prefix) continue;
-    if (!map[key]) map[key] = new Set();
-    map[key].add(prefix);
-  }
-
-  const result = {};
-  for (const [key, set] of Object.entries(map)) {
-    result[key] = Array.from(set).sort();
-  }
-
-  return result;
-};
-
-const buildGlobalTrunkMap = (accounts, vendorReport = false) => {
+const buildTrunkMapFromAccounts = (accounts, vendorReport = false) => {
   const map = {};
 
   for (const account of accounts) {
-    const trunks = getTrunkSource(account, vendorReport);
-
-    for (const trunk of trunks) {
-      const key    = normalizeTrunkName(trunk.name);
+    for (const trunk of getTrunkSource(account, vendorReport)) {
+      const key = normalizeTrunkName(trunk.name);
       const prefix = String(trunk.prefix).trim().toLowerCase();
       if (!key || !prefix) continue;
       if (!map[key]) map[key] = new Set();
@@ -60,9 +38,14 @@ const buildGlobalTrunkMap = (accounts, vendorReport = false) => {
   for (const [key, set] of Object.entries(map)) {
     result[key] = Array.from(set).sort();
   }
-
   return result;
 };
+
+const buildAccountTrunkMap = (account, vendorReport = false) =>
+  buildTrunkMapFromAccounts([account], vendorReport);
+
+const buildGlobalTrunkMap = (accounts, vendorReport = false) =>
+  buildTrunkMapFromAccounts(accounts, vendorReport);
 
 const buildTrunkPrefixMap = buildGlobalTrunkMap;
 
@@ -73,6 +56,30 @@ const normalizeTrunkFilter = (trunk) => {
   if (['ORTP/TDM', 'ORTP_TDM', 'ORTP-TDM'].includes(raw)) return 'ORTP/TDM';
 
   return raw;
+};
+
+/* ===== Sorted-candidates cache: built once per trunk map reference ===== */
+// NOTE: assumes an account trunk map is not mutated after it is built
+// (buildAccountTrunkMap returns a fresh object and nothing edits it).
+const candidatesCache = new WeakMap();
+
+const getSortedCandidates = (accountTrunkMap) => {
+  if (!accountTrunkMap || typeof accountTrunkMap !== 'object') return [];
+
+  let cached = candidatesCache.get(accountTrunkMap);
+  if (cached) return cached;
+
+  const list = [];
+  for (const [trunkName, prefixes] of Object.entries(accountTrunkMap)) {
+    for (const prefix of prefixes) {
+      list.push({ prefix: prefix.toLowerCase(), trunkName });
+    }
+  }
+  // Array.prototype.sort is stable: same-length prefixes keep original order
+  list.sort((a, b) => b.prefix.length - a.prefix.length);
+
+  candidatesCache.set(accountTrunkMap, list);
+  return list;
 };
 
 /**
@@ -92,8 +99,8 @@ const getTrunkWhereCondition = (trunk, globalTrunkMap = {}, vendorReport = false
   if (!normalized) return null;
 
   const conditions = [];
-  const lookupKey  = normalizeTrunkName(normalized);
-  const field      = vendorReport ? 'callere164' : 'calleee164';
+  const lookupKey = normalizeTrunkName(normalized);
+  const field = vendorReport ? 'callere164' : 'calleee164';
 
   const accountPrefixes = globalTrunkMap[lookupKey] || [];
   for (const prefix of accountPrefixes) {
@@ -118,18 +125,11 @@ const getTrunkName = (e164, accountTrunkMap = {}) => {
   if (!e164) return 'Other';
 
   const num = String(e164).toLowerCase();
+  const candidates = getSortedCandidates(accountTrunkMap);
 
-  const candidates = [];
-  for (const [trunkName, prefixes] of Object.entries(accountTrunkMap)) {
-    for (const prefix of prefixes) {
-      candidates.push({ prefix: prefix.toLowerCase(), trunkName });
-    }
-  }
-  candidates.sort((a, b) => b.prefix.length - a.prefix.length);
-
-  for (const { prefix, trunkName } of candidates) {
-    if (num.startsWith(prefix)) {
-      return trunkName;
+  for (let i = 0; i < candidates.length; i++) {
+    if (num.startsWith(candidates[i].prefix)) {
+      return candidates[i].trunkName;
     }
   }
 
@@ -152,18 +152,12 @@ const getTrunkName = (e164, accountTrunkMap = {}) => {
 const stripTrunkPrefix = (e164, accountTrunkMap = {}) => {
   if (!e164) return '';
 
-  const num   = String(e164);
+  const num = String(e164);
   const lower = num.toLowerCase();
+  const candidates = getSortedCandidates(accountTrunkMap);
 
-  const candidates = [];
-  for (const prefixes of Object.values(accountTrunkMap)) {
-    for (const prefix of prefixes) {
-      candidates.push(prefix.toLowerCase());
-    }
-  }
-  candidates.sort((a, b) => b.length - a.length);
-
-  for (const prefix of candidates) {
+  for (let i = 0; i < candidates.length; i++) {
+    const { prefix } = candidates[i];
     if (lower.startsWith(prefix)) {
       return num.substring(prefix.length);
     }
