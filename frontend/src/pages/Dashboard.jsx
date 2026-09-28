@@ -150,7 +150,7 @@ const StatCard = ({
           ) : (
             <Text
               fontSize={{ base: "xl", md: "xl" }}
-              fontWeight="bold"
+              fontWeight="medium"
               color="gray.600"
               isTruncated
             >

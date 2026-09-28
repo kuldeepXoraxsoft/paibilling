@@ -37,11 +37,11 @@ const PageNavBar = ({
         gap={{ base: 4, md: 0 }}
       >
         <Box>
-          <Text fontSize={{base: "20px", md: "25px"}} fontFamily="sans-serif" fontWeight="600" color="gray.600">
+          <Text fontSize={{base: "20px", md: "20px"}} fontFamily="sans-serif" fontWeight="600" color="gray.600">
             {title}
           </Text>
           {description && (
-            <Text color="gray.500" fontSize={{base: "xs", md: "sm"}}>
+            <Text color="gray.500" display={{base:"none", md:"block"}} fontSize={{base: "xs", md: "xs"}}>
               {description}
             </Text>
           )}

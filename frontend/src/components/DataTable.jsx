@@ -10,10 +10,6 @@ import {
   Flex,
   Text,
   IconButton,
-  Menu,
-  MenuButton,
-  MenuList,
-  MenuItem,
   Badge,
   Tooltip,
   useColorModeValue,
@@ -21,14 +17,15 @@ import {
   VStack,
   Spinner,
 } from '@chakra-ui/react';
-import {
-  FiMoreVertical,
-  FiEdit2,
-  FiTrash2,
-  FiEye,
-} from 'react-icons/fi';
+import { FiEdit2, FiTrash2, FiEye, FiInbox } from 'react-icons/fi';
 import TablePagination from './TablePagination';
 
+/**
+ * Column options (all optional except key/header):
+ *  - width / minWidth / maxWidth : sizing. Content stays on ONE line by default.
+ *  - wrap: true                  : allow this column's content to wrap to multiple lines.
+ *  - isNumeric, align, tooltip, render, type ('badge' | 'date' | 'currency' | 'duration' | 'textWithLabel')
+ */
 const DataTable = ({
   columns,
   data,
@@ -50,17 +47,27 @@ const DataTable = ({
   isPaginationDisabled = false,
   isLoading = false,
   emptyMessage = 'No results found',
+  emptyHint = 'Try adjusting your filters or search',
 }) => {
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSizeLocal, setPageSizeLocal] = useState(10);
 
-  const rowHoverBg       = useColorModeValue('blue.50',  'gray.700');
-  const borderColor      = useColorModeValue('gray.200', 'gray.600');
-  const stripedBg        = useColorModeValue('gray.50',  'gray.800');
-  const tableBg          = useColorModeValue('white',    'gray.800');
-  const tdBorderColor    = useColorModeValue('gray.100', 'gray.700');
-  const emptyStateIconBg = useColorModeValue('gray.50',  'gray.700');
-  const headerBg         = 'gray.200';
+  // ── Tokens ────────────────────────────────────────────────────────────────
+  const shellBorder   = useColorModeValue('#E6E8F0', '#232B42');
+  const shellShadow   = useColorModeValue(
+    '0 1px 2px rgba(15,23,42,0.04), 0 10px 28px -16px rgba(15,23,42,0.12)',
+    '0 1px 2px rgba(0,0,0,0.4)',
+  );
+  const tableBg       = useColorModeValue('#FFFFFF', '#121829');
+  const headerBg      = useColorModeValue('#F3F5F9', '#171E33');
+  const headerColor   = useColorModeValue('#475569', '#A8B3C7');
+  const headerBorder  = useColorModeValue('#E1E5EE', '#2A3350');
+  const rowBorder     = useColorModeValue('#EEF0F5', '#1E2640');
+  const stripedBg     = useColorModeValue('#FAFBFD', '#0F1526');
+  const rowHoverBg    = useColorModeValue('#EEF4FF', '#1A2440');
+  const mutedText     = useColorModeValue('#64748B', '#94A3B8');
+  const emptyIconBg   = useColorModeValue('#F3F5F9', '#171E33');
+  const thumb         = useColorModeValue('#CBD2E0', '#33405F');
 
   const showActionsColumn =
     actions !== false &&
@@ -88,27 +95,29 @@ const DataTable = ({
   const renderCell = (item, column) => {
     if (column.render) return column.render(item[column.key], item);
 
+    const raw = item[column.key];
+
     if (column.type === 'badge') {
-      const colorScheme = column.colorMap?.[item[column.key]] || 'gray';
+      const colorScheme = column.colorMap?.[raw] || 'gray';
       return (
-        <Badge colorScheme={colorScheme} variant="subtle" fontSize="xs" px={2} py={0.5} borderRadius="full">
-          {item[column.key]}
+        <Badge colorScheme={colorScheme} variant="subtle" fontSize="11px" px={2} py="2px"
+          borderRadius="full" textTransform="none" fontWeight={600}>
+          {raw}
         </Badge>
       );
     }
 
     if (column.type === 'date') {
-      const dateValue = item[column.key];
-      const date = !dateValue || dateValue === 'N/A'
+      const date = !raw || raw === 'N/A'
         ? null
-        : (isNaN(dateValue) ? new Date(dateValue) : new Date(parseInt(dateValue)));
+        : (isNaN(raw) ? new Date(raw) : new Date(parseInt(raw)));
       if (!date || isNaN(date.getTime())) {
-        return <Text fontSize="sm" color="gray.400">N/A</Text>;
+        return <Text fontSize="sm" color={mutedText}>N/A</Text>;
       }
       return (
         <VStack align="start" spacing={0}>
           <Text fontSize="sm" fontWeight="medium">{date.toLocaleDateString()}</Text>
-          <Text fontSize="xs" color="gray.500">
+          <Text fontSize="xs" color={mutedText}>
             {date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
           </Text>
         </VStack>
@@ -116,42 +125,57 @@ const DataTable = ({
     }
 
     if (column.type === 'currency') {
-      return <Text fontWeight="medium">${parseFloat(item[column.key]).toFixed(4)}</Text>;
+      return <Text fontWeight="medium">${parseFloat(raw).toFixed(4)}</Text>;
     }
 
     if (column.type === 'duration') {
-      const duration = item[column.key];
-      if (duration < 60) return `${duration}s`;
-      return `${Math.floor(duration / 60)}m ${duration % 60}s`;
+      if (raw < 60) return `${raw}s`;
+      return `${Math.floor(raw / 60)}m ${raw % 60}s`;
     }
 
     if (column.type === 'textWithLabel') {
       return (
         <VStack align="start" spacing={0}>
-          <Text fontSize="xs" color="gray.500">{column.label}</Text>
-          <Text fontSize="sm" fontWeight="medium" noOfLines={1}>{item[column.key]}</Text>
+          <Text fontSize="xs" color={mutedText}>{column.label}</Text>
+          <Text fontSize="sm" fontWeight="medium" noOfLines={1}>{raw}</Text>
         </VStack>
       );
     }
 
-    return <Text fontSize="sm" noOfLines={1}>{item[column.key]}</Text>;
+    return (
+      <Text fontSize="sm" noOfLines={column.wrap ? undefined : 1} title={raw != null ? String(raw) : undefined}>
+        {raw}
+      </Text>
+    );
   };
 
   const getColumnWidth = (column) =>
     column.width || column.maxWidth || column.minWidth || undefined;
 
+  const colSpan = columns.length + (showActionsColumn ? 1 : 0);
+
   return (
     <Box
       className="app-table-shell"
-      borderWidth="1px"
-      borderRadius="lg"
-      borderColor={borderColor}
+      border="1px solid"
+      borderRadius="16px"
+      borderColor={shellBorder}
       bg={tableBg}
       width="100%"
-      boxShadow="sm"
+      boxShadow={shellShadow}
       overflow="hidden"
     >
-      <Box overflowY="auto" overflowX="auto" height={height} position="relative">
+      <Box
+        overflowY="auto"
+        overflowX="auto"
+        height={height}
+        position="relative"
+        sx={{
+          '&::-webkit-scrollbar': { width: '8px', height: '8px' },
+          '&::-webkit-scrollbar-thumb': { background: thumb, borderRadius: '8px' },
+          '&::-webkit-scrollbar-track': { background: 'transparent' },
+        }}
+      >
         <Table
           className="app-table"
           variant="simple"
@@ -159,27 +183,37 @@ const DataTable = ({
           width="max-content"
           minWidth="100%"
           sx={{
+            borderCollapse: 'separate',
+            borderSpacing: 0,
             th: {
-              py: 2,
-              px: 3,
-              fontWeight: '600',
-              fontSize: 'xs',
-              textTransform: 'uppercase',
-              letterSpacing: 'wider',
-              color: 'gray.800',
+              py: compact ? 2 : 3,
+              px: 4,
+              fontWeight: 600,
+              fontSize: '12px',
+              textTransform: 'none',
+              letterSpacing: '0.01em',
+              color: headerColor,
               bg: headerBg,
-              borderBottom: '2px solid',
-              borderColor: borderColor,
+              borderBottom: '1px solid',
+              borderColor: headerBorder,
+              whiteSpace: 'nowrap',          // headers never wrap
               position: 'sticky',
               top: 0,
               zIndex: 2,
             },
             td: {
-              py: 3,
-              px: 3,
+              py: compact ? 2 : 2.5,
+              px: 4,
               fontSize: 'sm',
-              borderColor: tdBorderColor,
+              borderBottom: '1px solid',
+              borderColor: rowBorder,
+              whiteSpace: 'nowrap',          // cells stay on one line → no extra row height
+              verticalAlign: 'middle',
             },
+            'td[data-is-numeric=true]': {
+              fontVariantNumeric: 'tabular-nums',
+            },
+            'tbody tr:last-of-type td': { borderBottom: 'none' },
           }}
         >
           <Thead>
@@ -197,8 +231,7 @@ const DataTable = ({
                   <Flex align="center" justify={column.isNumeric ? 'flex-end' : 'flex-start'}>
                     {column.header}
                     {column.tooltip && (
-                      <Tooltip fontColor="gray.400" borderRadius="8px"
-              bg={"blue.200"} label={column.tooltip}>
+                      <Tooltip borderRadius="8px" hasArrow label={column.tooltip}>
                         <Box as="span" ml={1} fontSize="xs" opacity={0.6} cursor="help">ⓘ</Box>
                       </Tooltip>
                     )}
@@ -207,7 +240,14 @@ const DataTable = ({
               ))}
 
               {showActionsColumn && (
-                <Th className="app-table-header-cell" w="50px" textAlign="center">
+                <Th
+                  className="app-table-header-cell"
+                  w="1%"
+                  textAlign="center"
+                  position="sticky"
+                  right={0}
+                  zIndex={3}
+                >
                   Actions
                 </Th>
               )}
@@ -215,66 +255,41 @@ const DataTable = ({
           </Thead>
 
           <Tbody>
-            {/* Loading state */}
             {isLoading ? (
-  <Tr>
-    <Td
-      colSpan={columns.length + (showActionsColumn ? 1 : 0)}
-      border="none"
-    >
-      <Flex
-        justify="center"
-        align="center"
-        direction="column"
-        gap={3}
-        w="100%"
-        minH="300px"
-        position="sticky"
-        left={0}
-        right={0}
-      >
-        <Spinner size="lg" color="blue.500" thickness="3px" />
-        <Text color="gray.500" fontWeight="medium">Loading...</Text>
-      </Flex>
-    </Td>
-  </Tr>
-
-) : paginatedData.length === 0 ? (
-  <Tr>
-    <Td
-      colSpan={columns.length + (showActionsColumn ? 1 : 0)}
-      border="none"
-    >
-      <Flex
-        justify="center"
-        align="center"
-        direction="column"
-        gap={1}
-        w="100%"
-        minH={height}
-        position="sticky"
-        left={0}
-        right={0}
-      >
-        <Box p={4} borderRadius="full" bg={emptyStateIconBg} color="gray.400">
-          <FiEye size={24} />
-        </Box>
-        <Box textAlign="center">
-          <Text color="gray.500" fontWeight="medium">{emptyMessage}</Text>
-          <Text color="gray.400" fontSize="xs">
-            Try adjusting your filters or adding new items
-          </Text>
-        </Box>
-      </Flex>
-    </Td>
-  </Tr>
-
+              <Tr>
+                <Td colSpan={colSpan} border="none !important">
+                  <Flex
+                    justify="center" align="center" direction="column" gap={3}
+                    minH="260px" position="sticky" left={0} right={0}
+                  >
+                    <Spinner size="lg" color="blue.500" thickness="3px" speed="0.7s" />
+                    <Text color={mutedText} fontSize="sm" fontWeight="medium">Loading data…</Text>
+                  </Flex>
+                </Td>
+              </Tr>
+            ) : paginatedData.length === 0 ? (
+              <Tr>
+                <Td colSpan={colSpan} border="none !important">
+                  <Flex
+                    justify="center" align="center" direction="column" gap={3}
+                    minH="260px" position="sticky" left={0} right={0}
+                  >
+                    <Flex boxSize="52px" borderRadius="full" bg={emptyIconBg} color={mutedText}
+                      align="center" justify="center">
+                      <FiInbox size={22} />
+                    </Flex>
+                    <Box textAlign="center" maxW="360px" whiteSpace="normal">
+                      <Text fontWeight={600} fontSize="sm">{emptyMessage}</Text>
+                      {emptyHint && <Text color={mutedText} fontSize="xs" mt={1}>{emptyHint}</Text>}
+                    </Box>
+                  </Flex>
+                </Td>
+              </Tr>
             ) : (
-              /* Data rows */
               paginatedData.map((item, index) => {
                 const rowBgColor = getRowBg
                   ? getRowBg(item)
-                  : striped && index % 2 === 0
+                  : striped && index % 2 === 1
                   ? stripedBg
                   : 'transparent';
 
@@ -284,45 +299,66 @@ const DataTable = ({
                   <Tr
                     className="app-table-row"
                     key={rowKey}
+                    role="group"
                     _hover={{ bg: rowHoverBg }}
-                    transition="all 0.2s"
+                    transition="background 0.12s ease"
                     bg={rowBgColor}
                   >
-                    {columns.map((column) => (
-                      <Td
-                        className="app-table-cell"
-                        key={`${rowKey}-${column.key}`}
-                        minWidth={column.minWidth || 'auto'}
-                        isNumeric={column.isNumeric}
-                      >
-                        <Box
-                          width={getColumnWidth(column)}
-                          maxWidth={column.maxWidth || column.width || undefined}
-                          overflow={column.maxWidth || column.width ? 'hidden' : 'visible'}
-                          textOverflow={column.maxWidth || column.width ? 'ellipsis' : 'clip'}
-                          whiteSpace="normal"
+                    {columns.map((column) => {
+                      const constrained = !!(column.maxWidth || column.width);
+                      return (
+                        <Td
+                          className="app-table-cell"
+                          key={`${rowKey}-${column.key}`}
+                          minWidth={column.minWidth || 'auto'}
+                          isNumeric={column.isNumeric}
+                          textAlign={column.align}
+                          whiteSpace={column.wrap ? 'normal' : 'nowrap'}
                         >
-                          {renderCell(item, column)}
-                        </Box>
-                      </Td>
-                    ))}
+                          <Box
+                            width={getColumnWidth(column)}
+                            maxWidth={column.maxWidth || column.width || undefined}
+                            overflow={constrained ? 'hidden' : 'visible'}
+                            textOverflow={constrained ? 'ellipsis' : 'clip'}
+                            whiteSpace={column.wrap ? 'normal' : 'nowrap'}
+                          >
+                            {renderCell(item, column)}
+                          </Box>
+                        </Td>
+                      );
+                    })}
 
                     {showActionsColumn && (
-                      <Td className="app-table-cell" width="140px" textAlign="right">
-                        <Flex justify="center" align="center">
+                      <Td
+                        className="app-table-cell"
+                        position="sticky"
+                        right={0}
+                        bg={rowBgColor === 'transparent' ? tableBg : rowBgColor}
+                        _groupHover={{ bg: rowHoverBg }}
+                        textAlign="center"
+                      >
+                        <HStack justify="center" spacing={0.5}>
                           {typeof rowActions === 'function' && rowActions(item)}
 
-                          {(onDelete) && (
-                            <IconButton
-                              size="sm"
-                              colorScheme="red"
-                              variant="ghost"
-                              icon={<FiTrash2 />}
-                              onClick={() => onDelete(item)}
-                              aria-label="Delete"
-                            />  
+                          {onView && (
+                            <Tooltip label="View" hasArrow borderRadius="6px">
+                              <IconButton size="sm" variant="ghost" borderRadius="8px"
+                                icon={<FiEye />} onClick={() => onView(item)} aria-label="View" />
+                            </Tooltip>
                           )}
-                        </Flex>
+                          {onEdit && (
+                            <Tooltip label="Edit" hasArrow borderRadius="6px">
+                              <IconButton size="sm" variant="ghost" borderRadius="8px" colorScheme="blue"
+                                icon={<FiEdit2 />} onClick={() => onEdit(item)} aria-label="Edit" />
+                            </Tooltip>
+                          )}
+                          {onDelete && (
+                            <Tooltip label="Delete" hasArrow borderRadius="6px">
+                              <IconButton size="sm" variant="ghost" borderRadius="8px" colorScheme="red"
+                                icon={<FiTrash2 />} onClick={() => onDelete(item)} aria-label="Delete" />
+                            </Tooltip>
+                          )}
+                        </HStack>
                       </Td>
                     )}
                   </Tr>

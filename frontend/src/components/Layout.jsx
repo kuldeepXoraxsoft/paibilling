@@ -217,11 +217,11 @@ const SidebarContent = ({ onClose }) => {
                   color={location.pathname === subItem.path ? "blue.600" : "gray.500"} fontSize="sm"
                   fontWeight={location.pathname === subItem.path ? "600" : "500"}  textTransform={location.pathname === subItem.path ? "uppercase" : "none"}
                    _hover={{
-    textDecoration: "none",
-    bg: "gray.50",
-    transform: "translateX(4px)",
-    color: "blue.600",
-  }} display="flex" alignItems="center" transition="all 0.2s"
+                      textDecoration: "none",
+                      bg: "gray.50",
+                      transform: "translateX(4px)",
+                      color: "blue.600",
+                    }} display="flex" alignItems="center" transition="all 0.2s"
                   onClick={() => handleNavClick(false)}>
                   <Icon as={subItem.icon} mr={2} boxSize={4}  strokeWidth={3} />{subItem.label}
                 </ChakraLink>
