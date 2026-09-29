@@ -1652,25 +1652,6 @@ const hasActiveFilters =
                     gap={4}
                     direction={{ base: "column", md: "row" }}
                   >
-                    <VStack align="start" spacing={1}>
-                      <HStack spacing={3} alignItems="center">
-                      <Text color={"blue.600"} fontWeight={600} size="md">{REPORT_TITLES[activeTab] ?? "Report"}</Text>
-                      <Badge
-                        colorScheme={selectedTrunk === "all" ? "gray" : "blue"}
-                        borderRadius="full"
-                        px="8px" py="2px"
-                        fontWeight="500" fontSize="11px"
-                      >
-                        Trunk: {selectedTrunkLabel}
-                      </Badge>
-                      </HStack>
-                      <Text fontSize="sm" color={mutedColor}>
-                        Generated on {new Date().toLocaleDateString()} | Data range:{" "}
-                        {dateRange.startDate.toLocaleDateString()} to {dateRange.endDate.toLocaleDateString()}
-                      </Text>
-                    
-                    </VStack>
-
                     <HStack spacing={3} align="center" justify={{ base: "flex-start", md: "flex-end" }}>
                       <InputGroup size="sm" w={{ base: "full", sm: "280px" }}>
                         <InputLeftElement pointerEvents="none">

@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const cdrController = require('../controllers/cdrController');
+const reportController = require('../controllers/reports.controller');
 
 // Get CDR total count (fast and memory-safe for dashboards/settings)
 router.get('/count', cdrController.getCdrCount);
@@ -8,8 +9,10 @@ router.get('/count', cdrController.getCdrCount);
 // Download CDRs as CSV for a given time period (admin only)
 router.get('/export', cdrController.exportCdrCsv);
 
-// Missing gateways report
-router.get('/missing-gateways', cdrController.getMissingGateways);
+router.get('/missing-gateways', (req, res, next) => {
+  req.body = { ...req.query };
+  reportController.missingGatewayReport(req, res, next);
+});
 
 // Get all CDRs (paginated)
 router.get('/', cdrController.listCdrs);

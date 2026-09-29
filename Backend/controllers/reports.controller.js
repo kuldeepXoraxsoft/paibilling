@@ -1,4 +1,4 @@
-const { Op, fn, col } = require("sequelize");
+const { Op, fn, col, literal } = require("sequelize");
 const sequelize = require("../models/db");
 const CDR = require("../models/CDR");
 const Account = require("../models/Account");
@@ -1386,6 +1386,213 @@ exports.vendorTrafficReport = async (req, res) => {
     });
   } catch (e) {
     logger.error("Vendor-only Traffic Error:", e);
+    res.status(500).json({ error: e.message });
+  }
+};
+
+/* ===================== MISSING GATEWAY REPORT ===================== */
+// "Missing gateway" = CDRs in the time range whose customer/vendor side
+// (code, name, or IP) doesn't match ANY known active account. Same shape
+// as every other report here: a plain `starttime` range (uses
+// idx_cdr_starttime_ms) plus a set-based exclusion built once in JS from
+// the account list — no correlated per-row subquery against accounts.
+//
+// The exclusion set intentionally includes name matches (unlike
+// buildAccountConditions elsewhere, which skips names because that field
+// isn't indexed and would break GROUP BY-based account attribution). A
+// false "missing" flag is worse here — this report's whole point is
+// surfacing real anomalies — so we'd rather match by name than mislabel a
+// legitimately-known account as a missing gateway.
+// SUMs the column across the group — must wrap in SUM() since this is used
+// alongside GROUP BY; a bare per-row expression on a non-grouped column
+// ("column CDR.feetime must appear in the GROUP BY clause or be used in an
+// aggregate function") is exactly what this fixes.
+const missingGatewaySafeNum = (column) => `
+  COALESCE(SUM(NULLIF(regexp_replace(COALESCE(${column}::text, ''), '[^0-9.\\-]', '', 'g'), '')::numeric), 0)
+`;
+
+exports.missingGatewayReport = async (req, res) => {
+  try {
+    const {
+      startDate,
+      endDate,
+      search = "",
+      vendorReport = false,
+      page = 1,
+      limit = 25,
+    } = req.body;
+
+    if (!startDate || !endDate) {
+      return res.status(400).json({ error: "startDate and endDate are required" });
+    }
+
+    const startTs = Number(formatTime(startDate, 0, 0));
+    const endTs = Number(formatTime(endDate, 23, 59, true));
+    if (!Number.isFinite(startTs) || !Number.isFinite(endTs)) {
+      return res.status(400).json({ error: "Invalid startDate or endDate" });
+    }
+
+    const safePage = Math.max(1, Number(page) || 1);
+    const safeLimit = Math.max(1, Math.min(200, Number(limit) || 25));
+    const offset = (safePage - 1) * safeLimit;
+
+    const { codeField, nameField, ipField } = getReportFields(vendorReport);
+
+    // Build the known code/name/IP sets across active accounts for this
+    // side ONCE, in JS. This replaces a correlated NOT EXISTS subquery
+    // (re-parsing every account's auth JSON per CDR row) with a plain
+    // NOT IN filter Postgres can evaluate cheaply after the starttime
+    // index has already narrowed the row set down.
+    const roleFilter = vendorReport
+      ? { accountRole: { [Op.in]: ["vendor", "both"] } }
+      : { accountRole: { [Op.in]: ["customer", "both"] } };
+
+    const accounts = await Account.findAll({
+      where: { active: true, ...roleFilter },
+      attributes: [
+        "customerCode",
+        "vendorCode",
+        "gatewayId",
+        "customerauthenticationType",
+        "customerauthenticationValue",
+        "vendorauthenticationType",
+        "vendorauthenticationValue",
+      ],
+      raw: true,
+    });
+
+    const knownCodes = new Set();
+    const knownNames = new Set();
+    const knownIps = new Set();
+    for (const account of accounts) {
+      const { codes, ips, names } = getAccountMatchers(account, vendorReport);
+      codes.forEach((c) => knownCodes.add(c));
+      ips.forEach((i) => knownIps.add(i));
+      names.forEach((n) => knownNames.add(n));
+    }
+
+    // field IS NULL OR field NOT IN (known) — the IS NULL branch matters:
+    // plain "NOT IN" is NULL (not true) when the column is NULL, which would
+    // silently exclude genuinely-unmatched NULL-code rows from the report.
+    const notInOrNull = (field, set) =>
+      set.size
+        ? { [Op.or]: [{ [field]: null }, { [field]: { [Op.notIn]: [...set] } }] }
+        : null;
+
+    const unmatchedConditions = [
+      notInOrNull(codeField, knownCodes),
+      notInOrNull(nameField, knownNames),
+      notInOrNull(ipField, knownIps),
+    ].filter(Boolean);
+
+    const searchTerm = String(search || "").trim();
+    const searchConditions = searchTerm
+      ? {
+          [Op.or]: [
+            { callerip: { [Op.iLike]: `%${searchTerm}%` } },
+            { calleeip: { [Op.iLike]: `%${searchTerm}%` } },
+            { customeraccount: { [Op.iLike]: `%${searchTerm}%` } },
+            { agentaccount: { [Op.iLike]: `%${searchTerm}%` } },
+            { customername: { [Op.iLike]: `%${searchTerm}%` } },
+            { agentname: { [Op.iLike]: `%${searchTerm}%` } },
+            { callergatewayid: { [Op.iLike]: `%${searchTerm}%` } },
+            { callere164: { [Op.iLike]: `%${searchTerm}%` } },
+            { calleee164: { [Op.iLike]: `%${searchTerm}%` } },
+          ],
+        }
+      : null;
+
+    // starttime is a plain BIGINT column — a straight BETWEEN here uses
+    // idx_cdr_starttime_ms, same as every other report in this file.
+    const where = {
+      [Op.and]: [
+        { starttime: { [Op.between]: [Math.trunc(startTs), Math.trunc(endTs)] } },
+        ...unmatchedConditions,
+        ...(searchConditions ? [searchConditions] : []),
+      ],
+    };
+
+    const gatewayExpr = vendorReport
+      ? `COALESCE(NULLIF(TRIM("calleeip"::text), ''), 'unknown')`
+      : `COALESCE(NULLIF(TRIM("callerip"::text), ''), NULLIF(TRIM("callergatewayid"::text), ''), 'unknown')`;
+
+    // Pagination and the total group count both happen in ONE query via
+    // COUNT(*) OVER() — a window function runs after GROUP BY but before
+    // LIMIT, so every returned row carries the true total group count.
+    // This replaces the old approach of loading every unmatched gateway
+    // group for the whole date range into Node and slicing it there.
+    const t0 = Date.now();
+    const rows = await CDR.findAll({
+      where,
+      attributes: [
+        [literal(gatewayExpr), "gateway"],
+        [fn("MIN", col("callerip")), "callerip"],
+        [fn("MIN", col("calleeip")), "calleeip"],
+        [fn("MIN", col("customeraccount")), "customeraccount"],
+        [fn("MIN", col("customername")), "customername"],
+        [fn("MIN", col("agentaccount")), "agentaccount"],
+        [fn("MIN", col("agentname")), "agentname"],
+        [fn("COUNT", col("*")), "occurrences"],
+        [literal(missingGatewaySafeNum("feetime")), "duration"],
+        [fn("MIN", col("starttime")), "firstSeen"],
+        [fn("MAX", col("starttime")), "lastSeen"],
+        [literal("COUNT(*) OVER()"), "totalGroups"],
+      ],
+      group: [literal(gatewayExpr)],
+      order: [[literal('MAX("starttime")'), "DESC"]],
+      limit: safeLimit,
+      offset,
+      raw: true,
+    });
+    logger.info(`[report] missing-gateway db=${Date.now() - t0}ms rows=${rows.length}`);
+
+    let totalCount = rows.length ? Number(rows[0].totalGroups) : 0;
+
+    // Only hit the DB again for a beyond-last-page request (rare) — the
+    // window function above has nothing to read from when 0 rows come back.
+    if (!rows.length && safePage > 1) {
+      const countRow = await CDR.findOne({
+        where,
+        attributes: [[fn("COUNT", fn("DISTINCT", literal(gatewayExpr))), "total"]],
+        raw: true,
+      });
+      totalCount = Number(countRow?.total || 0);
+    }
+
+    const data = rows.map((row) => ({
+      id: row.gateway,
+      gateway: row.gateway || "unknown",
+      callerip: row.callerip || "",
+      calleeip: row.calleeip || "",
+      customeraccount: row.customeraccount || "",
+      customername: row.customername || "",
+      agentaccount: row.agentaccount || "",
+      agentname: row.agentname || "",
+      occurrences: toNum(row.occurrences),
+      duration: toNum(row.duration),
+      firstSeen: toNum(row.firstSeen),
+      lastSeen: toNum(row.lastSeen),
+    }));
+
+    res.json({
+      success: true,
+      data,
+      summary: {
+        total: totalCount,
+        pageCount: data.length,
+        uniqueGateways: totalCount,
+        totalDuration: data.reduce((s, r) => s + r.duration, 0),
+        totalOccurrences: data.reduce((s, r) => s + r.occurrences, 0),
+      },
+      pagination: {
+        total: totalCount,
+        page: safePage,
+        limit: safeLimit,
+        totalPages: Math.ceil(totalCount / safeLimit) || 0,
+      },
+    });
+  } catch (e) {
+    logger.error("Missing Gateway Report Error:", e);
     res.status(500).json({ error: e.message });
   }
 };
