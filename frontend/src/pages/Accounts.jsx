@@ -509,8 +509,8 @@ const Accounts = () => {
               isPaginationDisabled={loading}
               rowActions={(row) => (
                 <HStack spacing={2}>
-                  <IconButton size="sm" colorScheme="blue" variant="ghost" icon={<FiEye />} onClick={() => handleView(row)} />
-                  <IconButton size="sm" colorScheme="blue" variant="ghost" icon={<FiEdit2 />} onClick={() => handleEdit(row)} />
+                  {/* <IconButton size="sm" colorScheme="blue" variant="ghost" icon={<FiEye />} onClick={() => handleView(row)} /> */}
+                  {/* <IconButton size="sm" colorScheme="blue" variant="ghost" icon={<FiEdit2 />} onClick={() => handleEdit(row)} /> */}
                 </HStack>
               )}
               striped

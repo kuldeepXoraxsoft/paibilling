@@ -198,7 +198,7 @@ const MetricItem = ({ label, value, icon: IconComp, color, valueColor }) => (
       <Text
         fontSize="lg"
         color={valueColor || "gray.600"}
-        fontWeight="bold"
+        fontWeight="medium"
         isTruncated
       >
         {value}

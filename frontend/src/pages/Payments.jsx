@@ -413,15 +413,15 @@ const Payments = () => {
           data={payments}
           onView={handleViewDetails}
           height={{ base: "calc(100vh - 360px)", md: "calc(100vh - 250px)" }}
-          rowActions={(row) => (
-            <IconButton
-              size="sm"
-              colorScheme="blue"
-              variant="ghost"
-              icon={<FiEye />}
-              onClick={() => handleViewDetails(row)}
-            />
-          )}
+          // rowActions={(row) => (
+          //   <IconButton
+          //     size="sm"
+          //     colorScheme="blue"
+          //     variant="ghost"
+          //     icon={<FiEye />}
+          //     onClick={() => handleViewDetails(row)}
+          //   />
+          // )}
           serverPagination
           page={pagination.page || page}
           pageSize={pagination.limit || pageSize}
