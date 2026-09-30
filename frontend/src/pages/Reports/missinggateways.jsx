@@ -17,9 +17,9 @@ import {
   FiDatabase,
   FiWifiOff,
 } from "react-icons/fi";
-import useNotify from "../utils/notify";
-import { fetchMissingGateways } from "../utils/api";
-import DataTable from "../components/DataTable";
+import useNotify from "../../utils/notify";
+import { fetchMissingGateways } from "../../utils/api";
+import DataTable from "../../components/DataTable";
 
 // ─── Visual tokens (kept consistent with the rest of the dashboard) ─────────
 const T = {
@@ -145,7 +145,7 @@ const SummaryStatCard = React.memo(({ label, value, icon }) => (
     <HStack justify="space-between" align="start">
       <VStack align="start" spacing={1}>
         <Text fontSize="xs" fontWeight={600} color={T.muted}>{label}</Text>
-        <Text fontSize="2xl" fontWeight={500} color={T.ink} letterSpacing="-0.02em"
+        <Text fontSize="2xl" fontWeight={700} color={T.ink} letterSpacing="-0.02em"
           sx={{ fontVariantNumeric: "tabular-nums" }}>
           {value}
         </Text>
@@ -294,37 +294,6 @@ const MissingGateways = ({
         </SimpleGrid>
       )}
 
-      {/* <Box bg={T.card} border="1px solid" borderColor={T.border} borderRadius="16px"
-        boxShadow={T.shadow} overflow="hidden">
-        <Flex
-          px={5} py={4}
-          justify="space-between"
-          align={{ base: "flex-start", md: "center" }}
-          direction={{ base: "column", md: "row" }}
-          gap={2}
-          borderBottom="1px solid"
-          borderColor={T.headerBd}
-          bg={T.headerBg}
-        >
-          <HStack spacing={3}>
-            <Center boxSize="30px" borderRadius="9px" bg={T.accentSoft}>
-              <Icon as={FiServer} boxSize="14px" color={T.accent} />
-            </Center>
-            <Box>
-              <Text fontSize="sm" fontWeight={700} color={T.ink}>Missing Gateways</Text>
-              <Text fontSize="xs" color={T.muted}>
-                {vendorReport ? "Vendor side · unrecognised callee IPs" : "Customer side · unrecognised caller IPs"}
-              </Text>
-            </Box>
-          </HStack>
-          {hasAppliedFilters && (
-            <Badge bg={T.field} color={T.muted} border="1px solid" borderColor={T.border}
-              borderRadius="full" px="10px" py="3px" fontWeight={600} fontSize="11px" textTransform="none">
-              {formatNumberSafe(pagination.total)} records
-            </Badge>
-          )}
-        </Flex> */}
-
         <Box p={{ base: 2, md: 3 }}>
           <DataTable
             columns={tableColumns}
@@ -348,6 +317,5 @@ const MissingGateways = ({
   );
 };
 
-// const formatNumberSafe = (value) => (Number(value) || 0).toLocaleString();
 
 export default MissingGateways;

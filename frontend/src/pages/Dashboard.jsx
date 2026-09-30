@@ -29,7 +29,9 @@ import {
 import useNotify from "../utils/notify";
 import { MemoizedSelect as Select } from "../components/memoizedinput/memoizedinput";
 import PageNavBar from "../components/PageNavBar";
-import DestinationMap from "../components/DestinationMap";
+import DestinationMap from "./DestinationMap";
+import SectionCard from "./dashboard/SectionCard";
+import HourlyCallsChart from "./dashboard/HourlyCallsChart";
 import {
   Bar,
   CartesianGrid,
@@ -137,7 +139,7 @@ const StatCard = ({
     borderRadius="12px"
     boxShadow="md"
   >
-    <CardBody p={4}>
+    <CardBody px={4} py={2}>
       <Flex justify="space-between" align="start" mb={4}>
         <Box minW={0} flex={1} mr={3}>
           <Text color="gray.500" fontSize="sm" fontWeight={600} noOfLines={1}>
@@ -196,7 +198,7 @@ const MetricItem = ({ label, value, icon: IconComp, color, valueColor }) => (
         {label}
       </Text>
       <Text
-        fontSize="lg"
+        fontSize="md"
         color={valueColor || "gray.600"}
         fontWeight="medium"
         isTruncated
@@ -370,7 +372,7 @@ const Dashboard = () => {
                     overflow="hidden"
                   >
                     <Flex align="center" gap={2}>
-                      <Icon as={FiCalendar} color="blue.400" />
+                      <Icon as={FiClock} color="blue.400" />
                       <Text
                         fontSize="13px"
                         fontWeight="bold"
@@ -381,14 +383,13 @@ const Dashboard = () => {
                       </Text>
                     </Flex>
 
-                    <Divider
+                    {/* <Divider
                       orientation="vertical"
                       borderColor="gray.400"
                       h="20px"
-                    />
+                    /> */}
 
                     <Flex align="center" gap={2}>
-                      <Icon as={FiClock} color="blue.400" />
                       <Text
                         fontSize="13px"
                         fontWeight="bold"
@@ -470,32 +471,156 @@ const Dashboard = () => {
         </Box>
 
         <Grid
-          templateColumns={{ base: "1fr", lg: "4fr 1fr" }}
+          templateColumns={{ base: "1fr", lg: "3fr 2fr 1fr" }}
           gap={4}
           w="full"
           maxW="100%"
         >
-          <GridItem minW={0}>
-            <DestinationMap
-              destinations={topDestinations}
-              loading={topDestLoading}
-            />
+           <GridItem>
+             <SectionCard
+              icon={FiClock}
+              tone="teal"
+              title="Hourly call distribution"
+              bodyProps={{ p: { base: 3, md: 5 } }}
+            >
+              <HourlyCallsChart data={hourlyCalls} loading={dashLoading} />
+            </SectionCard>
           </GridItem>
-
-          <GridItem minW={0}>
+            <GridItem>
             <Card
               bg="white"
               border="1px solid"
               borderColor="gray.100"
               borderRadius="lg"
-              boxShadow="lg"
+              overflow="hidden"
+            >
+              <CardHeader bg="rgb(237, 242, 247)" py={2}>
+                <HStack spacing={3}>
+                  <Icon as={FiUsers} w={5} h={5} color="purple.600" />
+                  <VStack align="start" spacing={0}>
+                    <Text size="md" color="gray.600" fontWeight={600}>
+                      Top Customers
+                    </Text>
+                    
+                  </VStack>
+                </HStack>
+              </CardHeader>
+
+              <CardBody p={0} pb={2}>
+                <VStack spacing={0} align="stretch">
+                  <HStack
+                    justify="space-between"
+                    px={4}
+                    py={2}
+                    bg="rgb(244, 247, 253)"
+                    borderBottom="1px solid"
+                    borderColor="gray.200"
+                    position="sticky"
+                    top={0}
+                    zIndex={1}
+                  >
+                    <Text
+                      fontSize="xs"
+                      fontWeight="bold"
+                      color="rgb(141, 151, 181)"
+                      letterSpacing="wide"
+                    >
+                      CUSTOMER
+                    </Text>
+                    <Text
+                      fontSize="xs"
+                      fontWeight="bold"
+                      color="rgb(141, 151, 181)"
+                      letterSpacing="wide"
+                    >
+                      TOTAL CALLS
+                    </Text>
+                  </HStack>
+                  <Box maxH={{ base: "260px", md: "300px" }} overflowY="auto">
+                    <VStack
+                      spacing={0}
+                      align="stretch"
+                      divider={<StackDivider borderColor="gray.100" />}
+                    >
+                      {dashLoading ? (
+                        <Flex py={10} justify="center" align="center">
+                          <Spinner size="md" color="gray.400" />
+                        </Flex>
+                      ) : customerDistribution.length > 0 ? (
+                        customerDistribution.map((item) => (
+                          <HStack
+                            key={item.name}
+                            justify="space-between"
+                            px={3}
+                            py={3}
+                            _hover={{ bg: "gray.50" }}
+                          >
+                            <HStack
+                              spacing={3}
+                              minW={0}
+                              flex={1}
+                              cursor="pointer"
+                            >
+                              <Avatar
+                                bg="green.500"
+                                size="xs"
+                                name={item.name}
+                                flexShrink={0}
+                              />
+                              <Text
+                                fontSize="sm"
+                                fontWeight="500"
+                                color="gray.600"
+                                isTruncated
+                                maxW={{
+                                  base: "120px",
+                                  sm: "160px",
+                                  md: "full",
+                                }}
+                              >
+                                {item.name || "Unnamed Customer"}
+                              </Text>
+                            </HStack>
+                            <HStack spacing={1} flexShrink={0}>
+                              <Text
+                                fontSize="md"
+                                fontWeight="600"
+                                color="blue.700"
+                              >
+                                {item.value}
+                              </Text>
+                              <Text fontSize="xs" color="gray.600">
+                                calls
+                              </Text>
+                            </HStack>
+                          </HStack>
+                        ))
+                      ) : (
+                        <Box py={10} textAlign="center">
+                          <Text color="gray.400" fontSize="sm">
+                            No customer data
+                          </Text>
+                        </Box>
+                      )}
+                    </VStack>
+                  </Box>
+                </VStack>
+              </CardBody>
+            </Card>
+          </GridItem>
+           <GridItem minW={0}>
+            <Card
+              bg="white"
+              border="1px solid"
+              borderColor="gray.100"
+              borderRadius="lg"
               overflow="hidden"
               h="full"
             >
               <CardHeader bg="rgb(237, 242, 247)" py={2}>
                 <HStack spacing={2}>
                   <Icon as={FiDollarSign} w={5} h={5} color="green.600" />
-                  <Text size="md" color="gray.500" fontWeight={600}>
+                  <Text size="md" color="gray.600" fontWeight={600}>
                     Financial Summary
                   </Text>
                 </HStack>
@@ -511,7 +636,6 @@ const Dashboard = () => {
                     spacing={5}
                     justify="space-between"
                     align="stretch"
-                    mb={4}
                   >
                     <MetricItem
                       label="Total Revenue"
@@ -552,7 +676,7 @@ const Dashboard = () => {
           </GridItem>
         </Grid>
 
-        <Grid w="full" maxW="100%">
+        <Grid templateColumns={{base: "1fr", lg: "3fr 1fr"}} gap={4}>
           <GridItem minW={0}>
             <Card
               bg="white"
@@ -572,19 +696,17 @@ const Dashboard = () => {
                   <HStack spacing={3}>
                     <Icon as={FiGlobe} w={5} h={5} color="blue.600" />
                     <VStack align="start" spacing={0}>
-                      <Text size="lg" color="gray.500" fontWeight={600}>
+                      <Text size="lg" color="gray.600" fontWeight={600}>
                         Top Destinations
                       </Text>
-                      <Text fontSize="xs" color="gray.500">
-                        Performance by country
-                      </Text>
+                     
                     </VStack>
                   </HStack>
                   <HStack spacing={2} w={{ base: "full", md: "auto" }}>
                     <Text
                       fontSize="sm"
-                      fontWeight="bold"
-                      color="gray.500"
+                      fontWeight="medium"
+                      color="gray.600"
                       whiteSpace="nowrap"
                     >
                       Sort by :
@@ -612,7 +734,8 @@ const Dashboard = () => {
                   maxW="100%"
                   overflowX="auto"
                   overflowY="auto"
-                  maxH={{ base: "340px", md: "380px" }}
+                  minH={{ base: "340px", md: "400px" }}
+                  maxH={{ base: "340px", md: "400px" }}
                 >
                   <Table variant="simple" size="sm" minW="600px">
                     <Thead bg="gray.200" position="sticky" top={0} zIndex={1}>
@@ -750,203 +873,12 @@ const Dashboard = () => {
               </CardBody>
             </Card>
           </GridItem>
-        </Grid>
-
-        <Grid templateColumns={{ base: "1fr", lg: "2fr 1fr" }} gap={4}>
-          <GridItem>
-            <Card
-              bg="white"
-              border="1px solid"
-              borderColor="gray.100"
-              borderRadius="lg"
-              boxShadow="lg"
-              overflow="hidden"
-            >
-              <CardHeader bg="rgb(237, 242, 247)" py={2}>
-                <HStack spacing={3}>
-                  <Icon as={FiActivity} w={5} h={5} color="blue.600" />
-                  <VStack align="start" spacing={0}>
-                    <Text size="md" color="gray.500" fontWeight={600}>
-                      Hourly Call Distribution
-                    </Text>
-                    <Text fontSize="xs" color="gray.500">
-                      Call volume by hour
-                    </Text>
-                  </VStack>
-                </HStack>
-              </CardHeader>
-              <CardBody p={{ base: 3, md: 6 }}>
-                <Box h={{ base: "220px", md: "300px" }}>
-                  {dashLoading ? (
-                    <Flex h="100%" align="center" justify="center">
-                      <Spinner size="md" color="gray.400" />
-                    </Flex>
-                  ) : (
-                    <ResponsiveContainer width="100%" height="100%">
-                      <ComposedChart data={hourlyCalls}>
-                        <CartesianGrid strokeDasharray="3 3" stroke="#E5E7EB" />
-                        <XAxis
-                          dataKey="hour"
-                          stroke="#6B7280"
-                          fontSize={11}
-                          tick={{ fontSize: 10 }}
-                        />
-                        <YAxis
-                          yAxisId="left"
-                          stroke="#6B7280"
-                          fontSize={11}
-                          width={40}
-                        />
-                        <Tooltip />
-                        <Legend wrapperStyle={{ fontSize: "12px" }} />
-                        <Bar
-                          yAxisId="left"
-                          dataKey="calls"
-                          fill="#2F855A"
-                          radius={[4, 4, 0, 0]}
-                          name="Call Volume"
-                        />
-                        <Line
-                          yAxisId="left"
-                          type="monotone"
-                          dataKey="trend"
-                          stroke="#f59e0b"
-                          name="Trend Line"
-                          strokeWidth={2}
-                          dot={false}
-                        />
-                      </ComposedChart>
-                    </ResponsiveContainer>
-                  )}
-                </Box>
-              </CardBody>
-            </Card>
-          </GridItem>
-
-          <GridItem>
-            <Card
-              bg="white"
-              border="1px solid"
-              borderColor="gray.100"
-              borderRadius="lg"
-              boxShadow="lg"
-              overflow="hidden"
-            >
-              <CardHeader bg="rgb(237, 242, 247)" py={2}>
-                <HStack spacing={3}>
-                  <Icon as={FiUsers} w={5} h={5} color="purple.600" />
-                  <VStack align="start" spacing={0}>
-                    <Text size="md" color="gray.500" fontWeight={600}>
-                      Top Customers
-                    </Text>
-                    <Text fontSize="xs" color="gray.500">
-                      Distribution by Total Calls
-                    </Text>
-                  </VStack>
-                </HStack>
-              </CardHeader>
-
-              <CardBody p={0} pb={2}>
-                <VStack spacing={0} align="stretch">
-                  <HStack
-                    justify="space-between"
-                    px={4}
-                    py={2}
-                    bg="rgb(244, 247, 253)"
-                    borderBottom="1px solid"
-                    borderColor="gray.200"
-                    position="sticky"
-                    top={0}
-                    zIndex={1}
-                  >
-                    <Text
-                      fontSize="xs"
-                      fontWeight="bold"
-                      color="rgb(141, 151, 181)"
-                      letterSpacing="wide"
-                    >
-                      CUSTOMER
-                    </Text>
-                    <Text
-                      fontSize="xs"
-                      fontWeight="bold"
-                      color="rgb(141, 151, 181)"
-                      letterSpacing="wide"
-                    >
-                      TOTAL CALLS
-                    </Text>
-                  </HStack>
-                  <Box maxH={{ base: "260px", md: "300px" }} overflowY="auto">
-                    <VStack
-                      spacing={0}
-                      align="stretch"
-                      divider={<StackDivider borderColor="gray.100" />}
-                    >
-                      {dashLoading ? (
-                        <Flex py={10} justify="center" align="center">
-                          <Spinner size="md" color="gray.400" />
-                        </Flex>
-                      ) : customerDistribution.length > 0 ? (
-                        customerDistribution.map((item) => (
-                          <HStack
-                            key={item.name}
-                            justify="space-between"
-                            px={3}
-                            py={3}
-                            _hover={{ bg: "gray.50" }}
-                          >
-                            <HStack
-                              spacing={3}
-                              minW={0}
-                              flex={1}
-                              cursor="pointer"
-                            >
-                              <Avatar
-                                bg="green.500"
-                                size="xs"
-                                name={item.name}
-                                flexShrink={0}
-                              />
-                              <Text
-                                fontSize="sm"
-                                fontWeight="500"
-                                color="gray.600"
-                                isTruncated
-                                maxW={{
-                                  base: "120px",
-                                  sm: "160px",
-                                  md: "full",
-                                }}
-                              >
-                                {item.name || "Unnamed Customer"}
-                              </Text>
-                            </HStack>
-                            <HStack spacing={1} flexShrink={0}>
-                              <Text
-                                fontSize="md"
-                                fontWeight="600"
-                                color="blue.700"
-                              >
-                                {item.value}
-                              </Text>
-                              <Text fontSize="xs" color="gray.600">
-                                calls
-                              </Text>
-                            </HStack>
-                          </HStack>
-                        ))
-                      ) : (
-                        <Box py={10} textAlign="center">
-                          <Text color="gray.400" fontSize="sm">
-                            No customer data
-                          </Text>
-                        </Box>
-                      )}
-                    </VStack>
-                  </Box>
-                </VStack>
-              </CardBody>
-            </Card>
+          
+          <GridItem minW={0}>
+            <DestinationMap
+              destinations={topDestinations}
+              loading={topDestLoading}
+            />
           </GridItem>
         </Grid>
       </VStack>
