@@ -22,7 +22,7 @@ import { FiGlobe, FiMap } from "react-icons/fi";
 import IconTile from "./IconTile";
 import DestinationExplorer from "./DestinationExplorer";
 import { ui } from "./theme";
-import { METRICS } from "./mapShared";
+import { METRICS } from "./MapShared";
 
 
 

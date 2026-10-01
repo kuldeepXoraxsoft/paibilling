@@ -28,7 +28,7 @@ import {
   MIN_ZOOM,
   TRANSLATE_EXTENT,
   buildScale,
-} from "./mapShared";
+} from "./MapShared";
 
 const RANKING_LIMIT = 8;
 const MAP_HEIGHT = "min(58vh, 520px)";

@@ -22,7 +22,7 @@ import {
   NOOP,
   buildMapData,
   buildScale,
-} from "./dashboard/mapShared";
+} from "./dashboard/MapShared";
 
 const PREVIEW_METRIC = "totalCalls";
 const PREVIEW_LIMIT = 10;
