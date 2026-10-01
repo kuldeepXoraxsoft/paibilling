@@ -24,8 +24,6 @@ import DestinationExplorer from "./DestinationExplorer";
 import { ui } from "./theme";
 import { METRICS } from "./MapShared";
 
-
-
 const ModalInner = ({ mapData, rows, initialKey, initialTab, rangeLabel }) => {
   const [tabIndex, setTabIndex] = useState(initialTab);
   const [activeMetric, setActiveMetric] = useState("totalCalls");
