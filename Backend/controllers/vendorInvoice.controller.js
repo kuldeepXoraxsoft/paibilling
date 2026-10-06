@@ -638,7 +638,23 @@ exports.createVendorInvoice = async (req, res) => {
 
 exports.getVendorInvoices = async (req, res) => {
   try {
-    const { vendorCode, vendorId, startDate, endDate, search, vendorName, status, isDisputed } = req.query;
+    const {
+      vendorCode,
+      vendorId,
+      startDate,
+      endDate,
+      search,
+      vendorName,
+      status,
+      isDisputed,
+      all,
+    } = req.query;
+
+    // all=true → pagination skip, saare matching invoices ek saath (SOA / reports ke liye)
+    const fetchAll = ['true', '1', 'yes'].includes(
+      String(all || '').trim().toLowerCase(),
+    );
+
     const page = Math.max(1, Number(req.query.page) || 1);
     const limit = Math.max(1, Math.min(100, Number(req.query.limit) || 10));
     const offset = (page - 1) * limit;
@@ -661,9 +677,20 @@ exports.getVendorInvoices = async (req, res) => {
 
     if (status) {
       const normalizedStatus = String(status).trim().toLowerCase();
-      const allowedStatuses = new Set(['pending', 'paid', 'disputed', 'approved', 'rejected', 'processing', 'processed', 'error']);
+      const allowedStatuses = new Set([
+        'pending',
+        'paid',
+        'disputed',
+        'approved',
+        'rejected',
+        'processing',
+        'processed',
+        'error',
+      ]);
       if (!allowedStatuses.has(normalizedStatus)) {
-        return res.status(400).json({ success: false, message: 'Invalid status filter' });
+        return res
+          .status(400)
+          .json({ success: false, message: 'Invalid status filter' });
       }
       whereClause.status = normalizedStatus;
     }
@@ -693,29 +720,39 @@ exports.getVendorInvoices = async (req, res) => {
       ];
     }
 
-    const { rows, count } = await VendorInvoice.findAndCountAll({
+    const queryOptions = {
       where: whereClause,
       include,
       order: [['createdAt', 'DESC']],
-      limit,
-      offset,
       distinct: true,
       subQuery: false,
-    });
+    };
+
+    if (!fetchAll) {
+      queryOptions.limit = limit;
+      queryOptions.offset = offset;
+    }
+
+    const { rows, count } = await VendorInvoice.findAndCountAll(queryOptions);
 
     res.status(200).json({
       success: true,
       data: rows,
-      pagination: {
-        total: count,
-        page,
-        limit,
-        totalPages: Math.ceil(count / limit),
-      },
+      pagination: fetchAll
+        ? { total: count, page: 1, limit: count, totalPages: 1 }
+        : {
+            total: count,
+            page,
+            limit,
+            totalPages: Math.ceil(count / limit),
+          },
     });
   } catch (error) {
     logger.error('Error fetching vendor invoices:', error);
-    res.status(500).json({ message: 'Failed to fetch vendor invoices', error: error.message });
+    res.status(500).json({
+      message: 'Failed to fetch vendor invoices',
+      error: error.message,
+    });
   }
 };
 

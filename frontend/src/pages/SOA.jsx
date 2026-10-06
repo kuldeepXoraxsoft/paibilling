@@ -682,6 +682,7 @@ const clearFilter = useCallback(() => {
             vendorId: selectedAccount.vendorId,
             startDate: startDate || null,
             endDate: endDate || null,
+            all: true, // SOA ko saare invoices chahiye, pagination nahi
           })
         : Promise.resolve(null);
 
@@ -732,35 +733,24 @@ const clearFilter = useCallback(() => {
           ? vendInvResult.value.data
           : [];
 
-      const mapped = rows
-        .filter((inv) => {
-          const matchCode =
-            (inv.vendorCode || inv.vendor?.vendorCode) ==
-              selectedAccount.vendorCode ||
-            (inv.vendorId || inv.vendorid || inv.vendor?.id) ==
-              selectedAccount.vendorId;
-          if (!matchCode) return false;
-          if (startDate && new Date(inv.startDate) < new Date(startDate))
-            return false;
-          if (endDate && new Date(inv.endDate) > new Date(endDate))
-            return false;
-          return true;
-        })
-        .map((inv) => ({
-          id: inv.id,
-          invoiceNumber: inv.invoiceNumber,
-          invoiceDate: inv.issueDate,
-          billingPeriodStart: inv.startDate,
-          billingPeriodEnd: inv.endDate,
-          dueDate: inv.dueDate || inv.issueDate,
-          totalAmount:
-            parseFloat(inv.grandTotal || 0) - parseFloat(inv.creditNoteAmount || 0),
-          grandTotal: parseFloat(inv.grandTotal || 0),
-          creditNoteAmount: parseFloat(inv.creditNoteAmount || 0),
-          balanceAmount:
-            parseFloat(inv.grandTotal || 0) - parseFloat(inv.paidAmount || 0),
-          status: inv.status,
-        }));
+   const mapped = rows.map((inv) => {
+  const grandTotal = parseFloat(inv.grandTotal || 0);
+  const creditNoteAmount = parseFloat(inv.creditNoteAmount || 0);
+
+  return {
+    id: inv.id,
+    invoiceNumber: inv.invoiceNumber,
+    invoiceDate: inv.issueDate,
+    billingPeriodStart: inv.startDate,
+    billingPeriodEnd: inv.endDate,
+    dueDate: inv.dueDate || inv.issueDate,
+    totalAmount: grandTotal - creditNoteAmount,
+    grandTotal,
+    creditNoteAmount,
+    balanceAmount: grandTotal - parseFloat(inv.paidAmount || 0),
+    status: inv.status,
+  };
+});
 
       setUploadedVendorInvoices(mapped);
       if (includeVendor && mapped.length === 0) {
