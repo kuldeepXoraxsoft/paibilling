@@ -97,12 +97,12 @@ export default function useNotify() {
             pointerEvents="auto"
           >
             <HStack align="start" spacing={3}>
-              <Icon 
+              {/* <Icon 
                 as={theme.icon} 
                 color={theme.iconColor} 
                 boxSize={5} 
                 mt={title ? "2px" : "0px"} 
-              />
+              /> */}
               
               <VStack align="start" flex={1} spacing={1}>
                 {title && (

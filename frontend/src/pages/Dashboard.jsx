@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Avatar,
+  AvatarGroup,
   Badge,
   Box,
   Card,
@@ -9,6 +10,7 @@ import {
   Center,
   Divider,
   Flex,
+  IconButton,
   Grid,
   GridItem,
   HStack,
@@ -25,6 +27,13 @@ import {
   Thead,
   Tr,
   VStack,
+  Menu,
+  MenuButton,
+  MenuItem,
+  MenuList,
+  MenuDivider,
+  Button,
+  useDisclosure,
 } from "@chakra-ui/react";
 import useNotify from "../utils/notify";
 import { MemoizedSelect as Select } from "../components/memoizedinput/memoizedinput";
@@ -33,17 +42,9 @@ import DestinationMap from "./DestinationMap";
 import SectionCard from "./dashboard/SectionCard";
 import HourlyCallsChart from "./dashboard/HourlyCallsChart";
 import {
-  Bar,
-  CartesianGrid,
-  ComposedChart,
-  Legend,
-  Line,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
-import {
+  FiUser,
+  FiSettings,
+  FiLogOut,
   FiActivity,
   FiCalendar,
   FiClock,
@@ -53,16 +54,21 @@ import {
   FiPhoneCall,
   FiTrendingDown,
   FiTrendingUp,
+  FiChevronDown,
   FiUsers,
+  FiBell,
+  FiKey,
 } from "react-icons/fi";
-import { format } from "date-fns";
-import { BlinkBlur } from "react-loading-indicators";
 import { formatInTimeZone } from "date-fns-tz";
 import {
   fetchDashboardStats,
   fetchTopDestinations,
-  getGlobalSettings,
+  // getGlobalSettings,
 } from "../utils/api";
+import { useAuth } from "../context/AuthContext";
+import { useNavigate } from "react-router-dom";
+import ChangePasswordModal from "../components/modals/ChangePasswordModal";
+import ConfirmDialog from "../components/modals/ConfirmDialog";
 
 const formatDuration = (minutes) => {
   if (!minutes) return "0m";
@@ -95,32 +101,32 @@ const withTrend = (data = []) => {
   });
 };
 
-const parseFilenameUtc = (filename = "") => {
-  const match = String(filename).match(
-    /^cdr_(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})(\d{2})\.csv$/i,
-  );
-  if (!match) return null;
-  const [, year, month, day, hour, minute, second] = match;
-  const utcDate = new Date(
-    Date.UTC(
-      Number(year),
-      Number(month) - 1,
-      Number(day),
-      Number(hour),
-      Number(minute),
-      Number(second),
-    ),
-  );
-  return Number.isNaN(utcDate.getTime()) ? null : utcDate;
-};
+// const parseFilenameUtc = (filename = "") => {
+//   const match = String(filename).match(
+//     /^cdr_(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})(\d{2})\.csv$/i,
+//   );
+//   if (!match) return null;
+//   const [, year, month, day, hour, minute, second] = match;
+//   const utcDate = new Date(
+//     Date.UTC(
+//       Number(year),
+//       Number(month) - 1,
+//       Number(day),
+//       Number(hour),
+//       Number(minute),
+//       Number(second),
+//     ),
+//   );
+//   return Number.isNaN(utcDate.getTime()) ? null : utcDate;
+// };
 
-const toUtcHHMM = (dateObj) => {
-  if (!(dateObj instanceof Date) || Number.isNaN(dateObj.getTime()))
-    return "--:--";
-  const hh = String(dateObj.getUTCHours()).padStart(2, "0");
-  const mm = String(dateObj.getUTCMinutes()).padStart(2, "0");
-  return `${hh}:${mm}`;
-};
+// const toUtcHHMM = (dateObj) => {
+//   if (!(dateObj instanceof Date) || Number.isNaN(dateObj.getTime()))
+//     return "--:--";
+//   const hh = String(dateObj.getUTCHours()).padStart(2, "0");
+//   const mm = String(dateObj.getUTCMinutes()).padStart(2, "0");
+//   return `${hh}:${mm}`;
+// };
 
 const StatCard = ({
   title,
@@ -211,14 +217,16 @@ const MetricItem = ({ label, value, icon: IconComp, color, valueColor }) => (
 
 const Dashboard = () => {
   const toast = useNotify();
+  const navigate = useNavigate();
+  const { user, logout } = useAuth();
   const [stats, setStats] = useState(null);
   const [financialData, setFinancialData] = useState({});
   const [chartData, setChartData] = useState({});
   const [topDestinations, setTopDestinations] = useState([]);
-  const [lastProcessedMeta, setLastProcessedMeta] = useState({
-    filename: "",
-    timeLabel: "--:-- UTC",
-  });
+  // const [lastProcessedMeta, setLastProcessedMeta] = useState({
+  //   filename: "",
+  //   timeLabel: "--:-- UTC",
+  // });
 
   const [dashLoading, setDashLoading] = useState(false);
   const [topDestLoading, setTopDestLoading] = useState(false);
@@ -226,7 +234,29 @@ const Dashboard = () => {
   const [timeRange, setTimeRange] = useState("today");
   const [topDestSort, setTopDestSort] = useState("cost");
   const [currentTime, setCurrentTime] = useState(new Date());
+  const {
+    isOpen: isChangePasswordOpen,
+    onOpen: onChangePasswordOpen,
+    onClose: onChangePasswordClose,
+  } = useDisclosure();
 
+  const {
+    isOpen: isLogoutOpen,
+    onOpen: onLogoutOpen,
+    onClose: onLogoutClose,
+  } = useDisclosure();
+
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
+
+  const onLogoutConfirm = async () => {
+    try {
+      setIsLoggingOut(true);
+      await logout();
+    } finally {
+      setIsLoggingOut(false);
+      onLogoutClose();
+    }
+  };
   useEffect(() => {
     const timer = setInterval(() => setCurrentTime(new Date()), 1000);
     return () => clearInterval(timer);
@@ -275,9 +305,8 @@ const Dashboard = () => {
       } catch (error) {
         toast({
           title: "Error loading data",
-          description: "Failed to fetch dashboard data.",
+          description: error.message || "Failed to fetch dashboard data.",
           status: "error",
-          duration: 5000,
           isClosable: true,
         });
       } finally {
@@ -287,39 +316,41 @@ const Dashboard = () => {
     [toast],
   );
 
-  const loadLastProcessedMeta = useCallback(async () => {
-    try {
-      const settings = await getGlobalSettings();
-      const filename = settings?.lastProcessedCdrFilename || "";
+  // const loadLastProcessedMeta = useCallback(async () => {
+  //   try {
+  //     const settings = await getGlobalSettings();
+  //     const filename = settings?.lastProcessedCdrFilename || "";
 
-      const fromSetting = settings?.lastProcessedCdrTimestampUtc
-        ? new Date(settings.lastProcessedCdrTimestampUtc)
-        : null;
-      const fromFilename = parseFilenameUtc(filename);
-      const sourceDate =
-        fromSetting && !Number.isNaN(fromSetting.getTime())
-          ? fromSetting
-          : fromFilename;
+  //     const fromSetting = settings?.lastProcessedCdrTimestampUtc
+  //       ? new Date(settings.lastProcessedCdrTimestampUtc)
+  //       : null;
+  //     const fromFilename = parseFilenameUtc(filename);
+  //     const sourceDate =
+  //       fromSetting && !Number.isNaN(fromSetting.getTime())
+  //         ? fromSetting
+  //         : fromFilename;
 
-      setLastProcessedMeta({
-        filename,
-        timeLabel: `${toUtcHHMM(sourceDate)} UTC`,
-      });
-    } catch (error) {
-      console.error("Failed to load last processed CDR metadata", error);
-    }
-  }, []);
+  //     setLastProcessedMeta({
+  //       filename,
+  //       timeLabel: `${toUtcHHMM(sourceDate)} UTC`,
+  //     });
+  //   } catch (error) {
+  //     console.error("Failed to load last processed CDR metadata", error);
+  //   }
+  // }, []);
+
+  
 
   useEffect(() => {
     loadDashboardData(timeRange);
     loadTopDestinations(timeRange, topDestSort);
-    loadLastProcessedMeta();
+    // loadLastProcessedMeta();
 
     const interval = setInterval(
       () => {
         loadDashboardData(timeRange);
         loadTopDestinations(timeRange, topDestSort);
-        loadLastProcessedMeta();
+        // loadLastProcessedMeta();
       },
       10 * 60 * 1000,
     );
@@ -330,7 +361,7 @@ const Dashboard = () => {
     topDestSort,
     loadDashboardData,
     loadTopDestinations,
-    loadLastProcessedMeta,
+    // loadLastProcessedMeta,
   ]);
 
   const hourlyCalls = useMemo(() => chartData.hourlyCalls || [], [chartData]);
@@ -353,10 +384,11 @@ const Dashboard = () => {
               <Flex
                 w="full"
                 align="center"
-                justify={{ base: "space-between", md: "flex-end" }}
+                justify="flex-end"
                 gap={2}
                 wrap="nowrap"
               >
+                {/* UTC Clock */}
                 <Box
                   px={3}
                   py={2}
@@ -371,8 +403,9 @@ const Dashboard = () => {
                     whiteSpace="nowrap"
                     overflow="hidden"
                   >
-                    <Flex align="center" gap={2}>
+                    <Flex align="center" gap={2} flexShrink={0}>
                       <Icon as={FiClock} color="blue.400" />
+
                       <Text
                         fontSize="13px"
                         fontWeight="bold"
@@ -383,25 +416,18 @@ const Dashboard = () => {
                       </Text>
                     </Flex>
 
-                    {/* <Divider
-                      orientation="vertical"
-                      borderColor="gray.400"
-                      h="20px"
-                    /> */}
-
-                    <Flex align="center" gap={2}>
-                      <Text
-                        fontSize="13px"
-                        fontWeight="bold"
-                        color="gray.600"
-                        isTruncated
-                      >
-                        {formatInTimeZone(currentTime, "UTC", "HH:mm:ss")} UTC
-                      </Text>
-                    </Flex>
+                    <Text
+                      fontSize="13px"
+                      fontWeight="bold"
+                      color="gray.600"
+                      isTruncated
+                    >
+                      {formatInTimeZone(currentTime, "UTC", "HH:mm:ss")} UTC
+                    </Text>
                   </Flex>
                 </Box>
 
+                {/* Time Range */}
                 <Select
                   value={timeRange}
                   onChange={(e) => setTimeRange(e.target.value)}
@@ -418,13 +444,109 @@ const Dashboard = () => {
                   <option value="week">Weekly</option>
                   <option value="biweekly">Biweekly</option>
                 </Select>
+
+                {/* Notification */}
+                {/* <IconButton
+    aria-label="Notifications"
+    icon={<FiBell />}
+    size="sm"
+    variant="ghost"
+    borderRadius="md"
+    position="relative"
+  /> */}
+
+                {/* User Menu */}
+                <Menu>
+                  <MenuButton
+                    as={Button}
+                    variant="ghost"
+                    p={1}
+                    h="auto"
+                    _hover={{ bg: "gray.200" }}
+                  >
+                    <HStack spacing={2}>
+                      <Avatar
+                        size="xs"
+                        name={user?.firstName}
+                        src={user?.avatar}
+                      />
+
+                      <Box
+                        display={{ base: "none", md: "block" }}
+                        textAlign="left"
+                      >
+                        <Text
+                          fontSize="13px"
+                          fontWeight="600"
+                          color="gray.700"
+                          lineHeight="1.2"
+                        >
+                          {user?.firstName} {user?.lastName}
+                        </Text>
+
+                        <Text
+                          fontSize="11px"
+                          color="gray.700"
+                          textTransform="capitalize"
+                        >
+                          {user?.role}
+                        </Text>
+                      </Box>
+
+                      <Icon
+                        as={FiChevronDown}
+                        color="gray.500"
+                        display={{ base: "none", md: "block" }}
+                      />
+                    </HStack>
+                  </MenuButton>
+
+                  <MenuList>
+                    <Box px={4} py={1}>
+                      <Text fontWeight="600" fontSize="sm">
+                        {user?.firstName} {user?.lastName}
+                      </Text>
+
+                      <Text fontSize="xs" color="gray.500">
+                        {user?.role}
+                      </Text>
+
+                      <Text fontSize="xs" color="gray.500">
+                        {user?.email}
+                      </Text>
+                    </Box>
+
+                    <MenuDivider />
+
+                    <MenuItem icon={<FiKey />} onClick={onChangePasswordOpen}>Change Password</MenuItem>
+
+                    {user.role === "admin" && (
+                      <MenuItem
+                        icon={<FiSettings />}
+                        onClick={() => navigate("/settings")}
+                      >
+                        Settings
+                      </MenuItem>
+                    )}
+
+                    <MenuDivider />
+
+                    <MenuItem
+                      icon={<FiLogOut />}
+                      color="red.500"
+                      onClick={onLogoutOpen}
+                    >
+                      Logout
+                    </MenuItem>
+                  </MenuList>
+                </Menu>
               </Flex>
             }
           />
 
           <SimpleGrid
             columns={{ base: 2, sm: 2, lg: 4 }}
-            spacing={{base:2,md:4}}
+            spacing={{ base: 2, md: 4 }}
             mt="-60px"
             zIndex={20}
             px={2}
@@ -446,7 +568,9 @@ const Dashboard = () => {
               helpText="Margin"
               icon={FiDollarSign}
               color="green"
-              trend={Number(financialData?.totalMargin || 0) > 0 ? "up" : "down"}
+              trend={
+                Number(financialData?.totalMargin || 0) > 0 ? "up" : "down"
+              }
               loading={dashLoading}
             />
             <StatCard
@@ -476,8 +600,8 @@ const Dashboard = () => {
           w="full"
           maxW="100%"
         >
-           <GridItem>
-             <SectionCard
+          <GridItem>
+            <SectionCard
               icon={FiClock}
               tone="teal"
               title="Hourly call distribution"
@@ -486,7 +610,7 @@ const Dashboard = () => {
               <HourlyCallsChart data={hourlyCalls} loading={dashLoading} />
             </SectionCard>
           </GridItem>
-            <GridItem>
+          <GridItem>
             <Card
               bg="white"
               border="1px solid"
@@ -501,7 +625,6 @@ const Dashboard = () => {
                     <Text size="md" color="gray.600" fontWeight={600}>
                       Top Customers
                     </Text>
-                    
                   </VStack>
                 </HStack>
               </CardHeader>
@@ -608,7 +731,7 @@ const Dashboard = () => {
               </CardBody>
             </Card>
           </GridItem>
-           <GridItem minW={0}>
+          <GridItem minW={0}>
             <Card
               bg="white"
               border="1px solid"
@@ -676,7 +799,7 @@ const Dashboard = () => {
           </GridItem>
         </Grid>
 
-        <Grid templateColumns={{base: "1fr", lg: "3fr 1fr"}} gap={4}>
+        <Grid templateColumns={{ base: "1fr", lg: "3fr 1fr" }} gap={4}>
           <GridItem minW={0}>
             <Card
               bg="white"
@@ -699,7 +822,6 @@ const Dashboard = () => {
                       <Text size="lg" color="gray.600" fontWeight={600}>
                         Top Destinations
                       </Text>
-                     
                     </VStack>
                   </HStack>
                   <HStack spacing={2} w={{ base: "full", md: "auto" }}>
@@ -873,7 +995,7 @@ const Dashboard = () => {
               </CardBody>
             </Card>
           </GridItem>
-          
+
           <GridItem minW={0}>
             <DestinationMap
               destinations={topDestinations}
@@ -882,6 +1004,20 @@ const Dashboard = () => {
           </GridItem>
         </Grid>
       </VStack>
+      <ConfirmDialog
+        isOpen={isLogoutOpen}
+        onClose={onLogoutClose}
+        onConfirm={onLogoutConfirm}
+        title="Logout Confirmation"
+        message="Are you sure you want to log out of your account?"
+        confirmText="Logout"
+        type="danger"
+        isLoading={isLoggingOut}
+      />
+      <ChangePasswordModal
+        isOpen={isChangePasswordOpen}
+        onClose={onChangePasswordClose}
+      />
     </Box>
   );
 };

@@ -90,7 +90,7 @@ const NAV_ITEMS = [
     roles: ["admin", "sales-manager", "rates-dept", "view only"],
     subItems: [
       { path: "/rates", label: "Upload Rates", icon: FiUsers, roles: ["admin", "sales-manager", "rates-dept", "view only"] },
-      { path: "/rates-history", label:"Rates History", icon: FiClock, roles: ["admin","sales-manager", "rates-dept", "view-ony"]},
+      { path: "/rates-history", label:"Rates History", icon: FiClock, roles: ["admin","sales-manager", "rates-dept", "view-only"]},
     ],
   },
   {
@@ -174,7 +174,14 @@ const SidebarContent = ({ onClose }) => {
   const { notifications, unreadCount, loading: loadingNotifications, refresh } = useNotifications();
   const [isLoggingOut, setIsLoggingOut] = useState(false);
 
-  const userRole = user?.role?.trim().toLowerCase();
+  console.log("Sidebar user:", user);
+console.log("Sidebar role:", user?.role);
+console.log("Sidebar role type:", typeof user?.role);
+
+const userRole =
+  typeof user?.role === "string"
+    ? user.role.trim().toLowerCase()
+    : "";
   const filteredNavItems = filterNavItems(userRole);
 
  
@@ -268,15 +275,15 @@ const SidebarContent = ({ onClose }) => {
         {filteredNavItems.map((item) => renderNavItem(item))}
       </VStack>
 
-      <Box mt={2} borderTop="2px solid" borderColor="gray.300" flexShrink={0} bg="gray.200" px={2}>
+      <Box mt={2} borderTop="1px solid" borderColor="gray.300" flexShrink={0}  px={2}>
         <HStack spacing={3} p={2} borderRadius="md" transition="all 0.2s">
           <Menu placement="top-start">
             <MenuButton as={Box} display="flex" alignItems="center" gap={3} flex={1} minW={0}>
               <HStack spacing={3}>
-                <Avatar size="xs" name={user?.email || "Admin User"} color="white" bg="green.700" />
+                <Avatar size="xs" name={user?.email || "Admin User"} color="white" bg="blue.300" />
                 <Box flex={2} minW={0}>
-                  <Text fontWeight="medium" fontSize="sm" noOfLines={1}>{user?.email || "Admin User"}</Text>
-                  <Text fontSize="xs" color="gray.600" textTransform="capitalize">{user?.role || "Administrator"}</Text>
+                  <Text fontWeight="medium" fontSize="sm" noOfLines={1}>{user?.firstName} {user?.lastName}</Text>
+                  <Badge fontSize="xs" colorScheme="blue" border={"1px solid"} borderColor={"blue.400"} px={"8px"} borderRadius = "full" textTransform="capitalize">{user?.role}</Badge>
                 </Box>
               </HStack>
             </MenuButton>
@@ -337,7 +344,10 @@ const MobileBottomNav = () => {
   const { isOpen: isLogoutOpen, onOpen: onLogoutOpen, onClose: onLogoutClose } = useDisclosure();
   const { isOpen: isChangePasswordOpen, onOpen: onChangePasswordOpen, onClose: onChangePasswordClose } = useDisclosure();
 
-  const userRole = user?.role?.trim().toLowerCase();
+  const userRole =
+  typeof user?.role === "string"
+    ? user.role.trim().toLowerCase()
+    : "";
   const filteredNavItems = filterNavItems(userRole);
 
   // Separate flat items and dropdown items for the bottom bar

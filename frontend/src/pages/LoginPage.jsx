@@ -175,7 +175,7 @@ const LoginPage = () => {
         description:
           error?.response?.data?.message ||
           error?.response?.data?.error ||
-          "Invalid email or password. Please try again.",
+          "Network Error",
         status: "error",
         duration: 5000,
         isClosable: true,
@@ -193,197 +193,83 @@ const LoginPage = () => {
       <Flex minH="100vh">
 
         {/* ================= LEFT PANEL ================= */}
-        <Box
-          display={{
-            base: "none",
-            lg: "flex",
-          }}
-          width="50%"
-          position="relative"
-          overflow="hidden"
-          bg="gray.950"
-        >
-          {/* Background */}
-          <Box
-            position="absolute"
-            inset={0}
-            bg="
-              radial-gradient(
-                circle at top right,
-                rgba(49,130,206,0.16),
-                transparent 35%
-              ),
-              radial-gradient(
-                circle at bottom left,
-                rgba(148,163,184,0.08),
-                transparent 30%
-              )
-            "
-          />
+<Box
+  display={{ base: "none", lg: "flex" }}
+  width="50%"
+  position="relative"
+  overflow="hidden"
+  bg="gray.100"
+>
+  <Box
+    position="absolute"
+    inset={0}
+    backgroundImage="radial-gradient(circle at top right, rgba(49,130,206,0.16), transparent 35%), radial-gradient(circle at bottom left, rgba(148,163,184,0.08), transparent 30%)"
+  />
 
-          <Flex
-            position="relative"
-            zIndex={1}
-            direction="column"
-            justify="space-between"
-            width="100%"
-            minH="100vh"
-            p={{
-              lg: 12,
-              xl: 16,
-            }}
-          >
+  <Flex
+    position="relative"
+    zIndex={1}
+    direction="column"
+    width="100%"
+    minH="100vh"
+    p={{ lg: 10, xl: 10 }}
+    gap={8}
+  >
+    {/* Logo */}
+    <Flex align="center" gap={3}>
+      <Image
+        src="./Cyvora.png"
+        alt="Cyvora LLC"
+        height={{ lg: "52px", xl: "70px" }}
+        width="auto"
+        maxW="220px"
+        objectFit="contain"
+      />
+      <Text fontSize="lg" fontWeight="600" letterSpacing="-0.02em" color={PRIMARY_BLUE}>
+        Cyvora LLC
+      </Text>
+    </Flex>
 
-            {/* Logo */}
-            <Flex
-              align="center"
-              gap={3}
-            >
-              <Image
-                src="./Cyvora.png"
-                alt="Cyvora LLC"
-                height={{
-                  lg: "52px",
-                  xl: "58px",
-                }}
-                width="auto"
-                maxW="220px"
-                objectFit="contain"
-              />
+    {/* Heading */}
+    <Box maxW="540px">
+      <Text
+        mb={3}
+        fontSize="sm"
+        fontWeight="600"
+        textTransform="uppercase"
+        letterSpacing="0.2em"
+        color="gray.400"
+      >
+        Billing & Operations Platform
+      </Text>
+      <Text
+        fontSize={{ lg: "3xl", xl: "4xl" }}
+        fontWeight="600"
+        lineHeight="1.15"
+        letterSpacing="-0.03em"
+        color={PRIMARY_BLUE}
+      >
+        Manage accounts, invoices, reports and monitoring in one place.
+      </Text>
+    </Box>
 
-              <Text
-                fontSize="lg"
-                fontWeight="600"
-                letterSpacing="-0.02em"
-                color={PRIMARY_BLUE}
-              >
-                Cyvora LLC
-              </Text>
-            </Flex>
-
-            {/* Main Content */}
-            <Box maxW="540px">
-
-              <Text
-                mb={4}
-                fontSize="sm"
-                fontWeight="600"
-                textTransform="uppercase"
-                letterSpacing="0.2em"
-                color="gray.400"
-              >
-                Billing & Operations Platform
-              </Text>
-
-              <Text
-                fontSize={{
-                  lg: "4xl",
-                  xl: "5xl",
-                }}
-                fontWeight="600"
-                lineHeight="1.15"
-                letterSpacing="-0.03em"
-                color={PRIMARY_BLUE}
-              >
-                Manage accounts, invoices,
-                reports and monitoring
-                in one place.
-              </Text>
-
-              <Text
-                mt={6}
-                maxW="450px"
-                fontSize="md"
-                lineHeight="1.75"
-                color="gray.400"
-              >
-                Centralize your billing operations,
-                track invoices, monitor account activity,
-                and access detailed reports from a
-                single workspace.
-              </Text>
-
-              {/* Features */}
-              <Flex
-                mt={10}
-                maxW="470px"
-                borderTop="1px solid"
-                borderColor="whiteAlpha.200"
-                pt={6}
-                gap={{
-                  lg: 8,
-                  xl: 12,
-                }}
-              >
-
-                <Box>
-                  <Text
-                    fontSize="lg"
-                    fontWeight="600"
-                    color={PRIMARY_BLUE}
-                  >
-                    Billing
-                  </Text>
-
-                  <Text
-                    mt={1}
-                    fontSize="xs"
-                    color="gray.500"
-                  >
-                    Streamlined billing operations
-                  </Text>
-                </Box>
-
-                <Box>
-                  <Text
-                    fontSize="lg"
-                    fontWeight="600"
-                    color={PRIMARY_BLUE}
-                  >
-                    Invoices
-                  </Text>
-
-                  <Text
-                    mt={1}
-                    fontSize="xs"
-                    color="gray.500"
-                  >
-                    Manage invoices with ease
-                  </Text>
-                </Box>
-
-                <Box>
-                  <Text
-                    fontSize="lg"
-                    fontWeight="600"
-                    color={PRIMARY_BLUE}
-                  >
-                    Reports
-                  </Text>
-
-                  <Text
-                    mt={1}
-                    fontSize="xs"
-                    color="gray.500"
-                  >
-                    Insights for better decisions
-                  </Text>
-                </Box>
-
-              </Flex>
-            </Box>
-
-            {/* Footer */}
-            <Text
-              fontSize="xs"
-              color="gray.600"
-            >
-              © {new Date().getFullYear()} Cyvora LLC.
-              All rights reserved.
-            </Text>
-
-          </Flex>
-        </Box>
+    {/* Showcase image */}
+    <Flex flex="1" align="center" justify="center" minH={0}>
+      <picture>
+        <source srcSet="./login-showcase.webp" type="image/webp" />
+        <Image
+          src="./login-showcase.png"
+          alt="Cyvora dashboard, invoicing, SOA and account exposure preview"
+          maxH="calc(100vh - 340px)"
+          maxW="100%"
+          objectFit="contain"
+          loading="eager"
+          draggable={false}
+        />
+      </picture>
+    </Flex>
+  </Flex>
+</Box>
 
         {/* ================= RIGHT PANEL ================= */}
         <Center
@@ -447,7 +333,7 @@ const LoginPage = () => {
                   fontSize="2xl"
                   fontWeight="700"
                   letterSpacing="-0.025em"
-                  color="blue.600"
+                  color={PRIMARY_BLUE}
                 >
                   Welcome back
                 </Text>
@@ -484,7 +370,7 @@ const LoginPage = () => {
                       mb={2}
                       fontSize="sm"
                       fontWeight="500"
-                      color="gray.700"
+                      color={PRIMARY_BLUE}
                     >
                       Email address
                     </FormLabel>
@@ -579,7 +465,7 @@ const LoginPage = () => {
                       mb={2}
                       fontSize="sm"
                       fontWeight="500"
-                      color="gray.700"
+                      color={PRIMARY_BLUE}
                     >
                       Password
                     </FormLabel>
