@@ -44,7 +44,7 @@ import { downloadCDRCSV, fetchReportAccounts } from "../utils/api";
 import { fromDateTimeUtcInput, toDateTimeUtcInput } from "../utils/dateInput";
 import ActionButton from "../components/Button";
 
-// ─── Component ──────────────────────────────────────────────────────────────
+// ─── Component ─────────────────────────────────────────────────────
 
 const AdminCDRDownload = () => {
   const toast = useNotify();
