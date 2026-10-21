@@ -13,3 +13,4 @@ export * from './users';
 export * from './settings';
 export * from './notifications';
 export * from './rates';
+export * from "./auth";

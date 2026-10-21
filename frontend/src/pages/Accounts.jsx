@@ -364,6 +364,7 @@ const Accounts = () => {
       header: "Balance",
       minWidth: "110px",
       isNumeric: true,
+      sortable: true,
       render: (value) => (
         <Text fontWeight="medium" color={parseFloat(value) < 0 ? "red.600" : "green.600"}>
           ${parseFloat(value ?? 0).toFixed(4)}
@@ -374,6 +375,7 @@ const Accounts = () => {
       key: "lastbillingdate",
       header: "Last Billing",
       maxWidth: "100px",
+      sortable: true,
       render: (value, row) => {
         const cust = row.customerLastBillingDate ?? row.lastbillingdate ?? "-";
         return <Text fontSize="sm">{formatDate(cust)}</Text>;

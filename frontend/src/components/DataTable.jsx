@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   Table,
   Thead,
@@ -16,8 +16,14 @@ import {
   HStack,
   VStack,
   Spinner,
+  Menu,
+  MenuButton,
+  MenuList,
+  MenuItem,
+  MenuDivider,
+  Portal,
 } from '@chakra-ui/react';
-import { FiEdit2, FiTrash2, FiEye, FiInbox } from 'react-icons/fi';
+import { FiEdit2, FiTrash2, FiEye, FiInbox, FiMoreVertical, FiArrowUp, FiArrowDown, FiX } from 'react-icons/fi';
 import TablePagination from './TablePagination';
 
 /**
@@ -48,9 +54,12 @@ const DataTable = ({
   isLoading = false,
   emptyMessage = 'No results found',
   emptyHint = 'Try adjusting your filters or search',
+  serverSorting = false,   // true = parent does the sorting
+  onSortChange,            // (key, direction) => void   direction: 'asc' | 'desc' | null
 }) => {
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSizeLocal, setPageSizeLocal] = useState(10);
+  const [sort, setSort] = useState({ key: null, direction: null });
 
   // ── Tokens ────────────────────────────────────────────────────────────────
   const shellBorder   = useColorModeValue('#E6E8F0', '#232B42');
@@ -79,6 +88,45 @@ const DataTable = ({
   const totalItems     = serverPagination ? (Number(total)            || 0)  : data.length;
   const totalPages     = Math.max(1, Math.ceil(totalItems / activePageSize));
   const startIndex     = (activePage - 1) * activePageSize;
+  const toComparable = (value, column) => {
+  if (value == null || value === '' || value === 'N/A') return null;
+  if (column.type === 'date') {
+    const d = isNaN(value) ? new Date(value) : new Date(parseInt(value));
+    return isNaN(d.getTime()) ? null : d.getTime();
+  }
+  if (typeof value === 'number') return value;
+  if (column.isNumeric || column.type === 'currency' || column.type === 'duration') {
+    const n = parseFloat(value);
+    return isNaN(n) ? null : n;
+  }
+  return String(value);
+};
+
+const sortedData = useMemo(() => {
+  if (serverSorting || !sort.key || !sort.direction) return data;
+  const column = columns.find((c) => c.key === sort.key);
+  if (!column) return data;
+
+  const dir = sort.direction === 'asc' ? 1 : -1;
+  return [...data].sort((a, b) => {
+    const av = toComparable(column.sortValue ? column.sortValue(a) : a[column.key], column);
+    const bv = toComparable(column.sortValue ? column.sortValue(b) : b[column.key], column);
+
+    if (av === null && bv === null) return 0;
+    if (av === null) return 1;      // empty values always last
+    if (bv === null) return -1;
+
+    if (typeof av === 'number' && typeof bv === 'number') return (av - bv) * dir;
+    return String(av).localeCompare(String(bv), undefined, { numeric: true, sensitivity: 'base' }) * dir;
+  });
+}, [data, columns, sort, serverSorting]);
+
+const handleSort = (key, direction) => {
+  setSort({ key, direction });
+  if (serverPagination) onPageChange?.(1);
+  else setCurrentPage(1);
+  onSortChange?.(direction ? key : null, direction);
+};
   const paginatedData  = serverPagination
     ? data
     : data.slice(startIndex, startIndex + activePageSize);
@@ -228,14 +276,69 @@ const DataTable = ({
                   isNumeric={column.isNumeric}
                   textAlign={column.align}
                 >
-                  <Flex align="center" justify={column.isNumeric ? 'flex-end' : 'flex-start'}>
-                    {column.header}
-                    {column.tooltip && (
-                      <Tooltip borderRadius="8px" hasArrow label={column.tooltip}>
-                        <Box as="span" ml={1} fontSize="xs" opacity={0.6} cursor="help">ⓘ</Box>
-                      </Tooltip>
-                    )}
-                  </Flex>
+                 <Flex align="center" justify={column.isNumeric ? 'flex-end' : 'flex-start'}>
+  {column.header}
+
+  {column.tooltip && (
+    <Tooltip borderRadius="8px" hasArrow label={column.tooltip}>
+      <Box as="span" ml={1} fontSize="xs" opacity={0.6} cursor="help">ⓘ</Box>
+    </Tooltip>
+  )}
+
+  {column.sortable && (
+    <>
+      {/* small indicator of the active sort */}
+      {sort.key === column.key && sort.direction && (
+        <Box as="span" ml={1.5} color="blue.500" display="inline-flex">
+          {sort.direction === 'asc' ? <FiArrowUp size={12} /> : <FiArrowDown size={12} />}
+        </Box>
+      )}
+
+      <Menu isLazy placement="bottom-end">
+        <MenuButton
+          as={IconButton}
+          aria-label={`Sort ${column.header}`}
+          icon={<FiMoreVertical />}
+          size="xs"
+          variant="ghost"
+          ml={1}
+          minW="22px"
+          h="22px"
+          borderRadius="6px"
+        />
+        {/* Portal is required: the table container has overflow, which would clip the menu */}
+        <Portal>
+          <MenuList minW="160px" fontSize="sm" zIndex={20}>
+            <MenuItem
+              icon={<FiArrowUp />}
+              onClick={() => handleSort(column.key, 'asc')}
+              fontWeight={sort.key === column.key && sort.direction === 'asc' ? 600 : 400}
+              color={"green.500"}
+            >
+              Sort Ascending
+            </MenuItem>
+            <MenuItem
+              icon={<FiArrowDown />}
+              color={"red.500"}
+              onClick={() => handleSort(column.key, 'desc')}
+              fontWeight={sort.key === column.key && sort.direction === 'desc' ? 600 : 400}
+            >
+              Sort Descending
+            </MenuItem>
+            {sort.key === column.key && sort.direction && (
+              <>
+                <MenuDivider />
+                <MenuItem color={"gray.700"} icon={<FiX />} onClick={() => handleSort(null, null)}>
+                  Clear Sort
+                </MenuItem>
+              </>
+            )}
+          </MenuList>
+        </Portal>
+      </Menu>
+    </>
+  )}
+</Flex>
                 </Th>
               ))}
 

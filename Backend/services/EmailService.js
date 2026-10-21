@@ -358,8 +358,7 @@ class EmailService {
 
   async sendWelcomeEmail(user, password) {
     const portalUrl = (
-      process.env.BASE_API_URL ||
-      'http://localhost:3000'
+      process.env.BASE_API_URL
     ).replace(/\/+$/, '');
 
     return this.sendEmail(
@@ -379,6 +378,22 @@ class EmailService {
       'management'
     );
   }
+
+  async sendPasswordResetEmail(user, resetUrl, expiresInMinutes = 30) {
+  return this.sendEmail(
+    user.email,
+    'Reset Your Password - CDR Billing System',
+    'password-reset',
+    {
+      firstName: user.first_name,
+      lastName: user.last_name,
+      resetUrl,
+      expiresInMinutes,
+    },
+    [],
+    'management'
+  );
+}
 
   async sendSOAEmail(account, startDate, endDate, soaData) {
     const recipients = this.getSOARecipients(account);

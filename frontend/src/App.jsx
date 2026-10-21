@@ -10,7 +10,7 @@ import Payments from './pages/Payments';
 import Disputes from './pages/Disputes';
 import Settings from './pages/Settings/Settings';
 import Report from './pages/Reports';
-import LoginPage from './pages/LoginPage';
+import LoginPage from './pages/Login/LoginPage';
 import SOAPage from './pages/SOA';
 import AddUser from './pages/AddUser';
 import Vendorinvoice from './pages/Vendorinvoice';
@@ -21,6 +21,8 @@ import { useAuth } from './context/AuthContext';
 import AccountExposure from './pages/AccountExposure';
 import CustomerRates from './pages/CustomerRates';
 import RateUploadHistory from './pages/RatesHistory';
+import ForgotPassword from "./pages/Login/ForgotPassword";
+import ResetPassword from "./pages/Login/ResetPassword"
 
 const AppLayout = () => (
   <ProtectedRoute allowedRoles={["admin", "sales-manager", "rates-dept", "noc-dept", "view only"]}>
@@ -45,6 +47,8 @@ function App() {
         <Route path="/" element={<LoginRoute />} />
         <Route path="/login" element={<LoginRoute />} />
         <Route path="/unauthorized" element={<Unauthorized />} />
+        <Route path='/forgot-password' element={<ForgotPassword />} />
+        <Route path='/reset-password' element={<ResetPassword />} />
 
         {/* Protected routes */}
         <Route element={<AppLayout />}>

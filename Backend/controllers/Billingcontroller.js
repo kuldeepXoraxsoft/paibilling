@@ -1094,7 +1094,7 @@ exports.searchInvoicesByAccountName = async (req, res) => {
           [Op.iLike]: `%${rawSearch}%`,
         },
       },
-      attributes: ["customerCode", "vendorCode", "gatewayId"],
+      attributes: ["customerCode", "vendorCode"],
       raw: true,
     });
 

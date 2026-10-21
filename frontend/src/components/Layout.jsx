@@ -174,10 +174,6 @@ const SidebarContent = ({ onClose }) => {
   const { notifications, unreadCount, loading: loadingNotifications, refresh } = useNotifications();
   const [isLoggingOut, setIsLoggingOut] = useState(false);
 
-  console.log("Sidebar user:", user);
-console.log("Sidebar role:", user?.role);
-console.log("Sidebar role type:", typeof user?.role);
-
 const userRole =
   typeof user?.role === "string"
     ? user.role.trim().toLowerCase()
@@ -280,10 +276,10 @@ const userRole =
           <Menu placement="top-start">
             <MenuButton as={Box} display="flex" alignItems="center" gap={3} flex={1} minW={0}>
               <HStack spacing={3}>
-                <Avatar size="xs" name={user?.email || "Admin User"} color="white" bg="blue.300" />
+                <Avatar size="xs" name={user?.firstName} color="white" bg="blue.300" />
                 <Box flex={2} minW={0}>
                   <Text fontWeight="medium" fontSize="sm" noOfLines={1}>{user?.firstName} {user?.lastName}</Text>
-                  <Badge fontSize="xs" colorScheme="blue" border={"1px solid"} borderColor={"blue.400"} px={"8px"} borderRadius = "full" textTransform="capitalize">{user?.role}</Badge>
+                  <Badge fontSize="xs" colorScheme="blue" border={"1px solid"} bg={"green.700"} borderColor={"green.700"} px={"8px"} color={"white"} borderRadius = "full" textTransform="capitalize">{user?.role}</Badge>
                 </Box>
               </HStack>
             </MenuButton>
@@ -545,9 +541,9 @@ const MobileBottomNav = () => {
 
               {/* User info card */}
               <Flex align="center" gap={3} px={3} py={2.5} borderRadius="xl" bg="gray.50" mb={1}>
-                <Avatar size="sm" name={user?.email || "User"} bg="green.700" color="white" />
+                <Avatar size="sm" name={user?.firstName} bg="green.700" color="white" />
                 <Box flex={1} minW={0}>
-                  <Text fontWeight="600" fontSize="sm" noOfLines={1} color="gray.800">{user?.email}</Text>
+                  <Text fontWeight="600" fontSize="sm" noOfLines={1} color="gray.800">{user?.firstName} {user?.lastName}</Text>
                   <Text fontSize="11px" color="gray.500" textTransform="capitalize">{user?.role}</Text>
                 </Box>
               </Flex>

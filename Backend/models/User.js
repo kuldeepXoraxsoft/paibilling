@@ -36,6 +36,14 @@ const User = sequelize.define('User', {
     defaultValue: 0,
     comment: 'Increment to invalidate all issued JWT access/refresh tokens for this user'
   },
+  passwordResetToken: {
+    type: DataTypes.STRING,
+    allowNull: true,
+  },
+  passwordResetExpires: {
+    type: DataTypes.DATE,
+    allowNull: true,
+  },
 });
 
 module.exports = User;

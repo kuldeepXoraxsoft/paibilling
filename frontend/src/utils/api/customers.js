@@ -88,6 +88,10 @@ export const deleteCustomer = async (id) => {
   }
 };
 
+
+//
+//   Documents
+//
 export const uploadAccountDocument = async (accountId, { title, file }) => {
   try {
     const formData = new FormData();

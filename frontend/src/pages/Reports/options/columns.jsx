@@ -32,8 +32,8 @@ const FailedCell = (_, row) => formatNumber((row.attempts || 0) - (row.completed
 
 export const buildHourlyColumns = () => [
   { key: "hour", header: "Hours", minWidth: "50px" },
-  { key: "attempts", header: "Attempts", isNumeric: true, minWidth: "80px", render: (value) => formatNumber(value) },
-  { key: "completed", header: "Completed", isNumeric: true, minWidth: "80px", render: (value) => formatNumber(value) },
+  { key: "attempts", header: "Attempts", isNumeric: true, sortable: true, minWidth: "80px", render: (value) => formatNumber(value) },
+  { key: "completed", header: "Completed", isNumeric: true, minWidth: "80px", sortable: true, render: (value) => formatNumber(value) },
   { key: "failed", header: "Failed", isNumeric: true, minWidth: "80px", render: FailedCell },
   {
     key: "asr", header: "ASR", isNumeric: true, minWidth: "50px",
