@@ -35,7 +35,7 @@ const T = {
   shadow:   "0 1px 2px rgba(15,23,42,0.04), 0 10px 28px -16px rgba(15,23,42,0.14)",
 };
 
-// ─── Helpers ──────────────────────────────────────────────────────────────────
+// ─── Helpers ──────────
 
 const formatDuration = (seconds) => {
   const n = Number(seconds) || 0;
