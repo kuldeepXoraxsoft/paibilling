@@ -21,7 +21,7 @@ import useNotify from "../../utils/notify";
 import { fetchMissingGateways } from "../../utils/api";
 import DataTable from "../../components/DataTable";
 
-// ─── Visual tokens (kept consistent with the rest of the dashboard) ─────────
+// ─── Visual tokens (kept consistent with the rest of the dashboard) ──
 const T = {
   card:     "#FFFFFF",
   border:   "#E6E8F0",
