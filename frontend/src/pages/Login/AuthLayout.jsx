@@ -1,11 +1,29 @@
-import React from "react";
-import { Box, Center, Flex, Image, Text } from "@chakra-ui/react";
+import React, { useState } from "react";
+import {
+  Box,
+  Button,
+  Center,
+  Flex,
+  FormControl,
+  FormErrorMessage,
+  FormHelperText,
+  FormLabel,
+  Icon,
+  Image,
+  InputGroup,
+  InputRightElement,
+  SlideFade,
+  Text,
+  usePrefersReducedMotion,
+} from "@chakra-ui/react";
+import { FaExclamationTriangle, FaEye, FaEyeSlash, FaLock } from "react-icons/fa";
+
+import { MemoizedInput as Input } from "../../components/memoizedinput/memoizedinput";
 
 export const PRIMARY_BLUE = "#3182CE";
 export const PRIMARY_BLUE_HOVER = "#2B6CB0";
 export const PRIMARY_BLUE_ACTIVE = "#2C5282";
 
-// Same input look as LoginPage
 export const inputStyles = (hasError) => ({
   h: "44px",
   bg: "white",
@@ -26,7 +44,6 @@ export const inputStyles = (hasError) => ({
   transition: "all 0.15s",
 });
 
-// Same primary button look as LoginPage
 export const primaryButtonProps = {
   width: "full",
   h: "44px",
@@ -36,13 +53,127 @@ export const primaryButtonProps = {
   fontSize: "sm",
   fontWeight: "500",
   boxShadow: "sm",
-  _hover: { bg: PRIMARY_BLUE_HOVER },
+  _hover: { bg: PRIMARY_BLUE_HOVER, _disabled: { bg: PRIMARY_BLUE } },
   _active: { bg: PRIMARY_BLUE_ACTIVE },
   _focus: { outline: "none", boxShadow: "0 0 0 2px rgba(49,130,206,0.25)" },
   _disabled: { opacity: 0.6, cursor: "not-allowed" },
   transition: "all 0.15s",
 };
 
+/* ---------- Shared field: label + icon + input + error/warning ---------- */
+export const AuthField = React.forwardRef(
+  ({ label, icon, error, touched, rightElement, warning, value, ...inputProps }, ref) => {
+    const invalid = !!touched && !!error;
+
+    return (
+      <FormControl isRequired isInvalid={invalid}>
+        <FormLabel mb={2} fontSize="sm" fontWeight="500" color={PRIMARY_BLUE}>
+          {label}
+        </FormLabel>
+
+        <InputGroup>
+          <Icon
+            as={icon}
+            position="absolute"
+            left="14px"
+            top="50%"
+            transform="translateY(-50%)"
+            zIndex={2}
+            boxSize={4}
+            color={value ? PRIMARY_BLUE : "gray.400"}
+            pointerEvents="none"
+          />
+          <Input
+            ref={ref}
+            value={value}
+            pl="40px"
+            pr={rightElement ? "44px" : "12px"}
+            aria-invalid={invalid}
+            {...inputStyles(invalid)}
+            {...inputProps}
+          />
+          {rightElement}
+        </InputGroup>
+
+        <FormErrorMessage mt={1.5} fontSize="xs">
+          {error}
+        </FormErrorMessage>
+
+        {warning && !invalid && (
+          <FormHelperText
+            mt={1.5}
+            fontSize="xs"
+            color="orange.500"
+            display="flex"
+            alignItems="center"
+            gap={1.5}
+            role="status"
+          >
+            <Icon as={FaExclamationTriangle} boxSize={3} /> {warning}
+          </FormHelperText>
+        )}
+      </FormControl>
+    );
+  }
+);
+AuthField.displayName = "AuthField";
+
+/* ---------- Password field: eye toggle + Caps Lock warning ---------- */
+export const PasswordField = React.forwardRef(({ onBlur, ...props }, ref) => {
+  const [show, setShow] = useState(false);
+  const [capsOn, setCapsOn] = useState(false);
+
+  const checkCaps = (e) => setCapsOn(!!e.getModifierState?.("CapsLock"));
+
+  return (
+    <AuthField
+      ref={ref}
+      icon={FaLock}
+      type={show ? "text" : "password"}
+      onKeyDown={checkCaps}
+      onKeyUp={checkCaps}
+      onBlur={(e) => {
+        setCapsOn(false);
+        onBlur?.(e);
+      }}
+      warning={capsOn ? "Caps Lock is on" : null}
+      rightElement={
+        <InputRightElement h="44px" width="44px">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            aria-label={show ? "Hide password" : "Show password"}
+            onClick={() => setShow((v) => !v)}
+            color="gray.400"
+            _hover={{ bg: "transparent", color: PRIMARY_BLUE }}
+            _active={{ bg: "transparent" }}
+          >
+            <Icon as={show ? FaEyeSlash : FaEye} boxSize={4} />
+          </Button>
+        </InputRightElement>
+      }
+      {...props}
+    />
+  );
+});
+PasswordField.displayName = "PasswordField";
+
+/* ---------- Round status icon for success / error screens ---------- */
+export const StatusIcon = ({ icon, colorScheme = "green" }) => (
+  <Center
+    mx="auto"
+    mb={5}
+    boxSize="56px"
+    borderRadius="full"
+    bg={`${colorScheme}.50`}
+    color={`${colorScheme}.500`}
+  >
+    <Icon as={icon} boxSize={6} />
+  </Center>
+);
+
+/* ---------- Static brand pieces (memoized) ---------- */
 const BrandPanel = React.memo(() => (
   <Box
     display={{ base: "none", lg: "flex" }}
@@ -56,15 +187,7 @@ const BrandPanel = React.memo(() => (
       inset={0}
       backgroundImage="radial-gradient(circle at top right, rgba(49,130,206,0.16), transparent 35%), radial-gradient(circle at bottom left, rgba(148,163,184,0.08), transparent 30%)"
     />
-    <Flex
-      position="relative"
-      zIndex={1}
-      direction="column"
-      width="100%"
-      minH="100vh"
-      p={10}
-      gap={8}
-    >
+    <Flex position="relative" zIndex={1} direction="column" width="100%" minH="100dvh" p={10} gap={8}>
       <Flex align="center" gap={3}>
         <Image
           src="/Cyvora.png"
@@ -107,7 +230,7 @@ const BrandPanel = React.memo(() => (
           <Image
             src="/login-showcase.png"
             alt="Cyvora dashboard, invoicing, SOA and account exposure preview"
-            maxH="calc(100vh - 340px)"
+            maxH="calc(100dvh - 340px)"
             maxW="100%"
             objectFit="contain"
             loading="eager"
@@ -119,60 +242,64 @@ const BrandPanel = React.memo(() => (
     </Flex>
   </Box>
 ));
+BrandPanel.displayName = "BrandPanel";
 
 const MobileLogo = React.memo(() => (
-  <Flex
-    display={{ base: "flex", lg: "none" }}
-    mb={10}
-    align="center"
-    justify="center"
-    gap={3}
-  >
-    <Image src="/Cyvora.png" alt="Cyvora LLC" height="52px" width="auto" maxW="200px" objectFit="contain" />
+  <Flex display={{ base: "flex", lg: "none" }} mb={8} align="center" justify="center" gap={3}>
+    <Image src="/Cyvora.png" alt="Cyvora LLC" height="48px" width="auto" maxW="200px" objectFit="contain" />
     <Text fontSize="lg" fontWeight="600" color={PRIMARY_BLUE}>
       Cyvora LLC
     </Text>
   </Flex>
 ));
+MobileLogo.displayName = "MobileLogo";
 
-const AuthLayout = ({ title, subtitle, children }) => (
-  <Box minH="100vh" bg="gray.50">
-    <Flex minH="100vh">
-      <BrandPanel />
+/* ---------- Layout ---------- */
+const AuthLayout = ({ title, subtitle, icon, children }) => {
+  const reduceMotion = usePrefersReducedMotion();
 
-      <Center flex="1" px={{ base: 5, sm: 8 }} py={10}>
-        <Box width="100%" maxW="440px">
-          <MobileLogo />
+  return (
+    <Box minH="100dvh" bg="gray.50">
+      <Flex minH="100dvh">
+        <BrandPanel />
 
-          <Box
-            bg="white"
-            border="1px solid"
-            borderColor="gray.200"
-            borderRadius="2xl"
-            p={{ base: 7, sm: 9 }}
-            boxShadow="sm"
-          >
-            <Box mb={8} textAlign="center">
-              <Text fontSize="2xl" fontWeight="700" letterSpacing="-0.025em" color={PRIMARY_BLUE}>
-                {title}
-              </Text>
-              {subtitle && (
-                <Text mt={1} fontSize="sm" lineHeight="1.6" color="gray.400">
-                  {subtitle}
-                </Text>
-              )}
-            </Box>
+        <Center flex="1" px={{ base: 5, sm: 8 }} py={10}>
+          <Box width="100%" maxW="440px">
+            <MobileLogo />
 
-            {children}
+            <SlideFade in offsetY={reduceMotion ? 0 : "12px"} transition={{ enter: { duration: 0.25 } }}>
+              <Box
+                bg="white"
+                border="1px solid"
+                borderColor="gray.200"
+                borderRadius="2xl"
+                p={{ base: 6, sm: 9 }}
+                boxShadow="sm"
+              >
+                <Box mb={8} textAlign="center">
+                  {icon}
+                  <Text as="h1" fontSize="2xl" fontWeight="700" letterSpacing="-0.025em" color={PRIMARY_BLUE}>
+                    {title}
+                  </Text>
+                  {subtitle && (
+                    <Text mt={1} fontSize="sm" lineHeight="1.6" color="gray.500">
+                      {subtitle}
+                    </Text>
+                  )}
+                </Box>
+
+                {children}
+              </Box>
+            </SlideFade>
+
+            <Text mt={6} textAlign="center" fontSize="xs" color="gray.400">
+              &copy; {new Date().getFullYear()} Cyvora LLC &middot; Secure access to your billing and operations platform
+            </Text>
           </Box>
-
-          <Text mt={6} textAlign="center" fontSize="xs" color="gray.400">
-            Secure access to your Cyvora billing and operations platform
-          </Text>
-        </Box>
-      </Center>
-    </Flex>
-  </Box>
-);
+        </Center>
+      </Flex>
+    </Box>
+  );
+};
 
 export default AuthLayout;
