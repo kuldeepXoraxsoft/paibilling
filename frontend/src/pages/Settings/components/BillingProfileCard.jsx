@@ -25,10 +25,15 @@ import {
 import {
   updateBillingClassProfile,
   deleteBillingClassProfile,
+  uploadBillingClassLogo,
+  deleteBillingClassLogo,
 } from "../../../utils/api";
 import ConfirmDialog from "../../../components/modals/ConfirmDialog";
+import LogoUploader from "../../../components/ui/Logouploader";
 import { CARD_PROPS, FORM_LABEL_PROPS, INPUT_PROPS } from "../Constants";
 import { normalizeBillingProfile } from "../Helpers";
+
+const EMPTY_LOGO_DRAFT = { file: null, removed: false, preview: "" };
 
 const BillingProfileCard = ({ profile, onSaved, profiles = [] }) => {
   const notify = useNotify();
@@ -39,6 +44,8 @@ const BillingProfileCard = ({ profile, onSaved, profiles = [] }) => {
   const [reassignTo, setReassignTo] = useState("");
   const [reassignAccountCount, setReassignAccountCount] = useState(0);
   const [local, setLocal] = useState(() => normalizeBillingProfile(profile));
+  const [logoDraft, setLogoDraft] = useState(EMPTY_LOGO_DRAFT);
+  const logoValue = logoDraft.file ? logoDraft.preview : logoDraft.removed ? "" : local.logoUrl;
 
   useEffect(() => {
     if (isEditing) return;
@@ -57,8 +64,13 @@ const BillingProfileCard = ({ profile, onSaved, profiles = [] }) => {
     };
     // Do not send footerText from the UI; footer is hardcoded server-side
     if (payload.footerText !== undefined) delete payload.footerText;
+    // logoUrl is read-only; the logo itself goes through the upload endpoint below
+    delete payload.logoUrl;
     try {
       await updateBillingClassProfile(local.tag, payload);
+      if (logoDraft.file) await uploadBillingClassLogo(local.tag, logoDraft.file);
+      else if (logoDraft.removed) await deleteBillingClassLogo(local.tag);
+      setLogoDraft(EMPTY_LOGO_DRAFT);
       notify({ title: "Billing settings saved", status: "success" });
       setIsEditing(false);
       if (typeof onSaved === "function") onSaved();
@@ -69,6 +81,7 @@ const BillingProfileCard = ({ profile, onSaved, profiles = [] }) => {
 
   const handleCancel = () => {
     setLocal(normalizeBillingProfile(profile));
+    setLogoDraft(EMPTY_LOGO_DRAFT);
     setIsEditing(false);
   };
 
@@ -221,7 +234,7 @@ const BillingProfileCard = ({ profile, onSaved, profiles = [] }) => {
           </HStack>
         </HStack>
 
-        <Grid templateColumns={{ base: "1fr", md: "1fr 1fr" }} gap={3}>
+        <Grid templateColumns={{ base: "1fr", md: "1fr 1fr 1fr 1fr" }} gap={3}>
           <FormControl>
             <FormLabel {...FORM_LABEL_PROPS}>Billing Class Name</FormLabel>
             <Input
@@ -274,6 +287,17 @@ const BillingProfileCard = ({ profile, onSaved, profiles = [] }) => {
                 setLocal((p) => ({ ...p, addressLines: e.target.value }))
               }
               isDisabled={!isEditing}
+            />
+          </FormControl>
+
+          <FormControl gridColumn={{ base: "span 1", md: "span 2" }}>
+            <FormLabel {...FORM_LABEL_PROPS}>Logo</FormLabel>
+            <LogoUploader
+              value={logoValue}
+              isDisabled={!isEditing}
+              onChange={(preview, file) =>
+                setLogoDraft({ file: file || null, removed: !preview && !file, preview: preview || "" })
+              }
             />
           </FormControl>
 

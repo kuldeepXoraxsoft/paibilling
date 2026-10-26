@@ -53,7 +53,6 @@ import {
 } from "../utils/api";
 import { MemoizedSearchSelect as SearchSelect } from "../components/memoizedinput/memoizedinput";
 import DateRangePicker from "../components/formats/DateRangepicker";
-import PageNavBar from "../components/PageNavBar";
 import DataTable from "../components/DataTable";
 import ActionButton from "../components/Button";
 
@@ -852,12 +851,12 @@ const clearFilter = useCallback(() => {
 
   // ─────────────────────────────────────────────────────────────────────────────
   return (
-    <Box bg="gray.50" minH="100vh">
-      <PageNavBar
+    <Box bg="gray.50" minH="80vh">
+      {/* <PageNavBar
         title="Statement of Account"
         description="Invoices and payments by account role — compare receivable vs payable position"
         mb={5}
-      />
+      /> */}
  
             {/* ── Filter bar ──────────────────────────────────────────────────── */}
             <Card

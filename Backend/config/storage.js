@@ -7,6 +7,9 @@ const vendorInvoiceDirName = process.env.VENDOR_INVOICE_UPLOAD_DIR;
 const vendorInvoiceUploadDir = path.resolve(storageRoot, vendorInvoiceDirName);
 const accountDocumentDirName = process.env.ACCOUNT_DOCUMENT_UPLOAD_DIR;
 const accountDocumentUploadDir = path.resolve(storageRoot, accountDocumentDirName);
+// Company / billing-class logos -> Backend/<LOCAL_STORAGE_ROOT>/branding (override with BRANDING_UPLOAD_DIR)
+const brandingDirName = process.env.BRANDING_UPLOAD_DIR || 'branding';
+const brandingUploadDir = path.resolve(storageRoot, brandingDirName);
 
 const ensureDirSync = (dirPath) => {
   if (!fs.existsSync(dirPath)) {
@@ -43,6 +46,7 @@ module.exports = {
   storageRoot,
   vendorInvoiceUploadDir,
   accountDocumentUploadDir,
+  brandingUploadDir,
   ensureDirSync,
   normalizeStoredPath,
   toStoredRelativePath,

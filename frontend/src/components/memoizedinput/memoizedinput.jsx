@@ -12,6 +12,7 @@ import {
   FormErrorMessage,
   FormLabel,
   Input,
+  Portal,
   Select,
   Text
 } from '@chakra-ui/react' // Npm: Chakra UI components.
@@ -82,6 +83,7 @@ const MemoizedInputBase = React.forwardRef(({
   if (!shouldWrap && !isMultiple) {
     return (
       <Input
+        ref={ref}
         style={{ 'boxShadow': isInvalid ? '0 0 0 1.5px #EE5D50' : void 0, color, 'border': 'none' }}
         placeholder={placeholder}
         _placeholder={{ 'color': color ?? '#837d7d' }}
@@ -166,6 +168,7 @@ const MemoizedInputBase = React.forwardRef(({
             )  : (
             <Flex w='inherit' position='relative'>
               <Input
+                ref={ref}
                 style={{ 'boxShadow': isInvalid ? '0 0 0 1.5px #EE5D50' : void 0, color, 'border': 'none' }}
                 placeholder={placeholder}
                 _placeholder={{ 'color': color ?? '#000' }}
@@ -218,6 +221,7 @@ const MemoizedSelectBase = React.forwardRef(({
 
   const selectNode = (
     <Select
+      ref={ref}
       className={isInvalid ? 'inputInvalid' : void 0}
       style={{ 'boxShadow': isInvalid ? '0 0 0 1.5px #EE5D50' : void 0, 'border': 'none' }}
       value={controlledValue}
@@ -270,7 +274,7 @@ const MemoizedSelectBase = React.forwardRef(({
     <Flex w='inherit' alignItems='center' className='memoizedInput' style={containerStyle} direction='column' borderRadius={12}>
       <FormControl position='relative' w='inherit' isRequired={isRequired} isInvalid={isInvalid}>
         {label ? <FormLabel w='inherit' display='flex' color={labelColor}><Text fontWeight={500}>{label}</Text></FormLabel> : void 0}
-        <Flex w='inherit' position='relative' key={controlledValue}>
+        <Flex w='inherit' position='relative'>
           {selectNode}
           {icon ? icon : void 0}
         </Flex>
@@ -281,6 +285,28 @@ const MemoizedSelectBase = React.forwardRef(({
 })
 MemoizedSelectBase.displayName = 'MemoizedSelectBase'
 
+const MENU_MAX_HEIGHT = 260
+const MENU_MIN_WIDTH = 240
+const MENU_GAP = 6
+const MENU_EDGE = 8
+
+/*
+ * MemoizedSearchSelect
+ *
+ *  data           text shown in the box (the committed selection, or the search text if the
+ *                 parent keeps it via onChange).
+ *  options        array of strings.
+ *  onSelect(e)    e.target.value = chosen label, or "" when the user clears the box.
+ *  onChange(e)    every keystroke. Also called with "" when the user clears the box,
+ *                 so a parent that stores the search text is reset too.
+ *  revertOnBlur   when the user typed something but never picked an option, put the box back to
+ *                 `data` on blur / Escape / Tab (use when `data` is derived from a real selection).
+ *  filterLocally  false = options are already filtered by the server, show them as they are.
+ *
+ * The menu is rendered in a portal with position: fixed, so it is never clipped by an
+ * ancestor with overflow:hidden (cards, tables) and always sits above page content.
+ * Inside a modal it stays in place (a portal would break the modal's scroll-lock).
+ */
 const MemoizedSearchSelectBase = React.forwardRef(({
   name,
   label,
@@ -298,229 +324,317 @@ const MemoizedSearchSelectBase = React.forwardRef(({
   data,
   bg = 'gray.100',
   options = [],
+  revertOnBlur = false,
+  filterLocally = true,
   ...props
 }, ref) => {
-  // Hook assignment.
-  const [selectedOption, setSelectedOption] = React.useState('')
-  const [search, setSearch] = React.useState([])
-  const [value, setValue] = React.useState(data)
- const [highlightedIndex, setHighlightedIndex] = React.useState(-1);
+  const [value, setValue] = React.useState(data ?? '')
+  // true while the user is typing a search term; false when `value` is a committed selection.
+  // Only a typed term filters the list, so re-opening after a selection shows ALL options.
+  const [isTyping, setIsTyping] = React.useState(false)
   const [isOpen, setIsOpen] = React.useState(false)
+  const [highlightedIndex, setHighlightedIndex] = React.useState(-1)
+  const [menuPos, setMenuPos] = React.useState(null)
+  const [inPlace, setInPlace] = React.useState(false)
+
   const wrapperRef = React.useRef(null)
-const itemRefs = React.useRef([]);
-  const filterOptions = React.useCallback((items, term) => {
-    const normalizedTerm = String(term ?? '').trim().toLowerCase()
-    // No term typed yet → show the full loaded list, not an empty one.
-    if (!normalizedTerm) return items || []
+  const anchorRef = React.useRef(null)
+  const listRef = React.useRef(null)
+  const inputRef = React.useRef(null)
+  const itemRefs = React.useRef([])
+  const valueRef = React.useRef(value)
+  valueRef.current = value
+  const committedRef = React.useRef(data ?? '')
 
-    return (items || []).filter((item) => String(item).toLowerCase().includes(normalizedTerm))
-  }, [])
+  const setInputRef = React.useCallback((node) => {
+    inputRef.current = node
+    if (typeof ref === 'function') ref(node)
+    else if (ref) ref.current = node
+  }, [ref])
 
-  // Event handler.
+  // Parent changed `data`. An echo of what the user just typed must not reset the typing state.
   React.useEffect(() => {
-    setSelectedOption('')
-  }, [value])
-  React.useEffect(() => {
-    setValue(data)
+    const next = data ?? ''
+    committedRef.current = next
+    if (next !== valueRef.current) {
+      setValue(next)
+      setIsTyping(false)
+    }
   }, [data])
-  React.useEffect(() => {
-    setSearch(filterOptions(options, value))
-  }, [options, value, filterOptions])
-  React.useEffect(() => {
-    const handleClickOutside = (event) => {
-      if (wrapperRef.current && !wrapperRef.current.contains(event.target)) {
-        setIsOpen(false)
-      }
-    }
 
-    document.addEventListener('mousedown', handleClickOutside)
-    return () => document.removeEventListener('mousedown', handleClickOutside)
+  const search = React.useMemo(() => {
+    const list = Array.isArray(options) ? options : []
+    const term = isTyping ? String(value ?? '').trim().toLowerCase() : ''
+    if (!filterLocally || !term) return list
+    return list.filter((item) => String(item).toLowerCase().includes(term))
+  }, [options, value, isTyping, filterLocally])
+
+  const closeMenu = React.useCallback(() => {
+    setIsOpen(false)
+    setHighlightedIndex(-1)
+    if (revertOnBlur && isTyping) {
+      setValue(committedRef.current)
+      setIsTyping(false)
+    }
+  }, [revertOnBlur, isTyping])
+
+  const closeMenuRef = React.useRef(closeMenu)
+  closeMenuRef.current = closeMenu
+
+  const commit = (item) => {
+    setValue(item)
+    setIsTyping(false)
+    setIsOpen(false)
+    setHighlightedIndex(-1)
+    onSelect?.({ target: { value: item, name } })
+  }
+
+  const clear = () => {
+    setValue('')
+    setIsTyping(false)
+    setHighlightedIndex(-1)
+    // Reset the parent's search text AND its selection (previously only onSelect fired,
+    // so a parent keeping the text in onChange stayed filtered by the old term).
+    onChange?.({ target: { value: '', name } })
+    onSelect?.({ target: { value: '', name } })
+    inputRef.current?.focus()
+    setIsOpen(true)
+  }
+
+  // Close on outside mousedown. The portal menu is NOT inside wrapperRef, so check it too,
+  // otherwise mousedown on an item would close the menu before its click registers.
+  React.useEffect(() => {
+    if (!isOpen) return undefined
+    const handle = (event) => {
+      const t = event.target
+      if (wrapperRef.current?.contains(t) || listRef.current?.contains(t)) return
+      closeMenuRef.current()
+    }
+    document.addEventListener('mousedown', handle)
+    document.addEventListener('touchstart', handle)
+    return () => {
+      document.removeEventListener('mousedown', handle)
+      document.removeEventListener('touchstart', handle)
+    }
+  }, [isOpen])
+
+  React.useEffect(() => {
+    if (disabled && isOpen) closeMenuRef.current()
+  }, [disabled, isOpen])
+
+  // Decide where the menu lives each time it opens.
+  React.useLayoutEffect(() => {
+    if (isOpen) setInPlace(Boolean(anchorRef.current?.closest('[role="dialog"]')))
+  }, [isOpen])
+
+  const updateMenuPos = React.useCallback(() => {
+    const el = anchorRef.current
+    if (!el) return
+    const r = el.getBoundingClientRect()
+    if (r.bottom < 0 || r.top > window.innerHeight) {
+      closeMenuRef.current() // input scrolled out of view
+      return
+    }
+    const vw = window.innerWidth
+    const vh = window.innerHeight
+    const width = Math.min(Math.max(r.width, MENU_MIN_WIDTH), vw - MENU_EDGE * 2)
+    const left = Math.min(Math.max(r.left, MENU_EDGE), vw - width - MENU_EDGE)
+    const below = vh - r.bottom - MENU_GAP - MENU_EDGE
+    const above = r.top - MENU_GAP - MENU_EDGE
+    const openUp = below < 180 && above > below
+    setMenuPos({
+      left,
+      width,
+      maxHeight: Math.max(120, Math.min(MENU_MAX_HEIGHT, openUp ? above : below)),
+      ...(openUp ? { bottom: vh - r.top + MENU_GAP } : { top: r.bottom + MENU_GAP })
+    })
   }, [])
-  React.useEffect(() => {
 
-    if (
-        highlightedIndex >= 0 &&
-        itemRefs.current[highlightedIndex]
-    ) {
-
-        itemRefs.current[
-            highlightedIndex
-        ].scrollIntoView({
-            block: "nearest"
-        });
-
+  React.useLayoutEffect(() => {
+    if (!isOpen || inPlace) return undefined
+    updateMenuPos()
+    window.addEventListener('resize', updateMenuPos)
+    window.addEventListener('scroll', updateMenuPos, true) // capture: any scrolling ancestor
+    return () => {
+      window.removeEventListener('resize', updateMenuPos)
+      window.removeEventListener('scroll', updateMenuPos, true)
     }
+  }, [isOpen, inPlace, updateMenuPos])
 
-}, [highlightedIndex]);
+  // Keep the highlighted row inside the visible part of the list.
+  React.useEffect(() => {
+    if (highlightedIndex >= 0) itemRefs.current[highlightedIndex]?.scrollIntoView({ block: 'nearest' })
+  }, [highlightedIndex])
 
-  // Return component.
+  // The list changed under the highlight (typing / new options): drop it.
+  React.useEffect(() => {
+    setHighlightedIndex(-1)
+  }, [search])
+
+  const handleKeyDown = (e) => {
+    switch (e.key) {
+      case 'ArrowDown':
+        e.preventDefault()
+        if (!isOpen) { setIsOpen(true); return }
+        if (search.length) setHighlightedIndex((p) => (p < search.length - 1 ? p + 1 : 0))
+        break
+      case 'ArrowUp':
+        e.preventDefault()
+        if (!isOpen) { setIsOpen(true); return }
+        if (search.length) setHighlightedIndex((p) => (p > 0 ? p - 1 : search.length - 1))
+        break
+      case 'Enter':
+        if (isOpen && highlightedIndex >= 0 && highlightedIndex < search.length) {
+          e.preventDefault()
+          commit(search[highlightedIndex])
+        }
+        break
+      case 'Escape':
+        if (isOpen) { e.preventDefault(); closeMenu() }
+        break
+      case 'Tab':
+        if (isOpen) closeMenu()
+        break
+      default:
+        break
+    }
+  }
+
+  const showMenu = isOpen && !disabled && (search.length > 0 || isTyping)
+
+  const menuItems = search.length > 0 ? (
+    search.map((item, index) => {
+      const selected = !isTyping && String(item) === String(value)
+      const highlighted = highlightedIndex === index
+      return (
+        <Box key={`${item}-${index}`} ref={(el) => { itemRefs.current[index] = el }} role='option' aria-selected={selected}>
+          <Button
+            bg={highlighted ? 'blue.50' : selected ? 'gray.50' : 'transparent'}
+            color={highlighted || selected ? 'blue.600' : 'gray.600'}
+            fontSize='md'
+            height='100%'
+            minH='40px'
+            fontWeight={selected ? 600 : 500}
+            justifyContent='start'
+            textAlign='left'
+            whiteSpace='normal'
+            w='100%'
+            borderRadius={0}
+            onMouseEnter={() => setHighlightedIndex(index)}
+            onClick={() => commit(item)}
+            _hover={{ bg: 'gray.100', color: 'gray.500' }}
+            _active={{ bg: 'gray.100' }}>
+            {item}
+          </Button>
+        </Box>
+      )
+    })
+  ) : (
+    <Text px={4} py={3} fontSize='sm' color='gray.500'>No results found</Text>
+  )
+
+  const menuStyleProps = {
+    bg: 'white',
+    color: 'inherit',
+    border: '1px solid',
+    borderColor: 'gray.200',
+    borderRadius: '12px',
+    boxShadow: 'lg',
+    py: 2,
+    overflowY: 'auto',
+    overscrollBehavior: 'contain'
+  }
+
   return (
     <Flex w='inherit' className='memoizedInput' style={containerStyle} direction='column' ref={wrapperRef}>
       <FormControl w='inherit' isRequired={isRequired} color={color} isInvalid={isInvalid}>
         {label ? (<FormLabel w='inherit' color={labelColor}>{label}</FormLabel>) : void 0}
-        <Flex w='inherit' position='relative' align='center'>
+        <Flex w='inherit' position='relative' align='center' ref={anchorRef}>
           <Input
+            {...props}
+            ref={setInputRef}
             style={{ 'boxShadow': isInvalid ? '0 0 0 1.5px #EE5D50' : void 0, 'border': 'none' }}
             placeholder={placeholder}
             _placeholder={{ color }}
-            defaultValue={selectedOption}
             name={name}
             bg={bg}
-            pr='42px'
+            pr='64px'
             minH='20px'
-            h={"35px"}
+            h={'35px'}
             w='inherit'
             borderRadius='12px'
             disabled={disabled}
-            value={(selectedOption === null || selectedOption === undefined || selectedOption === '') ? value : selectedOption}
-            onFocus={() => setIsOpen(true)}
-            onClick={() => setIsOpen(true)}
-           onKeyDown={(e) => {
-
-                if (!isOpen)
-                    return;
-
-                switch (e.key) {
-
-                    case "ArrowDown":
-                        e.preventDefault();
-                        setHighlightedIndex((prev) =>
-                            prev < search.length - 1 ? prev + 1 : 0
-                        );
-                        break;
-
-                    case "ArrowUp":
-                        e.preventDefault();
-                        setHighlightedIndex((prev) =>
-                            prev > 0 ? prev - 1 : search.length - 1
-                        );
-                        break;
-
-                    case "Enter":
-
-                        if (highlightedIndex >= 0) {
-
-                            e.preventDefault();
-
-                            const item = search[highlightedIndex];
-
-                            setSelectedOption(item);
-                            setValue(item);
-                            setIsOpen(false);
-
-                            onSelect?.({
-                                target: {
-                                    value: item,
-                                    name
-                                }
-                            });
-                        }
-
-                        break;
-
-                    case "Escape":
-                        setIsOpen(false);
-                        break;
-
-                    default:
-                        break;
-                }
-
-            }}
-            onChange={i => {
-              const inputValue = i.target.value
-
-              // Update value.
-              setValue(inputValue)
-
-              // Update search.
-              setSearch(filterOptions(options, inputValue))
-
-              // Typing implies the user wants the (filtered) list open.
+            autoComplete='off'
+            role='combobox'
+            aria-expanded={showMenu}
+            aria-autocomplete='list'
+            value={value}
+            onFocus={() => !disabled && setIsOpen(true)}
+            onClick={() => !disabled && setIsOpen(true)}
+            onKeyDown={handleKeyDown}
+            onChange={(i) => {
+              setValue(i.target.value)
+              setIsTyping(true)
               setIsOpen(true)
-
-              // Call the onChange function.
+              setHighlightedIndex(-1)
               onChange?.(i)
             }}
-            {...props}
           />
-          <Flex
-              position="absolute"
-              right="10px"
-              align="center"
-              gap={1}
-          >
-              {(value || selectedOption) && (
-                  <Box
-                      cursor="pointer"
-                      color="gray.500"
-                      _hover={{ color: "red.500" }}
-                      onClick={() => {
-                          setValue("");
-                          setSelectedOption("");
-                          setSearch(options);
-                          setHighlightedIndex(-1);
-
-                          onSelect?.({
-                              target: {
-                                  name,
-                                  value: ""
-                              }
-                          });
-                      }}
-                  >
-                      <HiXMark size={18} />
-                  </Box>
-              )}
-
-              <HiMagnifyingGlassCircle
-                  size={22}
-                  color={iconColor}
-              />
+          <Flex position='absolute' right='10px' align='center' gap={1}>
+            {value && !disabled && (
+              <Box
+                as='button'
+                type='button'
+                aria-label='Clear selection'
+                cursor='pointer'
+                color='gray.500'
+                display='flex'
+                _hover={{ color: 'red.500' }}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={clear}>
+                <HiXMark size={18} />
+              </Box>
+            )}
+            <Box pointerEvents='none' display='flex'>
+              <HiMagnifyingGlassCircle size={22} color={iconColor} />
+            </Box>
           </Flex>
+
+          {showMenu && inPlace && (
+            <Box
+              ref={listRef}
+              role='listbox'
+              position='absolute'
+              top='calc(100% + 6px)'
+              left={0}
+              minW='100%'
+              maxH={`${MENU_MAX_HEIGHT}px`}
+              zIndex={1500}
+              onMouseDown={(e) => e.preventDefault()}
+              {...menuStyleProps}>
+              {menuItems}
+            </Box>
+          )}
         </Flex>
-        {
-          isOpen && 0 < search?.length ? (
-            <Flex className='searchSelectDropDown' flexDir='column' mt={2}>
-              {
-                search?.map((item, index) => (
-                  <Flex w='inherit' key={index} onClick={item.onClick}  ref={(el) => (itemRefs.current[index] = el)}>
-                    <Button
-                     bg={
-                          highlightedIndex === index
-                              ? "blue.50"
-                              : "transparent"
-                      }
-                      color={
-                          highlightedIndex === index
-                              ? "blue.600"
-                              : "gray.600"
-                      }
-                      fontSize='md'
-                      height='100%'
-                      minH='40px'
-                      fontWeight={500}
-                      justifyContent='start'
-                      w='inherit'
-                      borderRadius={0}
-                      onClick={() => {
-                        setSelectedOption(item)
-                        setValue(item)
-                        setIsOpen(false)
-                        onSelect?.({ 'target': { 'value': item, name } })
-                      }}
-                      _hover={{ 'bg': 'gray.100', 'color': 'gray.500' }}
-                      _active={{ 'bg': 'gray.100' }}>
-                      {item}
-                    </Button>
-                  </Flex>
-                ))
-              }
-            </Flex>
-          ) : void 0
-        }
+
+        {showMenu && !inPlace && menuPos && (
+          <Portal>
+            <Box
+              ref={listRef}
+              role='listbox'
+              position='fixed'
+              zIndex={2000}
+              style={menuPos}
+              onMouseDown={(e) => e.preventDefault()}
+              {...menuStyleProps}>
+              {menuItems}
+            </Box>
+          </Portal>
+        )}
+
+        {/* Must live inside FormControl, otherwise Chakra renders nothing. */}
+        {isInvalid && error ? (<FormErrorMessage>{error}</FormErrorMessage>) : void 0}
       </FormControl>
-      {isInvalid && error ? (<FormErrorMessage>{error}</FormErrorMessage>) : void 0}
     </Flex>
   )
 })
@@ -552,6 +666,8 @@ MemoizedInputBase.propTypes = {
   'labelColor': PropTypes.string
 }
 MemoizedSearchSelectBase.propTypes = {
+  'revertOnBlur': PropTypes.bool,
+  'filterLocally': PropTypes.bool,
   'name': PropTypes.string,
   'label': PropTypes.string,
   'placeholder': PropTypes.string,
@@ -600,4 +716,4 @@ const MemoizedSearchSelect = React.memo(MemoizedSearchSelectBase)
 /*
  * EXPORTS
  */
-export { MemoizedInput, MemoizedSelect, MemoizedSearchSelect }  
+export { MemoizedInput, MemoizedSelect, MemoizedSearchSelect }

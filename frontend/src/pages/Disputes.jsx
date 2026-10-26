@@ -27,7 +27,7 @@ import {
 } from "@chakra-ui/react";
 import useNotify from "../utils/notify";
 import { FiAlertTriangle, FiRefreshCw, FiSearch } from "react-icons/fi";
-import PageNavBar from "../components/PageNavBar";
+// import PageNavBar from "../components/PageNavBar";
 import DataTable from "../components/DataTable";
 import { MemoizedInput as Input } from "../components/memoizedinput/memoizedinput";
 import { fetchVendorInvoices } from "../utils/api";
@@ -204,11 +204,11 @@ export default function Disputes() {
 
   return (
     <Box>
-      <PageNavBar
+      {/* <PageNavBar
         title="Disputed Vendor Invoices"
         description="Vendor invoices marked as disputed or needing review"
         mb={6}
-      />
+      /> */}
 
      
 

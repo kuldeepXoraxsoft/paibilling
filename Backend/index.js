@@ -63,6 +63,7 @@ const vendorInvoiceRoutes  = require('./routes/vendorInvoices');
 const customerRatesRoutes  = require('./routes/customerRates');
 const vendorRatesRoutes    = require('./routes/vendorRates');   
 const settingsRoutes       = require('./routes/settings');
+const brandingRoutes       = require('./routes/branding');
 const notificationRoutes   = require('./routes/notifications');
 const authMiddleware       = require('./middleware/auth');
 const uploadCdr            = require('./api/upload-cdr');
@@ -70,7 +71,7 @@ const { MySQLCDRFetcher }  = require('./services/cdr-auto-fetch');
 const BillingScheduler     = require('./schedulers/BillingScheduler');
 const CDRRetentionService  = require('./services/cdr-retention-service');
 const NotificationRetentionService = require('./services/notification-retention-service');
-const { vendorInvoiceUploadDir, accountDocumentUploadDir, ensureDirSync } = require('./config/storage');
+const { vendorInvoiceUploadDir, accountDocumentUploadDir, brandingUploadDir, ensureDirSync } = require('./config/storage');
 
 // ── App setup ────────────────────────────────────────────────────────────────
 const app     = express();
@@ -106,6 +107,18 @@ app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 // ── Upload directories ───────────────────────────────────────────────────────
 ensureDirSync(vendorInvoiceUploadDir);
 ensureDirSync(accountDocumentUploadDir);
+ensureDirSync(brandingUploadDir);
+
+// ── Public logo files ────────────────────────────────────────────────────────
+// Must stay BEFORE the authenticated routes: an <img> tag can't send a Bearer token.
+// File names contain a content hash, so a new logo = a new URL = safe to cache for a year.
+app.use('/api/uploads/branding', express.static(brandingUploadDir, {
+  maxAge: '365d',
+  immutable: true,
+  index: false,
+  dotfiles: 'deny',
+  setHeaders: (res) => res.set('X-Content-Type-Options', 'nosniff'),
+}));
 
 // ── Routes ───────────────────────────────────────────────────────────────────
 app.use('/api/auth',            authRoutes);
@@ -122,6 +135,7 @@ app.use('/api/vendor-invoices', authMiddleware, vendorInvoiceRoutes);
 app.use('/api/customer-rates', authMiddleware, customerRatesRoutes);
 app.use('/api/vendor-rates',   authMiddleware, vendorRatesRoutes);
 app.use('/api/settings',        authMiddleware, settingsRoutes);
+app.use('/api/branding',        authMiddleware, brandingRoutes);
 app.use('/api/notifications',   authMiddleware, notificationRoutes);
 app.post('/api/upload-cdr',     authMiddleware, uploadCdr);
 

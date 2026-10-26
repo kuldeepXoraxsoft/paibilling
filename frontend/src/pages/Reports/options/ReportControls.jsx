@@ -183,6 +183,7 @@ const ReportControls = React.memo(({
                         })()
                   }
                   disabled={accountsLoading}
+                  revertOnBlur
                   options={[
                     "All accounts",
                     ...accounts.map((account) =>
@@ -232,6 +233,8 @@ const ReportControls = React.memo(({
                   placeholder={countryLoading ? "Searching…" : "Type to search country..."}
                   bg={T.field}
                   disabled={loading}
+                  revertOnBlur
+                  filterLocally={false} /* options already come filtered from the server */
                   data={selectedCountry === "all" ? "" : selectedCountryLabel}
                   options={[
                     "All Countries",

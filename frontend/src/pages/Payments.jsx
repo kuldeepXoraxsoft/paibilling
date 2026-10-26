@@ -16,7 +16,7 @@ import {
   MemoizedInput as Input,
   MemoizedSelect as Select,
 } from "../components/memoizedinput/memoizedinput";
-import PageNavBar from "../components/PageNavBar";
+// import PageNavBar from "../components/PageNavBar";
 import {
   FiDollarSign,
   FiSearch,
@@ -39,6 +39,7 @@ import {
 import { format } from "date-fns";
 import { formatDate } from "../utils/formatDate";
 import ActionButton from "../components/Button";
+import PageToolbar from "../components/ui/PageToolbar";
 
 const Payments = () => {
   const [payments, setPayments] = useState([]);
@@ -310,33 +311,18 @@ const Payments = () => {
   return (
     <Box>
       <VStack spacing={4} align="stretch">
-        <PageNavBar
+        {/* <PageNavBar
           title="Payment Records"
           description="Manage and track inbound and outbound payments"
           rightContent={
             <Flex gap={3}>
-              {/* <Button
-                leftIcon={<FiDownload />}
-                variant="solid"
-                size="sm"
-                colorScheme="green"
-                onClick={handleExport}
-                isDisabled={payments.length === 0}
-              >
-                Export
-              </Button>
-              <Button
-                leftIcon={<FiDollarSign />}
-                colorScheme="green"
-                size="sm"
-                onClick={handleOpenPaymentModal}
-              >
-                Record Payment
-              </Button> */}
-              <ActionButton color="purple" leftIcon={<FiPrinter/>} onClick={handleExport} disabled={payments.length === 0}>Download Sheet</ActionButton>
-              <ActionButton color="blue" leftIcon={<FiDollarSign/>} onClick={handleOpenPaymentModal}>Record Payment</ActionButton>
+             
             </Flex>
           }
+        /> */}
+        <PageToolbar
+        right={<> <ActionButton color="purple" leftIcon={<FiPrinter/>} onClick={handleExport} disabled={payments.length === 0}>Download Sheet</ActionButton>
+              <ActionButton color="blue" leftIcon={<FiDollarSign/>} onClick={handleOpenPaymentModal}>Record Payment</ActionButton></>}
         />
 
         {/* Filter Section */}

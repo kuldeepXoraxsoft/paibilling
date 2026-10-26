@@ -223,7 +223,7 @@ const DestinationMap = ({ destinations = [], loading = false, rangeLabel = "" })
 
                     <Box
                       mt="6px"
-                      ml="22px"
+                      ml="22px" 
                       h="4px"
                       borderRadius="full"
                       bg={ui.primarySoft}
@@ -233,7 +233,8 @@ const DestinationMap = ({ destinations = [], loading = false, rangeLabel = "" })
                         h="100%"
                         w={`${share}%`}
                         borderRadius="full"
-                        bg={ui.primary}
+                        // bg={ui.primary}
+                        bg={"blue.500"}
                       />
                     </Box>
                   </Box>

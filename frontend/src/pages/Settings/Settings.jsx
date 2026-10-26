@@ -7,9 +7,11 @@ import {
   getSettingsSections,
   updateSettingsSections,
   updateGlobalSettings,
+  uploadCompanyLogo,
+  deleteCompanyLogo,
 } from "../../utils/api";
 import { useNotifications } from "../../context/NotificationsContext";
-import PageNavBar from "../../components/PageNavBar";
+// import PageNavBar from "../../components/PageNavBar";
 import ActionButton from "../../components/Button";
 import LineTabs from "../../components/LineTabs";
 
@@ -22,6 +24,7 @@ import BillingSettingsTab from "./tabs/BillingSettingsTab";
 import CountryCodesTab from "./tabs/CountryCodesTab";
 import NotificationsTab from "./tabs/NotificationsTab";
 import EmailSettingsTab from "./tabs/EmailSettingsTab";
+import PageToolbar from "../../components/ui/PageToolbar";
 
 // ─── Loading fallback ─────────────────────────────────────────────────────────
 
@@ -36,6 +39,8 @@ const TabLoadingFallback = () => (
 
 // ─── Settings (root) ──────────────────────────────────────────────────────────
 
+const EMPTY_LOGO_DRAFT = { file: null, removed: false, preview: "" };
+
 const Settings = () => {
   const notify = useNotify();
 
@@ -44,6 +49,8 @@ const Settings = () => {
   const [loading, setLoading] = useState(true);
   const [sections, setSections] = useState(null);
   const [isDirty, setIsDirty] = useState(false);
+  // Pending company-logo change. Nothing is uploaded until "Save Settings" is clicked.
+  const [logoDraft, setLogoDraft] = useState(EMPTY_LOGO_DRAFT);
   const [activeTab, setActiveTab] = useState("general");
   // Track which tabs have been visited (for lazy mounting)
   const [visitedTabs, setVisitedTabs] = useState(new Set(["general"]));
@@ -129,6 +136,11 @@ const Settings = () => {
     setIsDirty(true);
   }, []);
 
+  const handleLogoChange = useCallback((preview, file) => {
+    setLogoDraft({ file: file || null, removed: !preview && !file, preview: preview || "" });
+    setIsDirty(true);
+  }, []);
+
   const handleTabChange = (id) => {
     setActiveTab(id);
     setVisitedTabs((prev) => new Set([...prev, id]));
@@ -167,6 +179,12 @@ const Settings = () => {
     };
     setSaving(true);
     try {
+      // Logo goes first (multipart upload). The "settings-updated" event fired below
+      // then makes the sidebar refetch /branding, so it picks up the new logo + name together.
+      if (logoDraft.file) await uploadCompanyLogo(logoDraft.file);
+      else if (logoDraft.removed) await deleteCompanyLogo();
+      if (logoDraft.file || logoDraft.removed) setLogoDraft(EMPTY_LOGO_DRAFT);
+
       // If server supports sections, send grouped payload
       if (sections) {
         const nextSections = {
@@ -273,12 +291,17 @@ const Settings = () => {
 
   return (
     <VStack spacing={0} align="stretch">
-      <PageNavBar
+      {/* <PageNavBar
         title="Settings"
         description="Project-wide controls for CDR retention, notifications, and system defaults."
         rightContent={
           <HStack spacing={3}>
-            {isDirty && (
+           
+          </HStack>
+        }
+      /> */}
+     <PageToolbar
+      right={ isDirty && (
               <ActionButton
                 color="blue"
                 leftIcon={<FiSave />}
@@ -290,10 +313,7 @@ const Settings = () => {
                 Save Settings
               </ActionButton>
             )}
-          </HStack>
-        }
-      />
-
+     />
       <LineTabs
         tabs={buildTabsFromSections(sections) || DEFAULT_TABS}
         activeTab={activeTab}
@@ -306,7 +326,12 @@ const Settings = () => {
           {loading ? (
             <TabLoadingFallback />
           ) : (
-            <GeneralTab settings={settings} updateSetting={updateSetting} />
+            <GeneralTab
+              settings={settings}
+              updateSetting={updateSetting}
+              logoDraft={logoDraft}
+              onLogoChange={handleLogoChange}
+            />
           )}
         </Box>
 

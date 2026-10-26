@@ -39,7 +39,7 @@ import {
   FiAlertCircle,
   FiX,
 } from "react-icons/fi";
-import PageNavBar from "../components/PageNavBar";
+// import PageNavBar from "../components/PageNavBar";
 import { downloadCDRCSV, fetchReportAccounts } from "../utils/api";
 import { fromDateTimeUtcInput, toDateTimeUtcInput } from "../utils/dateInput";
 import ActionButton from "../components/Button";
@@ -275,10 +275,10 @@ const AdminCDRDownload = () => {
   return (
     <Box minH="calc(100vh - 2rem)">
       <VStack spacing={6} align="stretch">
-        <PageNavBar
+        {/* <PageNavBar
           title="CDR Download"
           description="Downloading CDR records within a selected time period"
-        />
+        /> */}
 
         <VStack spacing={4} align="stretch">
           {/* <SimpleGrid columns={{ base: 1, md: 3 }} spacing={4}>

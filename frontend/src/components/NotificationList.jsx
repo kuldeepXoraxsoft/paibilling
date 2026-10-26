@@ -195,7 +195,7 @@ const NotificationsList = ({ compact = false, maxH = "300px" }) => {
               px={2}
               h="26px"
             >
-              Mark all read
+              Read all
             </Button>
           )}
           {notifications.length > 0 && (
@@ -226,12 +226,7 @@ const NotificationsList = ({ compact = false, maxH = "300px" }) => {
         overflowY="auto"
         display="flex"
         flexDirection="column"
-        sx={{
-          scrollbarWidth: "thin",
-          scrollbarColor: `${scrollThumb} transparent`,
-          "&::-webkit-scrollbar": { width: "4px" },
-          "&::-webkit-scrollbar-thumb": { background: scrollThumb, borderRadius: "4px" },
-        }}
+       
       >
         {showListSpinner && (
           <Flex flex="1" justify="center" align="center">
@@ -320,6 +315,7 @@ const NotificationsList = ({ compact = false, maxH = "300px" }) => {
               </Box>
 
               {/* Delete button — always visible on mobile (compact), hover/focus-only on desktop */}
+              <Flex direction={"column"} gap={3}>
               <IconButton
                 icon={<FiTrash2 />}
                 size="xs"
@@ -339,6 +335,28 @@ const NotificationsList = ({ compact = false, maxH = "300px" }) => {
                 w="24px"
                 minW="24px"
               />
+              {clickable && <IconButton
+                icon={<FiCheckCircle />}
+                size="xs"
+                variant="ghost"
+                aria-label="Delete notification"
+                color="gray.400"
+                flexShrink={0}
+                mt="2px"
+                isLoading={deletingId === n.id}
+                onClick={async () => {
+                  if (clickable) await handleMarkRead(n.id);
+                }}
+                opacity={compact ? 1 : 0}
+                _groupHover={{ opacity: 1 }}
+                _groupFocusWithin={{ opacity: 1 }}
+                _hover={{ color: "green.500", bg: "green.50" }}
+                transition="opacity 0.15s"
+                h="24px"
+                w="24px"
+                minW="24px"
+              />}
+            </Flex>
             </Box>
           );
         })}

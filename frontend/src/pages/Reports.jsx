@@ -8,7 +8,7 @@ import {
 } from "@chakra-ui/react";
 import { MemoizedInput as Input, MemoizedSelect as Select } from "../components/memoizedinput/memoizedinput";
 import { FaFileCsv, FaFileExcel } from "react-icons/fa";
-import PageNavBar from "../components/PageNavBar";
+// import PageNavBar from "../components/PageNavBar";
 import DataTable from "../components/DataTable";
 import { ChevronDownIcon, SearchIcon } from "@chakra-ui/icons";
 import { FiCalendar, FiClock, FiPrinter, FiSliders } from "react-icons/fi";
@@ -44,6 +44,7 @@ import ReportControls from "./Reports/options/ReportControls";
 import { DashboardMetrics, ReportSummaryCards } from "./Reports/options/SummaryCards";
 import { FiBarChart2, FiTrendingUp, FiTrendingDown, FiGrid, FiList } from "react-icons/fi";
 import { CheckCircleIcon, CloseIcon, InfoIcon, StarIcon, WarningIcon } from "@chakra-ui/icons";
+import PageToolbar from "../components/ui/PageToolbar";
 
 // ─── Main component ───────────────────────────────────────────────────────────
 
@@ -546,11 +547,15 @@ const Reports = () => {
 
   return (
     <Box  minH="100%">
-      <PageNavBar
+      {/* <PageNavBar
         title="CDR Analytics Reports"
         description="Generate detailed reports and insights from CDR data"
         rightContent={
-          <Menu>
+         
+        }
+      /> */}
+      <PageToolbar
+      right={ <Menu>
             <MenuButton
               as={Button}
               size="sm" h="36px" px={4}
@@ -572,11 +577,10 @@ const Reports = () => {
                 Export as Excel
               </MenuItem>
             </MenuList>
-          </Menu>
-        }
+          </Menu>}
       />
 
-      <Box mt={6} px={{ base: 3, md: 2 }} pb={10}  mx="auto">
+      <Box px={{ base: 3, md: 2 }} pb={10}  mx="auto">
 
         {/* ── Report type + date/time ── */}
         <Box bg={T.card} border="1px solid" borderColor={T.border} borderRadius="16px"

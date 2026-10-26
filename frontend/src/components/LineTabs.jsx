@@ -17,7 +17,7 @@ const LineTabs = ({
       borderBottom="1px solid"
       borderColor="gray.200"
       mb={mb}
-      mt={mt}
+      // mt={mt}
       overflowX="auto"
       sx={{
         "&::-webkit-scrollbar": {
@@ -42,17 +42,17 @@ const LineTabs = ({
             gap={2}
             fontSize={fontSize}
             fontWeight={isActive ? "600" : "500"}
-            color={isActive ? "blue.600" : "gray.600"}
+            color={isActive ? "blue.700" : "gray.600"}
             borderBottom="2px solid"
             borderBottomColor={
-              isActive ? "blue.500" : "transparent"
+              isActive ? "blue.700" : "transparent"
             }
             bg="transparent"
             cursor="pointer"
             whiteSpace="nowrap"
             transition="all 0.15s ease"
             _hover={{
-              color: "blue.600",
+              color: "blue.700",
             }}
           >
             {Icon && <Icon size={15} />}

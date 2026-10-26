@@ -16,9 +16,17 @@ const CountryCode = require('../models/CountryCode');
 const Account = require('../models/Account');
 const SystemSetting = require('../models/SystemSetting');
 const sequelize = require('../models/db');
+const { logoUrl, removeLogoFile } = require('../services/branding-service');
 
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
+
+// Never expose the stored file name; the frontend only needs the public URL.
+const toPublicBillingClass = (profile) => {
+  if (!profile) return profile;
+  const { logoFile, ...rest } = profile;
+  return { ...rest, logoUrl: logoUrl(logoFile) };
+};
 
 const normalizeHeader = (value) => String(value || '').trim().toLowerCase().replace(/\s+/g, '_');
 
@@ -151,7 +159,7 @@ exports.updateSettings = async (req, res) => {
 exports.getBillingClasses = async (_req, res) => {
   try {
     const billingClasses = await getBillingClassProfiles();
-    return res.json({ billingClasses });
+    return res.json({ billingClasses: billingClasses.map(toPublicBillingClass) });
   } catch (error) {
     return res.status(500).json({ error: error.message });
   }
@@ -168,7 +176,7 @@ exports.getBillingClass = async (req, res) => {
     if (!billingClass) {
       return res.status(404).json({ error: `Billing class profile not found for tag: ${tag}` });
     }
-    return res.json({ billingClass });
+    return res.json({ billingClass: toPublicBillingClass(billingClass) });
   } catch (error) {
     return res.status(400).json({ error: error.message });
   }
@@ -190,7 +198,7 @@ exports.updateBillingClass = async (req, res) => {
 
     return res.json({
       message: `Billing class ${tag} updated successfully`,
-      billingClass,
+      billingClass: toPublicBillingClass(billingClass),
     });
   } catch (error) {
     return res.status(400).json({ error: error.message });
@@ -250,6 +258,9 @@ exports.deleteBillingClass = async (req, res) => {
         transaction,
       });
     });
+
+    // Profile is gone from the DB: its logo file goes too.
+    await removeLogoFile(billingClass.logoFile);
 
     await createNotification({
       title: 'Billing class deleted',

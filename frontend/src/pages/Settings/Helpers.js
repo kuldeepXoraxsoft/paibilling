@@ -8,6 +8,7 @@ import {
   FiUpload,
 } from "react-icons/fi";
 import { SETTINGS_KEYS } from "./Constants";
+import { resolveAssetUrl } from "../../utils/api/branding";
 
 // ─── Settings shape helpers ───────────────────────────────────────────────────
 
@@ -81,6 +82,7 @@ export const normalizeBillingProfile = (raw = {}) => {
     email: String(source.email || "").trim(),
     phone: String(source.phone || "").trim(),
     footerText: String(source.footerText || "").trim(),
+    logoUrl: resolveAssetUrl(String(source.logoUrl || "").trim()), // read-only, set via logo upload
     addressLines: Array.isArray(source.addressLines)
       ? source.addressLines.map((line) => String(line || "").trim()).filter(Boolean)
       : [],

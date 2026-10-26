@@ -1,5 +1,20 @@
-import React, { useState } from "react";
-import { Box, Button, Card, CardBody, FormControl, FormLabel, Grid, VStack } from "@chakra-ui/react";
+import React, { useEffect, useRef, useState } from "react";
+import {
+  Box,
+  Button,
+  Card,
+  CardBody,
+  FormControl,
+  FormErrorMessage,
+  FormHelperText,
+  FormLabel,
+  Grid,
+  HStack,
+  Icon,
+  IconButton,
+  VStack,
+} from "@chakra-ui/react";
+import { FiCheck, FiX } from "react-icons/fi";
 import {
   MemoizedInput as Input,
   MemoizedSelect as Select,
@@ -7,9 +22,64 @@ import {
 import { CARD_PROPS, FORM_LABEL_PROPS, INPUT_PROPS } from "../Constants";
 import SectionHeader from "../components/SectionHeader";
 import ToggleRow from "../components/ToggleRow";
+import LogoUploader from "../../../components/ui/Logouploader";
+import { useBranding } from "../../../context/BrandingContext";
 
-const GeneralTab = ({ settings, updateSetting }) => {
-  const [canEditCompany, setCanEditCompany] = useState(false);
+const GeneralTab = ({ settings, updateSetting, logoDraft, onLogoChange }) => {
+  const { branding } = useBranding();
+  // Pending pick > pending removal > logo currently saved on the server
+  const logoValue = logoDraft?.file
+    ? logoDraft.preview
+    : logoDraft?.removed
+      ? ""
+      : branding.logoUrl;
+  const [isEditingCompany, setIsEditingCompany] = useState(false);
+  const [companyDraft, setCompanyDraft] = useState("");
+  const [companyError, setCompanyError] = useState("");
+  const companyWrapRef = useRef(null);
+
+  const savedCompanyName = settings.systemName || "";
+
+  // Focus the input as soon as edit mode turns on
+  useEffect(() => {
+    if (isEditingCompany) {
+      const el = companyWrapRef.current?.querySelector("input");
+      el?.focus();
+      el?.select();
+    }
+  }, [isEditingCompany]);
+
+  const startEditCompany = () => {
+    setCompanyDraft(savedCompanyName);
+    setCompanyError("");
+    setIsEditingCompany(true);
+  };
+
+  const cancelEditCompany = () => {
+    setIsEditingCompany(false);
+    setCompanyError("");
+  };
+
+  const saveCompany = () => {
+    const next = companyDraft.trim();
+    if (!next) {
+      setCompanyError("Company name can't be empty.");
+      return;
+    }
+    if (next !== savedCompanyName) updateSetting("systemName", next);
+    setIsEditingCompany(false);
+    setCompanyError("");
+  };
+
+  const handleCompanyKeyDown = (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      saveCompany();
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      cancelEditCompany();
+    }
+  };
 
   return (
     <VStack spacing={5} align="stretch">
@@ -17,45 +87,96 @@ const GeneralTab = ({ settings, updateSetting }) => {
         <CardBody px={5} py={5}>
           <SectionHeader>System</SectionHeader>
           <Grid templateColumns={{ base: "1fr", md: "1fr 1fr 1fr" }} gap={4}>
-            <FormControl>
+            <FormControl isInvalid={!!companyError}>
               <FormLabel {...FORM_LABEL_PROPS}>Company Name</FormLabel>
-              <Box position="relative">
+              <Box position="relative" ref={companyWrapRef}>
                 <Input
                   {...INPUT_PROPS}
-                  pr="5.5rem"
-                  isDisabled={!canEditCompany}
-                  value={settings.systemName || ""}
-                  onChange={(e) => updateSetting("systemName", e.target.value)}
+                  pr={isEditingCompany ? "8.5rem" : "4.5rem"}
+                  isDisabled={!isEditingCompany}
+                  value={isEditingCompany ? companyDraft : savedCompanyName}
+                  onChange={(e) => {
+                    setCompanyDraft(e.target.value);
+                    if (companyError) setCompanyError("");
+                  }}
+                  onKeyDown={handleCompanyKeyDown}
                 />
-                <Button
-                  size="xs"
+
+                <HStack
+                  spacing={1.5}
                   position="absolute"
                   right="0.5rem"
                   top="50%"
                   transform="translateY(-50%)"
-                  height="26px"
-                  px={3}
-                  fontSize="11px"
-                  fontWeight="500"
-                  borderRadius="7px"
-                  borderWidth="0.5px"
-                  boxShadow="none"
-                  bg={canEditCompany ? "green.50" : "gray.50"}
-                  color={canEditCompany ? "green.600" : "gray.500"}
-                  borderColor={canEditCompany ? "green.200" : "gray.200"}
-                  _hover={{ bg: canEditCompany ? "green.100" : "gray.100" }}
-                  onClick={() => setCanEditCompany((prev) => !prev)}
+                  zIndex={1}
                 >
-                  {canEditCompany ? "Done" : "Edit"}
-                </Button>
+                  {isEditingCompany ? (
+                    <>
+                      <IconButton
+                        aria-label="Cancel editing"
+                        title="Cancel (Esc)"
+                        icon={<Icon as={FiX} boxSize={3.5} />}
+                        size="xs"
+                        height="26px"
+                        minW="26px"
+                        borderRadius="7px"
+                        borderWidth="0.5px"
+                        boxShadow="none"
+                        bg="gray.50"
+                        color="gray.500"
+                        borderColor="gray.200"
+                        _hover={{ bg: "gray.100" }}
+                        onClick={cancelEditCompany}
+                      />
+                      <Button
+                        size="xs"
+                        height="26px"
+                        px={3}
+                        fontSize="11px"
+                        fontWeight="500"
+                        borderRadius="7px"
+                        borderWidth="0.5px"
+                        boxShadow="none"
+                        bg="green.50"
+                        color="green.600"
+                        borderColor="green.200"
+                        _hover={{ bg: "green.100" }}
+                        leftIcon={<Icon as={FiCheck} boxSize={3} />}
+                        title="Save (Enter)"
+                        onClick={saveCompany}
+                      >
+                        Save
+                      </Button>
+                    </>
+                  ) : (
+                    <Button
+                      size="xs"
+                      height="26px"
+                      px={3}
+                      fontSize="11px"
+                      fontWeight="500"
+                      borderRadius="7px"
+                      borderWidth="0.5px"
+                      boxShadow="none"
+                      bg="gray.50"
+                      color="gray.500"
+                      borderColor="gray.200"
+                      _hover={{ bg: "gray.100" }}
+                      onClick={startEditCompany}
+                    >
+                      Edit
+                    </Button>
+                  )}
+                </HStack>
               </Box>
+              <FormErrorMessage fontSize="12px">{companyError}</FormErrorMessage>
             </FormControl>
 
             <FormControl>
               <FormLabel {...FORM_LABEL_PROPS}>Currency</FormLabel>
               <Select
-                isDisabled={true}
                 {...INPUT_PROPS}
+                isDisabled
                 value={settings.currency || "USD"}
                 onChange={(e) => updateSetting("currency", e.target.value)}
               >
@@ -65,11 +186,12 @@ const GeneralTab = ({ settings, updateSetting }) => {
                 <option value="INR">INR — Indian Rupee</option>
               </Select>
             </FormControl>
+
             <FormControl>
               <FormLabel {...FORM_LABEL_PROPS}>Timezone</FormLabel>
               <Select
-                isDisabled={true}
                 {...INPUT_PROPS}
+                isDisabled
                 value={settings.timezone || "UTC"}
                 onChange={(e) => updateSetting("timezone", e.target.value)}
               >
@@ -80,6 +202,19 @@ const GeneralTab = ({ settings, updateSetting }) => {
               </Select>
             </FormControl>
           </Grid>
+        </CardBody>
+      </Card>
+
+      <Card {...CARD_PROPS}>
+        <CardBody px={5} py={5}>
+          <SectionHeader>Branding</SectionHeader>
+          <FormControl maxW={{ base: "100%", md: "480px" }}>
+            <FormLabel {...FORM_LABEL_PROPS}>Company Logo</FormLabel>
+            <LogoUploader value={logoValue} onChange={onLogoChange} />
+            <FormHelperText fontSize="12px" color="gray.500">
+              Shown in the sidebar. Billing classes can use their own logo. A square image works best.
+            </FormHelperText>
+          </FormControl>
         </CardBody>
       </Card>
 

@@ -16,13 +16,13 @@ export default function ActionButton({
       minW={minW}
       size="sm"
       border="1px solid"
-      borderColor={`${color}.500`}
-      bg={`${color}.100`}
+      borderColor={`${color}.700`}
+      bg={`${color}.700`}
       _hover={{
-        bg: `${color}.200`,
+        bg: `${color}.700`,
       }}
       borderRadius="8px"
-      color={`${color}.700`}
+      color={`white`}
       fontWeight={600}
       leftIcon={loading ? undefined : leftIcon}
       onClick={onClick}

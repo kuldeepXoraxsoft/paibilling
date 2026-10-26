@@ -57,6 +57,7 @@ import {
 } from "../utils/api";
 import { useAuth } from "../context/AuthContext";
 import ActionButton from "../components/Button";
+import PageToolbar from "../components/ui/PageToolbar";
 
 
 const accountRoleOptions = [
@@ -396,11 +397,16 @@ const Accounts = () => {
   return (
     <Box>
       {/* Header */}
-      <PageNavBar
+      {/* <PageNavBar
         title="Accounts Management"
         description="Manage customers, vendors, resellers and agents"
         rightContent={
-          activeTab === LIST_TAB && (
+         
+        }
+      /> */}
+      <PageToolbar
+      left={<></>}
+      right={activeTab === LIST_TAB && (
             <Flex align={{ base: "start", md: "center" }} direction="row" gap={2} w={{ base: "auto", md: "auto" }}>
               {isAdmin && (
                 <ActionButton leftIcon={<FiCloud/>}
@@ -413,8 +419,7 @@ const Accounts = () => {
                 Add Account
               </ActionButton>
             </Flex>
-          )
-        }
+          )}
       />
 
       <LineTabs tabs={tabs} activeTab={activeTab} onChange={handleTabChange} />
@@ -514,7 +519,7 @@ const Accounts = () => {
                 </HStack>
               )}
               striped
-              height="calc(100vh - 300px)"
+              height="calc(100vh - 335px)"
               isLoading={loading}
               emptyMessage="No accounts found."
             />

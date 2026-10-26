@@ -1572,12 +1572,12 @@ const AccountFormPanel = ({
           icon={<FiArrowLeft />}
           size="sm"
           variant="ghost"
-          color="red.600"
+          color="blue.700"
           isDisabled={loading}
           onClick={() => !loading && onCancel?.()}
         />
         <VStack align="start" spacing={0}>
-          <Heading size="md" fontWeight="600" color="blue.500">
+          <Heading size="md" fontWeight="600" color="blue.700">
             {isViewMode
               ? "View Account Details"
               : selectedCustomer

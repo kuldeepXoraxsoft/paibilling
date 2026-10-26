@@ -1,14 +1,9 @@
-import { useState, useEffect } from "react";
-import { fetchCountryCodes } from "../utils/api";
+import { useCallback, useEffect, useRef, useState } from "react";
 
-const DEBOUNCE_MS = 500;
-const COUNTRY_FETCH_LIMIT = 50;
+const DEFAULT_DELAY = 400;
 
-/**
- * Returns a debounced version of `value`. The timer resets every time
- * the raw value changes.
- */
-export function useDebounced(value, delay = DEBOUNCE_MS) {
+/** Debounced copy of `value`; the timer restarts on every change. */
+export function useDebounce(value, delay = DEFAULT_DELAY) {
   const [debounced, setDebounced] = useState(value);
 
   useEffect(() => {
@@ -19,58 +14,25 @@ export function useDebounced(value, delay = DEBOUNCE_MS) {
   return debounced;
 }
 
-/**
- * Debounced, race-condition-safe country search against fetchCountryCodes.
- *
- * @param {string} searchTerm - what the user has typed so far
- * @param {boolean} isActive  - gate the fetch (e.g. only search while a
- *   modal is open). Defaults to true for callers that are always active
- *   (like a page-level filter bar).
- * @returns {{ options: Array<{country_name, code, ...}>, loading: boolean }}
- */
-export function useCountrySearch(searchTerm, isActive = true) {
-  const [options, setOptions] = useState([]);
-  const [loading, setLoading] = useState(false);
-  const debouncedTerm = useDebounced(searchTerm, DEBOUNCE_MS);
+/** Debounced function. Always calls the latest callback; cancels on unmount. */
+export function useDebouncedCallback(callback, delay = DEFAULT_DELAY) {
+  const cbRef = useRef(callback);
+  const timerRef = useRef(null);
 
   useEffect(() => {
-    if (!isActive || !debouncedTerm.trim()) {
-      setOptions([]);
-      setLoading(false);
-      return;
-    }
+    cbRef.current = callback;
+  }, [callback]);
 
-    let cancelled = false;
-    setLoading(true);
+  useEffect(() => () => clearTimeout(timerRef.current), []);
 
-    fetchCountryCodes({
-      search: debouncedTerm.trim(),
-      limit: COUNTRY_FETCH_LIMIT,
-    })
-      .then((response) => {
-        if (cancelled) return;
-        setOptions(
-          Array.isArray(response?.countryCodes) ? response.countryCodes : [],
-        );
-      })
-      .catch(() => {
-        if (!cancelled) setOptions([]);
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [debouncedTerm, isActive]);
-
-  useEffect(() => {
-    if (!isActive) {
-      setOptions([]);
-      setLoading(false);
-    }
-  }, [isActive]);
-
-  return { options, loading };
+  return useCallback(
+    (...args) => {
+      clearTimeout(timerRef.current);
+      timerRef.current = setTimeout(() => cbRef.current?.(...args), delay);
+    },
+    [delay],
+  );
 }
+
+// Backwards-compatible name used by the old hooks files.
+export const useDebounced = useDebounce;

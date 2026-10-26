@@ -11,6 +11,7 @@ export * from './billing';
 export * from './dashboard';
 export * from './users';
 export * from './settings';
+export * from './branding';
 export * from './notifications';
 export * from './rates';
 export * from "./auth";

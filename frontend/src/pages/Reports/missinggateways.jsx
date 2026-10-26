@@ -28,7 +28,7 @@ const T = {
   headerBg: "#F3F5F9",
   headerBd: "#E9ECF3",
   field:    "#F9FAFC",
-  ink:      "#0F172A",
+  ink:      "#34405e",
   muted:    "#64748B",
   accent:   "#2B6CB0",
   accentSoft: "#EAF2FC",
@@ -145,7 +145,7 @@ const SummaryStatCard = React.memo(({ label, value, icon }) => (
     <HStack justify="space-between" align="start">
       <VStack align="start" spacing={1}>
         <Text fontSize="xs" fontWeight={600} color={T.muted}>{label}</Text>
-        <Text fontSize="2xl" fontWeight={700} color={T.ink} letterSpacing="-0.02em"
+        <Text fontSize="xl" fontWeight={600} color={T.ink} letterSpacing="-0.02em"
           sx={{ fontVariantNumeric: "tabular-nums" }}>
           {value}
         </Text>

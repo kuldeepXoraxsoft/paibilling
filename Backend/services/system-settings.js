@@ -9,6 +9,9 @@ const DEFAULT_SETTINGS = {
   systemName: 'CDR Billing System',
   currency: 'USD',
   timezone: 'UTC',
+  // File NAME of the uploaded company logo (see services/branding-service.js).
+  // Set only by the logo endpoints; updateGlobalSettings ignores it if a client sends it.
+  companyLogoFile: '',
   dataRetentionDays: 180,
   notificationPollingSeconds: 10,
   lastProcessedCdrFilename: '',
@@ -125,6 +128,7 @@ const normalizeBillingClassProfile = (tag, rawProfile = {}) => {
       accountCurrency: '',
     },
     footerText: '',
+    logoFile: '', // file NAME only; set via the logo endpoints
   };
 
   const source = rawProfile && typeof rawProfile === 'object' ? rawProfile : {};
@@ -153,6 +157,7 @@ const normalizeBillingClassProfile = (tag, rawProfile = {}) => {
       accountCurrency: String(paymentInfoSource.accountCurrency || base.paymentInfo.accountCurrency || '').trim(),
     },
     footerText: String(source.footerText || base.footerText || '').trim(),
+    logoFile: String(source.logoFile || '').trim(),
   };
 };
 
@@ -217,9 +222,13 @@ async function upsertBillingClassProfile(tag, nextProfile = {}, updatedBy) {
   }
 
   const current = (await getBillingClassProfile(normalizedTag)) || normalizeBillingClassProfile(normalizedTag, {});
+  // The logo can only be changed through the logo endpoints, never via the profile body.
+  // eslint-disable-next-line no-unused-vars
+  const { logoFile: _ignoredLogoFile, logoUrl: _ignoredLogoUrl, ...safeNext } =
+    nextProfile && typeof nextProfile === 'object' ? nextProfile : {};
   const merged = normalizeBillingClassProfile(normalizedTag, {
     ...current,
-    ...(nextProfile && typeof nextProfile === 'object' ? nextProfile : {}),
+    ...safeNext,
   });
 
   await SystemSetting.upsert({
@@ -245,7 +254,11 @@ async function getGlobalSettings() {
 
 async function updateGlobalSettings(nextSettings, updatedBy) {
   const currentSettings = await getGlobalSettings();
-  const normalizedNext = normalizeIncomingSettings(nextSettings);
+  // companyLogoFile is controlled by the logo endpoints only.
+  // eslint-disable-next-line no-unused-vars
+  const { companyLogoFile: _ignoredLogo, ...incomingSettings } =
+    nextSettings && typeof nextSettings === 'object' ? nextSettings : {};
+  const normalizedNext = normalizeIncomingSettings(incomingSettings);
   const merged = {
     ...currentSettings,
     ...normalizedNext,
@@ -323,6 +336,31 @@ async function updateGlobalSettings(nextSettings, updatedBy) {
   return merged;
 }
 
+async function setCompanyLogoFile(fileName, updatedBy) {
+  const current = await getGlobalSettings();
+  await SystemSetting.upsert({
+    key: SETTINGS_KEY,
+    value: { ...current, companyLogoFile: String(fileName || '') },
+    updatedBy: updatedBy || null,
+  });
+}
+
+async function setBillingClassLogoFile(tag, fileName, updatedBy) {
+  const normalizedTag = normalizeBillingClassTag(tag);
+  const current = await getBillingClassProfile(normalizedTag);
+  if (!current) {
+    throw Object.assign(
+      new Error(`Billing class profile not found for tag: ${normalizedTag}`),
+      { status: 404 },
+    );
+  }
+  await SystemSetting.upsert({
+    key: normalizedTag,
+    value: { ...current, logoFile: String(fileName || '') },
+    updatedBy: updatedBy || null,
+  });
+}
+
 module.exports = {
   DEFAULT_SETTINGS,
   getGlobalSettings,
@@ -330,4 +368,6 @@ module.exports = {
   getBillingClassProfiles,
   getBillingClassProfile,
   upsertBillingClassProfile,
+  setCompanyLogoFile,
+  setBillingClassLogoFile,
 };

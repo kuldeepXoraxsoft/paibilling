@@ -94,12 +94,14 @@ const HourlyCallsChart = ({ data = [], loading = false }) => {
           <XAxis
             dataKey="hour"
             stroke={ui.inkMuted}
+            // stroke="blue.700"
             tick={{ fontSize: 11 }}
             tickLine={false}
             axisLine={{ stroke: ui.border }}
           />
           <YAxis
             stroke={ui.inkMuted}
+            // stroke="blue.400"
             tick={{ fontSize: 11 }}
             tickLine={false}
             axisLine={false}
@@ -121,11 +123,11 @@ const HourlyCallsChart = ({ data = [], loading = false }) => {
             maxBarSize={28}
           >
             {data.map((d) => (
-              <Cell
-                key={d.hour}
-                fill={peak && d.hour === peak.hour ? ui.primary : ui.primaryLight}
-              />
-            ))}
+                <Cell
+                  key={d.hour}
+                  fill={peak && d.hour === peak.hour ? "#2B6CB0" : "#3182CE"}
+                />
+              ))}
           </Bar>
           <Line
             type="monotone"

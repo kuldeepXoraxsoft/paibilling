@@ -29,7 +29,7 @@ import {
   FiAlertCircle,
   FiUser,
 } from "react-icons/fi";
-import PageNavBar from "../components/PageNavBar";
+// import PageNavBar from "../components/PageNavBar";
 import DataTable from "../components/DataTable";
 import RowErrorsModal from "../components/modals/customerRates/Rowerrorsmodal";
 import DateRangePicker from "../components/formats/DateRangepicker";
@@ -430,10 +430,10 @@ const RateUploadHistory = () => {
 
   return (
     <Box>
-      <PageNavBar
+      {/* <PageNavBar
         title="Rate Upload History"
         description="Audit trail of every rate sheet uploaded — who, when, which file, and the outcome."
-      />
+      /> */}
 
       <Box py={6} pb={2}>
         {/* ── Filters ── */}

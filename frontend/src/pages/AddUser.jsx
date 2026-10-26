@@ -42,7 +42,7 @@ import { MemoizedInput as Input, MemoizedSelect as Select } from "../components/
 import { useState, useEffect, useCallback } from "react";
 import { createUser, fetchUsers, deleteUser, updateUser } from "../utils/api";
 import ConfirmDialog from "../components/modals/ConfirmDialog";
-import PageNavBar from "../components/PageNavBar";
+// import PageNavBar from "../components/PageNavBar";
 import { FiEdit,FiTrash2, FiMail, FiSave, FiCheckCircle } from "react-icons/fi";
 import { FiRotateCcw, FiUser, FiPlus, FiSearch, FiRefreshCw, FiMoreVertical, FiUsers, FiAlertTriangle } from "react-icons/fi";
 import { Icon } from "lucide-react";
@@ -590,11 +590,11 @@ export default function AddUser() {
 
   return (
     <Box>
-      <PageNavBar
+      {/* <PageNavBar
         title="User Management"
         description="Manage system users and access permissions"
         mb={4}
-      />
+      /> */}
       <LineTabs
        tabs={tabs}
        activeTab={activeTab}

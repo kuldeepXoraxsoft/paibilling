@@ -69,6 +69,7 @@ import { useAuth } from "../context/AuthContext";
 import { useNavigate } from "react-router-dom";
 import ChangePasswordModal from "../components/modals/ChangePasswordModal";
 import ConfirmDialog from "../components/modals/ConfirmDialog";
+import PageToolbar from "../components/ui/PageToolbar";
 
 const formatDuration = (minutes) => {
   if (!minutes) return "0m";
@@ -142,11 +143,12 @@ const StatCard = ({
     bg="white"
     border="1px solid"
     borderColor="gray.100"
+    borderLeft={"2px solid"}
+    borderLeftColor={"blue.600"}
     borderRadius="12px"
-    boxShadow="md"
   >
     <CardBody px={4} py={2}>
-      <Flex justify="space-between" align="start" mb={4}>
+      <Flex justify="space-between" align="start" mb={2}>
         <Box minW={0} flex={1} mr={3}>
           <Text color="gray.500" fontSize="sm" fontWeight={600} noOfLines={1}>
             {title}
@@ -375,179 +377,44 @@ const Dashboard = () => {
     <Box w="full" maxW="100%" overflowX="clip">
       <VStack spacing={4} align="stretch">
         <Box position="sticky" top={0} zIndex={20}>
-          <PageNavBar
-            position="static"
-            pb="70px"
-            title="CDR Analytics Dashboard"
-            description="Real-time insights into CDRs, destinations and customers"
-            rightContent={
-              <Flex
-                w="full"
-                align="center"
-                justify="flex-end"
-                gap={2}
-                wrap="nowrap"
-              >
-                {/* UTC Clock */}
-                <Box
-                  px={3}
-                  py={2}
-                  bg="gray.200"
-                  borderRadius="md"
-                  minW={0}
-                  flex="1"
-                >
-                  <Flex
-                    align="center"
-                    gap={3}
-                    whiteSpace="nowrap"
-                    overflow="hidden"
-                  >
-                    <Flex align="center" gap={2} flexShrink={0}>
-                      <Icon as={FiClock} color="blue.400" />
+          
+<PageToolbar
+  right={
+    <Flex align="center" gap={2} whiteSpace="nowrap">
+      <Text fontSize="sm" fontWeight="medium" color="gray.600">
+        Date Range :
+      </Text>
 
-                      <Text
-                        fontSize="13px"
-                        fontWeight="bold"
-                        color="gray.600"
-                        isTruncated
-                      >
-                        {formatInTimeZone(currentTime, "UTC", "MMM dd, yyyy")}
-                      </Text>
-                    </Flex>
+      <Select
+        value={timeRange}
+        onChange={(e) => setTimeRange(e.target.value)}
+        w={{ base: "110px", md: "150px" }}
+        flexShrink={0}
+        size="sm"
+        borderRadius="8px"
+        border="1px solid"
+        borderColor="gray.300"
+        bg="gray.50"
+        _hover={{ borderColor: "blue.400" }}
+        _focusVisible={{
+          borderColor: "blue.500",
+          boxShadow: "0 0 0 1px #3182CE",
+        }}
+      >
+        <option value="today">Today</option>
+        <option value="yesterday">Yesterday</option>
+        <option value="week">Weekly</option>
+        <option value="biweekly">Biweekly</option>
+      </Select>
+    </Flex>
+  }
+/>
 
-                    <Text
-                      fontSize="13px"
-                      fontWeight="bold"
-                      color="gray.600"
-                      isTruncated
-                    >
-                      {formatInTimeZone(currentTime, "UTC", "HH:mm:ss")} UTC
-                    </Text>
-                  </Flex>
-                </Box>
-
-                {/* Time Range */}
-                <Select
-                  value={timeRange}
-                  onChange={(e) => setTimeRange(e.target.value)}
-                  w={{ base: "110px", md: "150px" }}
-                  flexShrink={0}
-                  size="sm"
-                  borderRadius="md"
-                  border="1px solid"
-                  borderColor="gray.300"
-                  bg="gray.200"
-                >
-                  <option value="today">Today</option>
-                  <option value="yesterday">Yesterday</option>
-                  <option value="week">Weekly</option>
-                  <option value="biweekly">Biweekly</option>
-                </Select>
-
-                {/* Notification */}
-                {/* <IconButton
-    aria-label="Notifications"
-    icon={<FiBell />}
-    size="sm"
-    variant="ghost"
-    borderRadius="md"
-    position="relative"
-  /> */}
-
-                {/* User Menu */}
-                <Menu>
-                  <MenuButton
-                    as={Button}
-                    variant="ghost"
-                    p={1}
-                    h="auto"
-                    _hover={{ bg: "gray.200" }}
-                  >
-                    <HStack spacing={2}>
-                      <Avatar
-                        size="xs"
-                        name={user?.firstName}
-                        src={user?.avatar}
-                      />
-
-                      <Box
-                        display={{ base: "none", md: "block" }}
-                        textAlign="left"
-                      >
-                        <Text
-                          fontSize="13px"
-                          fontWeight="600"
-                          color="gray.700"
-                          lineHeight="1.2"
-                        >
-                          {user?.firstName} {user?.lastName}
-                        </Text>
-
-                        <Text
-                          fontSize="11px"
-                          color="gray.700"
-                          textTransform="capitalize"
-                        >
-                          {user?.role}
-                        </Text>
-                      </Box>
-
-                      <Icon
-                        as={FiChevronDown}
-                        color="gray.500"
-                        display={{ base: "none", md: "block" }}
-                      />
-                    </HStack>
-                  </MenuButton>
-
-                  <MenuList>
-                    <Box px={4} py={1}>
-                      <Text fontWeight="600" fontSize="sm">
-                        {user?.firstName} {user?.lastName}
-                      </Text>
-
-                      <Text fontSize="xs" color="gray.500">
-                        {user?.role}
-                      </Text>
-
-                      <Text fontSize="xs" color="gray.500">
-                        {user?.email}
-                      </Text>
-                    </Box>
-
-                    <MenuDivider />
-
-                    <MenuItem icon={<FiKey />} onClick={onChangePasswordOpen}>Change Password</MenuItem>
-
-                    {user.role === "admin" && (
-                      <MenuItem
-                        icon={<FiSettings />}
-                        onClick={() => navigate("/settings")}
-                      >
-                        Settings
-                      </MenuItem>
-                    )}
-
-                    <MenuDivider />
-
-                    <MenuItem
-                      icon={<FiLogOut />}
-                      color="red.500"
-                      onClick={onLogoutOpen}
-                    >
-                      Logout
-                    </MenuItem>
-                  </MenuList>
-                </Menu>
-              </Flex>
-            }
-          />
 
           <SimpleGrid
             columns={{ base: 2, sm: 2, lg: 4 }}
             spacing={{ base: 2, md: 4 }}
-            mt="-60px"
+            mt="0px"
             zIndex={20}
             px={2}
           >
@@ -556,7 +423,7 @@ const Dashboard = () => {
               value={Number(stats?.completedCalls || 0).toLocaleString()}
               change={Number(stats?.totalCalls || 0).toLocaleString()}
               icon={FiPhoneCall}
-              color="purple"
+              color="blue"
               helpText="Total calls"
               trend="up"
               loading={dashLoading}
@@ -567,7 +434,7 @@ const Dashboard = () => {
               change={`$${Number(financialData?.totalMargin || 0).toFixed(4)}`}
               helpText="Margin"
               icon={FiDollarSign}
-              color="green"
+              color="blue"
               trend={
                 Number(financialData?.totalMargin || 0) > 0 ? "up" : "down"
               }
@@ -578,7 +445,7 @@ const Dashboard = () => {
               value={Number(stats?.activeCustomers || 0)}
               change="Unique"
               icon={FiUsers}
-              color="purple"
+              color="blue"
               trend="up"
               loading={dashLoading}
             />
@@ -587,7 +454,7 @@ const Dashboard = () => {
               value={formatDuration(Number(stats?.totalDuration || 0))}
               change="Total hours"
               icon={FiClock}
-              color="orange"
+              color="blue"
               trend="up"
               loading={dashLoading}
             />
@@ -685,9 +552,9 @@ const Dashboard = () => {
                               cursor="pointer"
                             >
                               <Avatar
-                                bg="green.500"
+                                bg="blue.300"
                                 size="xs"
-                                name={item.name}
+                                // name={item.name}
                                 flexShrink={0}
                               />
                               <Text

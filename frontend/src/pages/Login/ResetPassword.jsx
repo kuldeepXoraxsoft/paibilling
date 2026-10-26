@@ -1,52 +1,70 @@
-import React, { useEffect, useRef, useState } from "react";
-import {
-  Link as RouterLink,
-  useNavigate,
-  useSearchParams,
-} from "react-router-dom";
-import {
-  Box,
-  Button,
-  FormControl,
-  FormErrorMessage,
-  FormLabel,
-  Icon,
-  InputGroup,
-  InputRightElement,
-  Link,
-  Text,
-  VStack,
-} from "@chakra-ui/react";
-import { FaArrowLeft, FaEye, FaEyeSlash, FaLock } from "react-icons/fa";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { Link as RouterLink, useNavigate, useSearchParams } from "react-router-dom";
+import { Box, Button, Flex, Icon, Link, Text, VStack } from "@chakra-ui/react";
+import { FaArrowLeft, FaCheckCircle, FaExclamationTriangle } from "react-icons/fa";
 
-import { MemoizedInput as Input } from "../../components/memoizedinput/memoizedinput";
 import useNotify from "../../utils/notify";
 import { resetPassword } from "../../utils/api/auth";
 import AuthLayout, {
+  PasswordField,
+  StatusIcon,
   PRIMARY_BLUE,
   PRIMARY_BLUE_HOVER,
-  inputStyles,
   primaryButtonProps,
 } from "./AuthLayout";
 
-const MIN_LENGTH = 8; // backend bhi 8 hi maangta hai
+const MIN_LENGTH = 8; // backend also requires 8
 
 const validate = ({ password, confirm }) => {
   const errors = {};
+  if (!password) errors.password = "Password is required.";
+  else if (password.length < MIN_LENGTH) errors.password = `Password must be at least ${MIN_LENGTH} characters.`;
 
-  if (!password) {
-    errors.password = "Password is required.";
-  } else if (password.length < MIN_LENGTH) {
-    errors.password = `Password must be at least ${MIN_LENGTH} characters.`;
-  }
-
-  if (!confirm) {
-    errors.confirm = "Please confirm your password.";
-  } else if (password !== confirm) {
-    errors.confirm = "Passwords do not match.";
-  }
-
+  if (!confirm) errors.confirm = "Please confirm your password.";
+  else if (password !== confirm) errors.confirm = "Passwords do not match.";
   return errors;
+};
+
+const STRENGTH_LEVELS = [
+  { label: "Too short", color: "gray" },
+  { label: "Weak", color: "red" },
+  { label: "Fair", color: "orange" },
+  { label: "Good", color: "blue" },
+  { label: "Strong", color: "green" },
+];
+
+const getStrength = (p) => {
+  if (!p || p.length < MIN_LENGTH) return { score: 0, ...STRENGTH_LEVELS[0] };
+  let score = 1;
+  if (p.length >= 12) score += 1;
+  if (/[a-z]/.test(p) && /[A-Z]/.test(p)) score += 1;
+  if (/\d/.test(p) && /[^A-Za-z0-9]/.test(p)) score += 1;
+  return { score, ...STRENGTH_LEVELS[score] };
+};
+
+const StrengthMeter = ({ password }) => {
+  const { score, label, color } = useMemo(() => getStrength(password), [password]);
+  if (!password) return null;
+
+  return (
+    <Box mt={-2} aria-live="polite">
+      <Flex gap={1.5}>
+        {[1, 2, 3, 4].map((i) => (
+          <Box
+            key={i}
+            flex="1"
+            h="4px"
+            borderRadius="full"
+            bg={i <= score ? `${color}.400` : "gray.200"}
+            transition="background 0.2s"
+          />
+        ))}
+      </Flex>
+      <Text mt={1.5} fontSize="xs" color={`${color}.600`}>
+        Password strength: {label}
+      </Text>
+    </Box>
+  );
 };
 
 const BackToLogin = () => (
@@ -73,11 +91,11 @@ const ResetPassword = () => {
   const token = searchParams.get("token");
 
   const passwordRef = useRef(null);
+  const confirmRef = useRef(null);
 
   const [formData, setFormData] = useState({ password: "", confirm: "" });
   const [touched, setTouched] = useState({});
   const [fieldErrors, setFieldErrors] = useState({});
-  const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [done, setDone] = useState(false);
   const [linkInvalid, setLinkInvalid] = useState(false);
@@ -86,7 +104,6 @@ const ResetPassword = () => {
     passwordRef.current?.focus();
   }, []);
 
-  // Success ke baad login page pe bhej do
   useEffect(() => {
     if (!done) return undefined;
     const timer = setTimeout(() => navigate("/login", { replace: true }), 2500);
@@ -98,22 +115,19 @@ const ResetPassword = () => {
     const next = { ...formData, [name]: value };
     setFormData(next);
 
-    if (touched[name]) {
-      const errors = validate(next);
-      setFieldErrors((prev) => ({ ...prev, [name]: errors[name] }));
-    }
-    // password badalne pe confirm ka error bhi refresh ho
-    if (name === "password" && touched.confirm) {
-      const errors = validate(next);
-      setFieldErrors((prev) => ({ ...prev, confirm: errors.confirm }));
-    }
+    const errors = validate(next);
+    setFieldErrors((prev) => ({
+      ...prev,
+      ...(touched[name] ? { [name]: errors[name] } : {}),
+      // changing password also refreshes the confirm error
+      ...(name === "password" && touched.confirm ? { confirm: errors.confirm } : {}),
+    }));
   };
 
   const handleBlur = (e) => {
     const { name } = e.target;
     setTouched((prev) => ({ ...prev, [name]: true }));
-    const errors = validate(formData);
-    setFieldErrors((prev) => ({ ...prev, [name]: errors[name] }));
+    setFieldErrors((prev) => ({ ...prev, [name]: validate(formData)[name] }));
   };
 
   const handleSubmit = async (e) => {
@@ -122,12 +136,12 @@ const ResetPassword = () => {
     const errors = validate(formData);
     setTouched({ password: true, confirm: true });
     setFieldErrors(errors);
-    if (Object.keys(errors).length > 0) return;
+    if (errors.password) return passwordRef.current?.focus();
+    if (errors.confirm) return confirmRef.current?.focus();
 
     setIsLoading(true);
     try {
       await resetPassword(token, formData.password);
-
       toast({
         title: "Password updated",
         description: "You can now sign in with your new password.",
@@ -137,7 +151,6 @@ const ResetPassword = () => {
       });
       setDone(true);
     } catch (err) {
-      // 400 = token invalid / expired / already used
       if (err.status === 400 && /invalid|expired/i.test(err.message)) {
         setLinkInvalid(true);
       } else {
@@ -158,6 +171,7 @@ const ResetPassword = () => {
   if (!token || linkInvalid) {
     return (
       <AuthLayout
+        icon={<StatusIcon icon={FaExclamationTriangle} colorScheme="red" />}
         title="Link expired or invalid"
         subtitle="This password reset link is invalid, expired or has already been used."
       >
@@ -177,17 +191,12 @@ const ResetPassword = () => {
   if (done) {
     return (
       <AuthLayout
+        icon={<StatusIcon icon={FaCheckCircle} />}
         title="Password updated"
         subtitle="You can now sign in with your new password."
       >
         <VStack spacing={5} align="stretch">
-          <Box
-            bg="green.50"
-            border="1px solid"
-            borderColor="green.200"
-            borderRadius="lg"
-            p={3}
-          >
+          <Box bg="green.50" border="1px solid" borderColor="green.200" borderRadius="lg" p={3}>
             <Text fontSize="sm" color="green.700">
               Redirecting you to the sign in page...
             </Text>
@@ -201,104 +210,37 @@ const ResetPassword = () => {
   }
 
   /* ---------- Form ---------- */
-  const passwordError = touched.password && !!fieldErrors.password;
-  const confirmError = touched.confirm && !!fieldErrors.confirm;
-
   return (
-    <AuthLayout
-      title="Set a new password"
-      subtitle="Choose a strong password you haven't used before."
-    >
+    <AuthLayout title="Set a new password" subtitle="Choose a strong password you haven't used before.">
       <form onSubmit={handleSubmit} noValidate>
         <VStack spacing={5} align="stretch">
-          {/* New password */}
-          <FormControl isRequired isInvalid={passwordError}>
-            <FormLabel mb={2} fontSize="sm" fontWeight="500" color={PRIMARY_BLUE}>
-              New password
-            </FormLabel>
+          <PasswordField
+            ref={passwordRef}
+            label="New password"
+            name="password"
+            value={formData.password}
+            onChange={handleChange}
+            onBlur={handleBlur}
+            placeholder="At least 8 characters"
+            autoComplete="new-password"
+            error={fieldErrors.password}
+            touched={touched.password}
+          />
 
-            <InputGroup>
-              <Icon
-                as={FaLock}
-                position="absolute"
-                left="14px"
-                top="50%"
-                transform="translateY(-50%)"
-                zIndex={2}
-                boxSize={4}
-                color={formData.password ? PRIMARY_BLUE : "gray.400"}
-                pointerEvents="none"
-              />
-              <Input
-                ref={passwordRef}
-                name="password"
-                type={showPassword ? "text" : "password"}
-                value={formData.password}
-                onChange={handleChange}
-                onBlur={handleBlur}
-                placeholder="At least 8 characters"
-                autoComplete="new-password"
-                pl="40px"
-                pr="44px"
-                {...inputStyles(passwordError)}
-              />
-              <InputRightElement h="44px" width="44px">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  aria-label={showPassword ? "Hide password" : "Show password"}
-                  onClick={() => setShowPassword((v) => !v)}
-                  color="gray.400"
-                  _hover={{ bg: "transparent", color: PRIMARY_BLUE }}
-                  _active={{ bg: "transparent" }}
-                >
-                  <Icon as={showPassword ? FaEyeSlash : FaEye} boxSize={4} />
-                </Button>
-              </InputRightElement>
-            </InputGroup>
+          <StrengthMeter password={formData.password} />
 
-            <FormErrorMessage mt={1.5} fontSize="xs">
-              {fieldErrors.password}
-            </FormErrorMessage>
-          </FormControl>
-
-          {/* Confirm password */}
-          <FormControl isRequired isInvalid={confirmError}>
-            <FormLabel mb={2} fontSize="sm" fontWeight="500" color={PRIMARY_BLUE}>
-              Confirm password
-            </FormLabel>
-
-            <InputGroup>
-              <Icon
-                as={FaLock}
-                position="absolute"
-                left="14px"
-                top="50%"
-                transform="translateY(-50%)"
-                zIndex={2}
-                boxSize={4}
-                color={formData.confirm ? PRIMARY_BLUE : "gray.400"}
-                pointerEvents="none"
-              />
-              <Input
-                name="confirm"
-                type={showPassword ? "text" : "password"}
-                value={formData.confirm}
-                onChange={handleChange}
-                onBlur={handleBlur}
-                placeholder="Re-enter your new password"
-                autoComplete="new-password"
-                pl="40px"
-                pr="12px"
-                {...inputStyles(confirmError)}
-              />
-            </InputGroup>
-
-            <FormErrorMessage mt={1.5} fontSize="xs">
-              {fieldErrors.confirm}
-            </FormErrorMessage>
-          </FormControl>
+          <PasswordField
+            ref={confirmRef}
+            label="Confirm password"
+            name="confirm"
+            value={formData.confirm}
+            onChange={handleChange}
+            onBlur={handleBlur}
+            placeholder="Re-enter your new password"
+            autoComplete="new-password"
+            error={fieldErrors.confirm}
+            touched={touched.confirm}
+          />
 
           <Button
             type="submit"

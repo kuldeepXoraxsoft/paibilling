@@ -2,6 +2,8 @@ const express = require('express');
 const router = express.Router();
 const multer = require('multer');
 const settingsController = require('../controllers/settingsController');
+const brandingController = require('../controllers/brandingController');
+const { uploadLogo } = require('../services/branding-service');
 
 
 const upload = multer({
@@ -46,6 +48,8 @@ router.get('/billing-classes', settingsController.getBillingClasses);
 router.get('/billing-classes/:tag', settingsController.getBillingClass);
 router.put('/billing-classes/:tag', settingsController.updateBillingClass);
 router.delete('/billing-classes/:tag', settingsController.deleteBillingClass);
+router.post('/billing-classes/:tag/logo', brandingController.adminOnly, uploadLogo, brandingController.uploadBillingClassLogo);
+router.delete('/billing-classes/:tag/logo', brandingController.adminOnly, brandingController.deleteBillingClassLogo);
 
 // ─── Retention ──────────────────────────────────────────────────────────────
 router.post('/retention/run', settingsController.runRetention);

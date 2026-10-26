@@ -43,6 +43,7 @@ import {
 
 import { FiClock, FiPrinter } from "react-icons/fi";
 import ActionButton from "../components/Button";
+import PageToolbar from "../components/ui/PageToolbar";
 const formatAmount = (amount) =>
   Number(amount || 0).toLocaleString("en-US", {
     minimumFractionDigits: 4,
@@ -499,12 +500,16 @@ const AccountExposure = () => {
 
   return (
     <Box>
-      <PageNavBar
+      {/* <PageNavBar
         title="Account Exposure"
         description="Live AR/AP exposure per account"
         mb={5}
         rightContent={
-          <Menu>
+         
+        }
+      /> */}
+      <PageToolbar
+      right={ <Menu>
             <MenuButton
               as={Button}
               minW={"150px"} w={"150px"} size="sm" border="1px solid" borderColor="purple.500" bg="purple.100"
@@ -523,8 +528,7 @@ const AccountExposure = () => {
                Export as Excel
               </MenuItem>
             </MenuList>
-          </Menu>
-        }
+          </Menu>}
       />
 
       <Card mb={4} bg="white" borderWidth="0.5px" borderColor="gray.200" borderRadius="10px" boxShadow="none">

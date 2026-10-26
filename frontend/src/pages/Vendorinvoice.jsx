@@ -62,7 +62,6 @@ import {
   MemoizedInput as Input,
   MemoizedSelect as Select,
 } from "../components/memoizedinput/memoizedinput";
-import PageNavBar from "../components/PageNavBar";
 import DataTable from "../components/DataTable";
 import ConfirmDialog from "../components/modals/ConfirmDialog";
 import { useNavigate } from "react-router-dom";
@@ -2629,10 +2628,10 @@ export default function VendorInvoicePage() {
   return (
     <Box>
       {/* Page header */}
-      <PageNavBar
+      {/* <PageNavBar
         title="Vendor Invoices"
         description="Manage and upload vendor usage invoices"
-      />
+      /> */}
       <LineTabs
         mt={4}
         tabs={tabs}

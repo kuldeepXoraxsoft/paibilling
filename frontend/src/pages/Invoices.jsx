@@ -82,6 +82,7 @@ import {
   currentBillingPeriodWindow,
   getAutoLastBillingDate,
 } from "../utils/billingDateUtils";
+import PageToolbar from "../components/ui/PageToolbar";
 
 // ─── Constants
 
@@ -909,11 +910,6 @@ const Invoices = () => {
               <Text color={isOverdue ? "red.600" : "inherit"}>
                 {dueDateParsed ? format(dueDateParsed, "dd/MM/yyyy") : "—"}
               </Text>
-              {isOverdue && daysOverdue > 0 && (
-                <Badge colorScheme="red" borderRadius="full" px="8px" py="2px" fontWeight="500" fontSize="13px" textTransform="none">
-                  {daysOverdue}d overdue
-                </Badge>
-              )}
             </VStack>
           );
         },
@@ -984,12 +980,17 @@ const Invoices = () => {
   return (
     <Box>
       {/* ── Header ──────────────────────────────────────────────────────────── */}
-      <PageNavBar
+      {/* <PageNavBar
         mb={6}
         title="Invoice Management"
         description="Manage customer invoices, track payments, and generate reports"
         rightContent={
-          <Flex gap={3}>
+          
+        }
+      /> */}
+      <PageToolbar
+      left={<></>}
+      right={<>
             {selectedInvoiceIds.length > 0 && (
               <Menu>
                 <MenuButton as={Button} colorScheme="blue" leftIcon={<FiSettings />} variant="solid" size="sm">
@@ -1003,8 +1004,8 @@ const Invoices = () => {
             )}
             <Menu>
               <MenuButton
-               minW={"100px"} size="sm" border="1px solid" borderColor="blue.500" bg="blue.100"
-                      _hover={{ bg: "blue.200" }} borderRadius="8px" color="blue.700" fontWeight={600}
+               minW={"100px"} size="sm" border="1px solid" borderColor="blue.700" bg="blue.700"
+                      _hover={{ bg: "blue.600" }} borderRadius="8px" color="white" fontWeight={600}
                 as={Button}
                 leftIcon={<FiPlus />}
                 transition="all 0.2s"
@@ -1022,9 +1023,8 @@ const Invoices = () => {
                 </MenuItem>
               </MenuList>
             </Menu>
-          </Flex>
-        }
-      />
+          </>}
+    />
 
       {/* ── Filters ─────────────────────────────────────────────────────────── */}
     <Flex

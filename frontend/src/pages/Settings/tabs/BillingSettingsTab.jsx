@@ -122,7 +122,7 @@ const BillingSettingsTab = () => {
           No billing classes defined yet.
         </Text>
       ) : (
-        <Grid templateColumns={{ base: "1fr", md: "repeat(2, 1fr)" }} gap={4}>
+        <Grid templateColumns={{ base: "1fr", md: "repeat(1, 1fr)" }} gap={4}>
           {profiles.map((p) => (
             <Box key={p.tag}>
               <BillingProfileCard profile={p} profiles={profiles} onSaved={loadProfiles} />

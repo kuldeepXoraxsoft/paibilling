@@ -53,7 +53,7 @@ import {
   FiX,
   FiPlus,
 } from "react-icons/fi";
-import PageNavBar from "../components/PageNavBar";
+// import PageNavBar from "../components/PageNavBar";
 import ConfirmDialog from "../components/modals/ConfirmDialog";
 import {
   MemoizedSelect as Select,
@@ -1284,10 +1284,10 @@ const handleDownloadSample = async () => {
 
   return (
     <Box>
-      <PageNavBar
+      {/* <PageNavBar
         title={rateType === "vendor" ? "Vendor Rates" : "Customer Rates"}
         description="Manage and upload account-specific rates per trunk."
-      />
+      /> */}
 
       <Box py={6} pb={2}>
         {/* ── Selection Panel ── */}
