@@ -2,7 +2,7 @@ import { lazy } from "react";
 
 // ─── Single source of truth for pages ────────────────────────────────────────
 // App.jsx builds <Route>s from this list, the sidebar reads roles/labels from it
-// and TopNavbar reads the title/description from it. Add a page ONCE, here.
+// and TopNavbar reads the title/description from it
 
 export const ROLES = {
   ADMIN: "admin",
