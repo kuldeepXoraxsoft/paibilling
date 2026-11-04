@@ -3,10 +3,12 @@
 const { Op, QueryTypes } = require("sequelize");
 const sequelize = require("../models/db");
 const CustomerRate = require("../models/CustomerRate");
-const DiffService = require("./CustomerRateDiffService"); 
+const DiffService = require("./CustomerRateDiffService");
 
 const PAST_DEPTH = 3;
+const BUSINESS_TZ = process.env.RATES_TIMEZONE || "UTC"; // e.g. "Asia/Kolkata"
 
+// ── Pure helpers ─────────────────────────────────────────────────────────
 
 function toDateOnlyString(value) {
   if (!value) return null;
@@ -16,26 +18,60 @@ function toDateOnlyString(value) {
   return d.toISOString().slice(0, 10);
 }
 
+// Business timezone ke hisaab se "aaj" (en-CA locale => YYYY-MM-DD)
 function todayDateOnly() {
-  return toDateOnlyString(new Date());
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: BUSINESS_TZ,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
 }
 
+// ILIKE ke liye %, _ aur \ escape
+function escapeLike(value) {
+  return String(value).replace(/[\\%_]/g, "\\$&");
+}
+
+/**
+ * Rows ko classify karta hai. Latest (effectiveDate <= asOf) row hi destination
+ * ko govern karti hai:
+ *  - latest ka cutoff nikal gaya  => destination dead: activeRow = null, latest expiredRows mein
+ *  - warna latest = activeRow
+ *  - baaki purani rows = inactiveRows (history)
+ *  - effectiveDate > asOf = pendingRows
+ * Input order ki zaroorat nahi, andar sort hota hai.
+ */
 function classifyRows(rows, asOf) {
+  const sorted = [...rows].sort((a, b) => {
+    const ea = toDateOnlyString(a.effectiveDate);
+    const eb = toDateOnlyString(b.effectiveDate);
+    if (ea !== eb) return eb.localeCompare(ea);
+    return Number(b.id || 0) - Number(a.id || 0);
+  });
+
   let activeRow = null;
   const inactiveRows = [];
   const pendingRows = [];
+  const expiredRows = [];
+  let latestSeen = false;
 
-  for (const row of rows) {
+  for (const row of sorted) {
     const eff = toDateOnlyString(row.effectiveDate);
     if (eff > asOf) {
       pendingRows.push(row);
-    } else if (!activeRow) {
-      activeRow = row;
-    } else {
-      inactiveRows.push(row);
+      continue;
     }
+    if (!latestSeen) {
+      latestSeen = true;
+      const cutoff = toDateOnlyString(row.cutoffDate);
+      if (cutoff && cutoff <= asOf) expiredRows.push(row);
+      else activeRow = row;
+      continue;
+    }
+    inactiveRows.push(row);
   }
-  return { activeRow, inactiveRows, pendingRows };
+  return { activeRow, inactiveRows, pendingRows, expiredRows };
 }
 
 function ratesEqual(a, b) {
@@ -47,23 +83,50 @@ function ratesEqual(a, b) {
   );
 }
 
+// Previous row sirf tab "same rate continue" maani jayegi jab usspe cutoff na ho.
+function continuesInto(previous, candidate) {
+  return !!previous && !previous.cutoffDate && ratesEqual(previous, candidate);
+}
+
+// Same-date row identical ho par cutoff laga ho => re-upload ka matlab "wapas active karo".
+function isIdenticalLiveRow(row, candidate) {
+  return !!row && !row.cutoffDate && ratesEqual(row, candidate);
+}
+
 function classifyRateChange(previous, current) {
   if (!previous) {
     return current.sent ? "No Change" : "New";
   }
-  if (Number(previous.rate) < Number(current.rate)) {
-    return "Pending Increase";
-  }
-  if (Number(previous.rate) > Number(current.rate)) {
-    return "Pending Decrease";
-  }
+  if (Number(previous.rate) < Number(current.rate)) return "Pending Increase";
+  if (Number(previous.rate) > Number(current.rate)) return "Pending Decrease";
   return "No Change";
 }
+
+const hasValue = (v) => v !== undefined && v !== null && v !== "";
+
+// ── Service factory ──────────────────────────────────────────────────────
 
 function createRateService({ Model, tableName }) {
   if (!Model || !tableName) {
     throw new Error("createRateService requires { Model, tableName }");
   }
+
+  // Latest row <= asOf per prefix, phir cutoff filter. (Cutoff filter DISTINCT ON
+  // ke BAAD lagta hai, taaki expired row ke peeche purani row resurface na kare.)
+  const ACTIVE_CTE = `
+    WITH latest AS (
+      SELECT DISTINCT ON ("areaPrefix") *
+      FROM ${tableName}
+      WHERE "accountId" = :accountId
+        AND "trunk" = :trunk
+        AND "effectiveDate" <= :asOf
+      ORDER BY "areaPrefix", "effectiveDate" DESC, "id" DESC
+    ),
+    active AS (
+      SELECT * FROM latest
+      WHERE "cutoffDate" IS NULL OR "cutoffDate" > :asOf
+    )
+  `;
 
   async function resetForReplace({ accountId, trunk, cutoffDate }, transaction) {
     const cutoff = toDateOnlyString(cutoffDate);
@@ -71,16 +134,17 @@ function createRateService({ Model, tableName }) {
 
     const asOf = todayDateOnly();
 
+    // Sirf wo rows jo abhi sach mein live hain (expired ko dobara zinda nahi karna)
     const currentRows = await sequelize.query(
       `
       SELECT id FROM (
-        SELECT id, ROW_NUMBER() OVER (
+        SELECT id, "cutoffDate", ROW_NUMBER() OVER (
           PARTITION BY "areaPrefix" ORDER BY "effectiveDate" DESC, "id" DESC
         ) AS rn
         FROM ${tableName}
         WHERE "accountId" = :accountId AND "trunk" = :trunk AND "effectiveDate" <= :asOf
       ) ranked
-      WHERE rn = 1
+      WHERE rn = 1 AND ("cutoffDate" IS NULL OR "cutoffDate" > :asOf)
       `,
       { replacements: { accountId, trunk, asOf }, type: QueryTypes.SELECT, transaction },
     );
@@ -94,10 +158,9 @@ function createRateService({ Model, tableName }) {
       );
     }
 
+    // Live rows ke alawa sab (past history, expired, pending) hata do.
     const deleteWhere = { accountId, trunk };
-    if (currentIds.length > 0) {
-      deleteWhere.id = { [Op.notIn]: currentIds };
-    }
+    if (currentIds.length > 0) deleteWhere.id = { [Op.notIn]: currentIds };
     const deletedCount = await Model.destroy({ where: deleteWhere, transaction });
 
     return { preservedCount: currentIds.length, deletedCount };
@@ -112,27 +175,15 @@ function createRateService({ Model, tableName }) {
     const wantsPast = normalizedView === "past" || normalizedView === "all";
     const wantsFuture = normalizedView === "future" || normalizedView === "all";
 
-    const baseCTE = `
-      WITH active AS (
-        SELECT DISTINCT ON ("areaPrefix") *
-        FROM ${tableName}
-        WHERE "accountId" = :accountId
-          AND "trunk" = :trunk
-          AND "effectiveDate" <= :asOf
-          AND ("cutoffDate" IS NULL OR "cutoffDate" > :asOf)
-        ORDER BY "areaPrefix", "effectiveDate" DESC, "id" DESC
-      )
-    `;
-
     const searchClause = hasSearch
       ? `WHERE "areaPrefix" ILIKE :searchLike OR "areaName" ILIKE :searchLike`
       : "";
 
     const replacements = { accountId, trunk, asOf };
-    if (hasSearch) replacements.searchLike = `${trimmedSearch}%`;
+    if (hasSearch) replacements.searchLike = `${escapeLike(trimmedSearch)}%`;
 
     const countRows = await sequelize.query(
-      `${baseCTE} SELECT COUNT(*)::int AS count FROM active ${searchClause}`,
+      `${ACTIVE_CTE} SELECT COUNT(*)::int AS count FROM active ${searchClause}`,
       { replacements, type: QueryTypes.SELECT },
     );
     const total = countRows[0]?.count || 0;
@@ -149,7 +200,7 @@ function createRateService({ Model, tableName }) {
     }
 
     const rawRows = await sequelize.query(
-      `${baseCTE} SELECT * FROM active ${searchClause} ORDER BY "areaPrefix" ASC ${limitClause}`,
+      `${ACTIVE_CTE} SELECT * FROM active ${searchClause} ORDER BY "areaPrefix" ASC ${limitClause}`,
       { replacements, type: QueryTypes.SELECT, model: Model, mapToModel: true },
     );
 
@@ -262,24 +313,27 @@ function createRateService({ Model, tableName }) {
     const asOf = toDateOnlyString(date);
     if (!asOf) throw new Error("getRateAsOf requires a date");
 
+    // Latest row pehle, cutoff check baad mein (expired => null)
     const rows = await sequelize.query(
       `
-      SELECT *
-      FROM ${tableName}
-      WHERE "accountId" = :accountId
-        AND "trunk" = :trunk
-        AND "areaPrefix" = :areaPrefix
-        AND "effectiveDate" <= :asOf
-        AND ("cutoffDate" IS NULL OR "cutoffDate" > :asOf)
-      ORDER BY "effectiveDate" DESC, "id" DESC
-      LIMIT 1
+      SELECT * FROM (
+        SELECT *
+        FROM ${tableName}
+        WHERE "accountId" = :accountId
+          AND "trunk" = :trunk
+          AND "areaPrefix" = :areaPrefix
+          AND "effectiveDate" <= :asOf
+        ORDER BY "effectiveDate" DESC, "id" DESC
+        LIMIT 1
+      ) latest
+      WHERE "cutoffDate" IS NULL OR "cutoffDate" > :asOf
       `,
       {
         replacements: { accountId, trunk, areaPrefix, asOf },
         type: QueryTypes.SELECT,
         model: Model,
         mapToModel: true,
-      }
+      },
     );
 
     return rows[0] || null;
@@ -303,106 +357,93 @@ function createRateService({ Model, tableName }) {
 
     const toDelete = inactiveRows.slice(PAST_DEPTH);
     if (toDelete.length > 0) {
-      await Model.destroy({
-        where: { id: toDelete.map((r) => r.id) },
-        transaction,
-      });
+      await Model.destroy({ where: { id: toDelete.map((r) => r.id) }, transaction });
     }
   }
 
- 
   /**
-   * @param {object} fields — accountId, trunk, destination, areaPrefix,
-   *   areaName, rate, initialIncrement, subsequentIncrement, effectiveDate,
-   *   userId, fileReference
-   * @param {import('sequelize').Transaction} transaction
-   * @returns {{created: boolean, row: object}}
+   * Single row create/update. Transaction na mile toh khud ek bana leta hai.
+   * @returns {{created: boolean, updated: boolean, row: object}}
    */
-  async function applySingleRateChange(
-    {
-      accountId,
-      trunk,
-      destination,
-      areaPrefix,
-      areaName,
-      rate,
-      initialIncrement,
-      subsequentIncrement,
-      effectiveDate,
-      userId,
-      fileReference,
-    },
-    transaction
-  ) {
+  async function applySingleRateChange(params, transaction) {
+    if (!transaction) {
+      return sequelize.transaction((t) => applySingleRateChange(params, t));
+    }
+
+    const {
+      accountId, trunk, destination, areaPrefix, areaName,
+      rate, initialIncrement, subsequentIncrement,
+      effectiveDate, userId, fileReference,
+    } = params;
+
     const effDate = toDateOnlyString(effectiveDate);
     if (!effDate) throw new Error(`effectiveDate is required for areaPrefix ${areaPrefix}`);
 
     const candidate = { rate, initialIncrement, subsequentIncrement };
 
+    // Same-date check PEHLE (revert case: pending row ko previous jaisi rate pe wapas laana)
     const existingSameDate = await Model.findOne({
       where: { accountId, trunk, areaPrefix, effectiveDate: effDate },
       transaction,
     });
 
-    if (existingSameDate && ratesEqual(existingSameDate, candidate)) {
-      return { created: false, row: existingSameDate };
+    if (isIdenticalLiveRow(existingSameDate, candidate)) {
+      return { created: false, updated: false, row: existingSameDate };
     }
 
     let row;
     if (existingSameDate) {
       await existingSameDate.update(
-        { destination, areaName, rate, initialIncrement, subsequentIncrement, fileReference, updatedBy: userId },
-        { transaction }
+        {
+          destination, areaName, rate, initialIncrement, subsequentIncrement,
+          cutoffDate: null, // re-activate
+          sent: false,      // email mein dobara dikhe
+          fileReference,
+          updatedBy: userId,
+        },
+        { transaction },
       );
       row = existingSameDate;
     } else {
       const previous = await Model.findOne({
         where: { accountId, trunk, areaPrefix, effectiveDate: { [Op.lt]: effDate } },
-        order: [
-          ["effectiveDate", "DESC"],
-          ["id", "DESC"],
-        ],
+        order: [["effectiveDate", "DESC"], ["id", "DESC"]],
         transaction,
       });
 
-      if (previous && ratesEqual(previous, candidate)) {
-        return { created: false, row: previous };
+      if (continuesInto(previous, candidate)) {
+        return { created: false, updated: false, row: previous };
       }
 
       row = await Model.create(
         {
-          accountId,
-          trunk,
-          destination,
-          areaPrefix,
-          areaName,
-          rate,
-          initialIncrement,
-          subsequentIncrement,
+          accountId, trunk, destination, areaPrefix, areaName,
+          rate, initialIncrement, subsequentIncrement,
           effectiveDate: effDate,
           fileReference,
           createdBy: userId,
           updatedBy: null,
         },
-        { transaction }
+        { transaction },
       );
     }
 
     await pruneInactiveRows({ accountId, trunk, areaPrefix }, transaction);
 
-    return { created: !existingSameDate, row };
+    return { created: !existingSameDate, updated: !!existingSameDate, row };
   }
 
+  /**
+   * Upload. Replace-reset + inserts + updates + prune, sab ek hi transaction mein.
+   * Sheet mein increments na ho toh existing row ke increments inherit hote hain
+   * (custom billing cycle reset nahi hota); nayi prefix pe country default.
+   */
   async function applyUploadedRates({ account, trunk, rateData, userId, fileReference, mode, cutoffDate }) {
     const accountId = account.id;
 
-    if (mode === "replace") {
-      await sequelize.transaction(async (t) => {
-        await resetForReplace({ accountId, trunk, cutoffDate }, t);
-      });
-    }
-    const enriched = await DiffService.enrich(rateData);
+    const enriched = await DiffService.enrich(rateData); // read-only, transaction se bahar theek hai
     const asOf = todayDateOnly();
+
     const dedupedByKey = new Map();
     for (const row of enriched) {
       const effDate = toDateOnlyString(row.effectiveDate);
@@ -411,92 +452,101 @@ function createRateService({ Model, tableName }) {
     }
     const rows = [...dedupedByKey.values()];
 
-    const existingRows = await Model.findAll({ where: { accountId, trunk } });
-    const byPrefix = new Map();
-    for (const dbRow of existingRows) {
-      const plain = dbRow.get({ plain: true });
-      if (!byPrefix.has(plain.areaPrefix)) byPrefix.set(plain.areaPrefix, []);
-      byPrefix.get(plain.areaPrefix).push(plain);
-    }
-    for (const list of byPrefix.values()) {
-      list.sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate));
-    }
-
-    const findPrevious = (list, effDate) => {
-      let candidate = null;
-      for (const r of list) {
-        if (r.effectiveDate < effDate) candidate = r;
-        else break;
-      }
-      return candidate;
-    };
-    const findSameDate = (list, effDate) => list.find((r) => r.effectiveDate === effDate) || null;
-
-    const rowsToInsert = [];
-    const rowsToUpdate = [];
-    const affectedPrefixes = new Set();
-    const results = { created: [], unchanged: [] };
-
-    for (const row of rows) {
-      const list = byPrefix.get(row.areaPrefix) || [];
-      const previous = findPrevious(list, row.effectiveDate);
-      const candidate = {
-        rate: row.rate,
-        initialIncrement: row.initialIncrement,
-        subsequentIncrement: row.subsequentIncrement,
-      };
-
-      if (previous && ratesEqual(previous, candidate)) {
-        results.unchanged.push(previous);
-        continue;
+    return sequelize.transaction(async (transaction) => {
+      if (mode === "replace") {
+        await resetForReplace({ accountId, trunk, cutoffDate }, transaction);
       }
 
-      const existingSameDate = findSameDate(list, row.effectiveDate);
-
-      if (existingSameDate && ratesEqual(existingSameDate, candidate)) {
-        results.unchanged.push(existingSameDate);
-        continue;
+      const existingRows = await Model.findAll({ where: { accountId, trunk }, transaction });
+      const byPrefix = new Map();
+      for (const dbRow of existingRows) {
+        const plain = dbRow.get({ plain: true });
+        if (!byPrefix.has(plain.areaPrefix)) byPrefix.set(plain.areaPrefix, []);
+        byPrefix.get(plain.areaPrefix).push(plain);
       }
-      let representative;
-
-      if (existingSameDate) {
-        const fields = {
-          destination: row.destination,
-          areaName: row.areaName,
-          rate: row.rate,
-          initialIncrement: row.initialIncrement,
-          subsequentIncrement: row.subsequentIncrement,
-          fileReference,
-          updatedBy: userId,
-        };
-        rowsToUpdate.push({ id: existingSameDate.id, fields });
-        representative = Object.assign(existingSameDate, fields);
-      } else {
-        representative = {
-          accountId,
-          trunk,
-          destination: row.destination,
-          areaPrefix: row.areaPrefix,
-          areaName: row.areaName,
-          rate: row.rate,
-          initialIncrement: row.initialIncrement,
-          subsequentIncrement: row.subsequentIncrement,
-          effectiveDate: row.effectiveDate,
-          fileReference,
-          createdBy: userId,
-          updatedBy: null,
-        };
-        rowsToInsert.push(representative);
-        list.push(representative);
+      for (const list of byPrefix.values()) {
         list.sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate));
-        byPrefix.set(row.areaPrefix, list);
       }
 
-      results.created.push(representative);
-      affectedPrefixes.add(row.areaPrefix);
-    }
+      const findPrevious = (list, effDate) => {
+        let candidate = null;
+        for (const r of list) {
+          if (r.effectiveDate < effDate) candidate = r;
+          else break;
+        }
+        return candidate;
+      };
+      const findSameDate = (list, effDate) => list.find((r) => r.effectiveDate === effDate) || null;
 
-    await sequelize.transaction(async (transaction) => {
+      const rowsToInsert = [];
+      const rowsToUpdate = [];
+      const affectedPrefixes = new Set();
+      const results = { created: [], unchanged: [] };
+
+      for (const row of rows) {
+        const list = byPrefix.get(row.areaPrefix) || [];
+        const existingSameDate = findSameDate(list, row.effectiveDate);
+        const previous = findPrevious(list, row.effectiveDate);
+
+        const baseline = existingSameDate || previous;
+        const inherit = !row.incrementsFromSheet && baseline;
+        const initialIncrement = inherit ? Number(baseline.initialIncrement) : row.initialIncrement;
+        const subsequentIncrement = inherit ? Number(baseline.subsequentIncrement) : row.subsequentIncrement;
+
+        const candidate = { rate: row.rate, initialIncrement, subsequentIncrement };
+
+        // 1) same-date pehle
+        if (isIdenticalLiveRow(existingSameDate, candidate)) {
+          results.unchanged.push(existingSameDate);
+          continue;
+        }
+        // 2) phir previous (sirf jab same-date row hai hi nahi)
+        if (!existingSameDate && continuesInto(previous, candidate)) {
+          results.unchanged.push(previous);
+          continue;
+        }
+
+        let representative;
+
+        if (existingSameDate) {
+          const fields = {
+            destination: row.destination,
+            areaName: row.areaName,
+            rate: row.rate,
+            initialIncrement,
+            subsequentIncrement,
+            cutoffDate: null,
+            sent: false,
+            fileReference,
+            updatedBy: userId,
+          };
+          rowsToUpdate.push({ id: existingSameDate.id, fields });
+          representative = Object.assign(existingSameDate, fields);
+        } else {
+          representative = {
+            accountId,
+            trunk,
+            destination: row.destination,
+            areaPrefix: row.areaPrefix,
+            areaName: row.areaName,
+            rate: row.rate,
+            initialIncrement,
+            subsequentIncrement,
+            effectiveDate: row.effectiveDate,
+            fileReference,
+            createdBy: userId,
+            updatedBy: null,
+          };
+          rowsToInsert.push(representative);
+          list.push(representative);
+          list.sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate));
+          byPrefix.set(row.areaPrefix, list);
+        }
+
+        results.created.push(representative);
+        affectedPrefixes.add(row.areaPrefix);
+      }
+
       if (rowsToInsert.length) {
         const inserted = await Model.bulkCreate(rowsToInsert, { transaction, returning: true });
         inserted.forEach((dbRow, i) => {
@@ -506,16 +556,14 @@ function createRateService({ Model, tableName }) {
 
       if (rowsToUpdate.length) {
         await Promise.all(
-          rowsToUpdate.map(({ id, fields }) => Model.update(fields, { where: { id }, transaction }))
+          rowsToUpdate.map(({ id, fields }) => Model.update(fields, { where: { id }, transaction })),
         );
       }
 
       if (affectedPrefixes.size) {
         const idsToDelete = [];
         for (const prefix of affectedPrefixes) {
-          const list = byPrefix.get(prefix) || [];
-          const newestFirst = [...list].sort((a, b) => b.effectiveDate.localeCompare(a.effectiveDate));
-          const { inactiveRows } = classifyRows(newestFirst, asOf);
+          const { inactiveRows } = classifyRows(byPrefix.get(prefix) || [], asOf);
           for (const r of inactiveRows.slice(PAST_DEPTH)) {
             if (r.id) idsToDelete.push(r.id);
           }
@@ -524,15 +572,15 @@ function createRateService({ Model, tableName }) {
           await Model.destroy({ where: { id: { [Op.in]: idsToDelete } }, transaction });
         }
       }
-    });
 
-    return results;
+      return results;
+    });
   }
 
   async function updateAreaName({ accountId, trunk, areaPrefix, areaName, userId }) {
     const [count] = await Model.update(
       { areaName, updatedBy: userId },
-      { where: { accountId, trunk, areaPrefix } }
+      { where: { accountId, trunk, areaPrefix } },
     );
     return count;
   }
@@ -552,7 +600,7 @@ function createRateService({ Model, tableName }) {
     const isActive = activeRow && activeRow.id === target.id;
     if (isActive && inactiveRows.length === 0) {
       const err = new Error(
-        "Cannot delete the only rate for this destination — add a replacement rate before deleting this one."
+        "Cannot delete the only rate for this destination — add a replacement rate before deleting this one.",
       );
       err.status = 400;
       throw err;
@@ -570,80 +618,79 @@ function createRateService({ Model, tableName }) {
 
     return sequelize.transaction(async (transaction) => {
       const rows = await getRowsForPrefix({ accountId, trunk, areaPrefix }, { transaction });
-      const ids = rows.map((r) => r.id);
-      await Model.destroy({ where: { id: ids }, transaction });
+      await Model.destroy({ where: { id: rows.map((r) => r.id) }, transaction });
       return target;
     });
   }
 
- async function getRateComparisonView({ accountId, trunk }) {
-  const asOf = todayDateOnly();
+  async function getRateComparisonView({ accountId, trunk }) {
+    const asOf = todayDateOnly();
 
-  const allRows = await Model.findAll({
-    where: { accountId, trunk },
-    order: [
-      ["areaPrefix", "ASC"],
-      ["effectiveDate", "ASC"],
-      ["id", "ASC"],
-    ],
-  });
-
-  const byPrefix = new Map();
-  for (const row of allRows) {
-    if (!byPrefix.has(row.areaPrefix)) byPrefix.set(row.areaPrefix, []);
-    byPrefix.get(row.areaPrefix).push(row);
-  }
-
-  const result = [];
-  for (const [areaPrefix, rowsAsc] of byPrefix) {
-    const { activeRow, inactiveRows, pendingRows } = classifyRows([...rowsAsc].reverse(), asOf);
-
-    const activeCutoff = activeRow ? toDateOnlyString(activeRow.cutoffDate) : null;
-    const activeExpired = !!(activeRow && activeCutoff && activeCutoff <= asOf);
-    const effectiveActiveRow = activeExpired ? null : activeRow;
-
-    const pendingAsc = [...pendingRows].sort((a, b) =>
-      toDateOnlyString(a.effectiveDate).localeCompare(toDateOnlyString(b.effectiveDate))
-    );
-
-    const chain = [];
-    let previous = effectiveActiveRow;
-    for (const pendingRow of pendingAsc) {
-      chain.push({
-        row: pendingRow,
-        status: classifyRateChange(previous, pendingRow),
-        comparedAgainstEffectiveDate: previous ? toDateOnlyString(previous.effectiveDate) : null,
-      });
-      previous = pendingRow;
-    }
-
-    if (effectiveActiveRow && activeCutoff && activeCutoff > asOf) {
-      chain.unshift({
-        row: effectiveActiveRow,
-        status: "Pending Delete",
-        comparedAgainstEffectiveDate: null,
-        cutoffDate: activeCutoff,
-      });
-    }
-
-    const previousBeforeActive = inactiveRows[0] || null;
-    const currentRowStatus = effectiveActiveRow
-      ? classifyRateChange(previousBeforeActive, effectiveActiveRow)
-      : null;
-
-    const anchor = effectiveActiveRow || pendingAsc[0];
-    result.push({
-      areaPrefix,
-      areaName: anchor?.areaName,
-      destination: anchor?.areaName,
-      current: effectiveActiveRow || null,
-      currentStatus: currentRowStatus,
-      pending: chain,
+    const allRows = await Model.findAll({
+      where: { accountId, trunk },
+      order: [
+        ["areaPrefix", "ASC"],
+        ["effectiveDate", "ASC"],
+        ["id", "ASC"],
+      ],
     });
-  }
 
-  return result;
-}
+    const byPrefix = new Map();
+    for (const row of allRows) {
+      if (!byPrefix.has(row.areaPrefix)) byPrefix.set(row.areaPrefix, []);
+      byPrefix.get(row.areaPrefix).push(row);
+    }
+
+    const result = [];
+    for (const [areaPrefix, rowsAsc] of byPrefix) {
+      // activeRow null hai agar latest row expire ho chuki hai
+      const { activeRow, inactiveRows, pendingRows } = classifyRows(rowsAsc, asOf);
+
+      const pendingAsc = [...pendingRows].sort((a, b) =>
+        toDateOnlyString(a.effectiveDate).localeCompare(toDateOnlyString(b.effectiveDate)),
+      );
+
+      // Poori tarah expired destination ka comparison mein koi kaam nahi
+      if (!activeRow && pendingAsc.length === 0) continue;
+
+      const activeCutoff = activeRow ? toDateOnlyString(activeRow.cutoffDate) : null;
+
+      const chain = [];
+      let previous = activeRow;
+      for (const pendingRow of pendingAsc) {
+        chain.push({
+          row: pendingRow,
+          status: classifyRateChange(previous, pendingRow),
+          comparedAgainstEffectiveDate: previous ? toDateOnlyString(previous.effectiveDate) : null,
+        });
+        previous = pendingRow;
+      }
+
+      if (activeRow && activeCutoff && activeCutoff > asOf) {
+        chain.unshift({
+          row: activeRow,
+          status: "Pending Delete",
+          comparedAgainstEffectiveDate: null,
+          cutoffDate: activeCutoff,
+        });
+      }
+
+      const previousBeforeActive = inactiveRows[0] || null;
+      const currentRowStatus = activeRow ? classifyRateChange(previousBeforeActive, activeRow) : null;
+
+      const anchor = activeRow || pendingAsc[0];
+      result.push({
+        areaPrefix,
+        areaName: anchor?.areaName,
+        destination: anchor?.areaName,
+        current: activeRow || null,
+        currentStatus: currentRowStatus,
+        pending: chain,
+      });
+    }
+
+    return result;
+  }
 
   async function getHistory({ accountId, trunk, areaPrefix }) {
     return Model.findAll({
@@ -652,41 +699,31 @@ function createRateService({ Model, tableName }) {
     });
   }
 
-  async function scheduleRateCutoff({ rateRowId, cutoffDate }) {
+  function assertValidCutoff(cutoffDate) {
     const cutoff = toDateOnlyString(cutoffDate);
     if (!cutoff) {
       const err = new Error("A valid cutoffDate is required to schedule a delete");
       err.status = 400;
       throw err;
     }
-
-    const today = todayDateOnly();
-    if (cutoff < today) {
+    if (cutoff < todayDateOnly()) {
       const err = new Error("cutoffDate cannot be in the past");
       err.status = 400;
       throw err;
     }
+    return cutoff;
+  }
 
+  async function scheduleRateCutoff({ rateRowId, cutoffDate }) {
+    const cutoff = assertValidCutoff(cutoffDate);
     const target = await Model.findByPk(rateRowId);
     if (!target) return null;
-
     await target.update({ cutoffDate: cutoff });
     return target;
   }
 
   async function scheduleCutoffAllForRow({ rateRowId, cutoffDate }) {
-    const cutoff = toDateOnlyString(cutoffDate);
-    if (!cutoff) {
-      const err = new Error("A valid cutoffDate is required to schedule a delete");
-      err.status = 400;
-      throw err;
-    }
-    const today = todayDateOnly();
-    if (cutoff < today) {
-      const err = new Error("cutoffDate cannot be in the past");
-      err.status = 400;
-      throw err;
-    }
+    const cutoff = assertValidCutoff(cutoffDate);
 
     const target = await Model.findByPk(rateRowId);
     if (!target) return null;
@@ -695,8 +732,7 @@ function createRateService({ Model, tableName }) {
 
     return sequelize.transaction(async (transaction) => {
       const rows = await getRowsForPrefix({ accountId, trunk, areaPrefix }, { transaction });
-      const asOf = todayDateOnly();
-      const { activeRow } = classifyRows(rows, asOf);
+      const { activeRow } = classifyRows(rows, todayDateOnly());
 
       if (!activeRow) {
         const err = new Error("No active rate found for this destination — nothing to schedule");
@@ -723,32 +759,21 @@ function createRateService({ Model, tableName }) {
     const wantsPast = normalizedView === "past" || normalizedView === "all";
     const wantsFuture = normalizedView === "future" || normalizedView === "all";
 
-    const baseCTE = `
-      WITH active AS (
-        SELECT DISTINCT ON ("areaPrefix") *
-        FROM ${tableName}
-        WHERE "accountId" = :accountId
-          AND "trunk" = :trunk
-          AND "effectiveDate" <= :asOf
-          AND ("cutoffDate" IS NULL OR "cutoffDate" > :asOf)
-        ORDER BY "areaPrefix", "effectiveDate" DESC, "id" DESC
-      )
-    `;
     const searchClause = hasSearch
       ? `WHERE "areaPrefix" ILIKE :searchLike OR "areaName" ILIKE :searchLike`
       : "";
 
     const replacements = { accountId, trunk, asOf };
-    if (hasSearch) replacements.searchLike = `${trimmedSearch}%`;
+    if (hasSearch) replacements.searchLike = `${escapeLike(trimmedSearch)}%`;
 
     const activeRows = await sequelize.query(
-      `${baseCTE} SELECT id, "areaPrefix" FROM active ${searchClause}`,
+      `${ACTIVE_CTE} SELECT id, "areaPrefix" FROM active ${searchClause}`,
       { replacements, type: QueryTypes.SELECT },
     );
 
     const prefixes = activeRows.map((r) => r.areaPrefix);
     const activeIds = activeRows.map((r) => r.id);
-    let ids = [...activeIds];
+    const ids = [...activeIds];
 
     if (prefixes.length > 0 && wantsPast) {
       const pastRows = await sequelize.query(
@@ -789,83 +814,89 @@ function createRateService({ Model, tableName }) {
     if (!effDate) throw new Error("effectiveDate is required");
     if (!targets.length) return { updated: [], unchanged: [], targetedPrefixCount: 0 };
 
-    const hasRate = fields.rate !== undefined && fields.rate !== null && fields.rate !== "";
-    const hasInitial = fields.initialIncrement !== undefined && fields.initialIncrement !== null && fields.initialIncrement !== "";
-    const hasSubsequent = fields.subsequentIncrement !== undefined && fields.subsequentIncrement !== null && fields.subsequentIncrement !== "";
+    const hasRate = hasValue(fields.rate);
+    const hasInitial = hasValue(fields.initialIncrement);
+    const hasSubsequent = hasValue(fields.subsequentIncrement);
 
     if (!hasRate && !hasInitial && !hasSubsequent) {
       throw new Error("At least one of rate, initialIncrement or subsequentIncrement must be provided");
     }
 
+    const asOf = todayDateOnly();
     const prefixes = targets.map((t) => t.areaPrefix);
-    const existingRows = await Model.findAll({ where: { accountId, trunk, areaPrefix: { [Op.in]: prefixes } } });
 
-    const byPrefix = new Map();
-    for (const r of existingRows) {
-      const plain = r.get ? r.get({ plain: true }) : r;
-      if (!byPrefix.has(plain.areaPrefix)) byPrefix.set(plain.areaPrefix, []);
-      byPrefix.get(plain.areaPrefix).push(plain);
-    }
-    for (const list of byPrefix.values()) {
-      list.sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate));
-    }
+    return sequelize.transaction(async (transaction) => {
+      const existingRows = await Model.findAll({
+        where: { accountId, trunk, areaPrefix: { [Op.in]: prefixes } },
+        transaction,
+      });
 
-    const rowsToInsert = [];
-    const rowsToUpdate = [];
-    const unchanged = [];
-    const affectedPrefixes = new Set();
-
-    for (const target of targets) {
-      const list = byPrefix.get(target.areaPrefix) || [];
-
-      const baseline = [...list].reverse().find((r) => r.effectiveDate < effDate) || target;
-
-      const candidate = {
-        rate: hasRate ? fields.rate : Number(baseline.rate),
-        initialIncrement: hasInitial ? fields.initialIncrement : Number(baseline.initialIncrement),
-        subsequentIncrement: hasSubsequent ? fields.subsequentIncrement : Number(baseline.subsequentIncrement),
-      };
-
-      const previous = [...list].reverse().find((r) => r.effectiveDate < effDate) || null;
-      if (previous && ratesEqual(previous, candidate)) {
-        unchanged.push(previous);
-        continue;
+      const byPrefix = new Map();
+      for (const r of existingRows) {
+        const plain = r.get ? r.get({ plain: true }) : r;
+        if (!byPrefix.has(plain.areaPrefix)) byPrefix.set(plain.areaPrefix, []);
+        byPrefix.get(plain.areaPrefix).push(plain);
       }
-
-      const sameDate = list.find((r) => r.effectiveDate === effDate) || null;
-      if (sameDate && ratesEqual(sameDate, candidate)) {
-        unchanged.push(sameDate);
-        continue;
-      }
-
-      if (sameDate) {
-        const updateFields = { ...candidate, fileReference, updatedBy: userId };
-        rowsToUpdate.push({ id: sameDate.id, fields: updateFields });
-        Object.assign(sameDate, updateFields);
-      } else {
-        const newRow = {
-          accountId,
-          trunk,
-          destination: target.destination,
-          areaPrefix: target.areaPrefix,
-          areaName: target.areaName,
-          ...candidate,
-          effectiveDate: effDate,
-          fileReference,
-          createdBy: userId,
-          updatedBy: null,
-        };
-        rowsToInsert.push(newRow);
-        list.push(newRow);
+      for (const list of byPrefix.values()) {
         list.sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate));
-        byPrefix.set(target.areaPrefix, list);
       }
-      affectedPrefixes.add(target.areaPrefix);
-    }
 
-    const updatedRows = [];
+      const rowsToInsert = [];
+      const rowsToUpdate = [];
+      const unchanged = [];
+      const affectedPrefixes = new Set();
 
-    await sequelize.transaction(async (transaction) => {
+      for (const target of targets) {
+        const list = byPrefix.get(target.areaPrefix) || [];
+
+        const previous = [...list].reverse().find((r) => r.effectiveDate < effDate) || null;
+        const sameDate = list.find((r) => r.effectiveDate === effDate) || null;
+
+        // Jo fields user ne nahi diye, unki value usi date ki row se, warna previous se, warna target se
+        const baseline = sameDate || previous || target;
+
+        const candidate = {
+          rate: hasRate ? fields.rate : Number(baseline.rate),
+          initialIncrement: hasInitial ? fields.initialIncrement : Number(baseline.initialIncrement),
+          subsequentIncrement: hasSubsequent ? fields.subsequentIncrement : Number(baseline.subsequentIncrement),
+        };
+
+        if (isIdenticalLiveRow(sameDate, candidate)) {
+          unchanged.push(sameDate);
+          continue;
+        }
+        if (!sameDate && continuesInto(previous, candidate)) {
+          unchanged.push(previous);
+          continue;
+        }
+
+        if (sameDate) {
+          const updateFields = { ...candidate, cutoffDate: null, sent: false, fileReference, updatedBy: userId };
+          rowsToUpdate.push({ id: sameDate.id, fields: updateFields });
+          Object.assign(sameDate, updateFields);
+        } else {
+          const newRow = {
+            accountId,
+            trunk,
+            destination: target.destination,
+            areaPrefix: target.areaPrefix,
+            areaName: target.areaName,
+            ...candidate,
+            effectiveDate: effDate,
+            fileReference,
+            createdBy: userId,
+            updatedBy: null,
+          };
+          rowsToInsert.push(newRow);
+          list.push(newRow);
+          list.sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate));
+          byPrefix.set(target.areaPrefix, list);
+        }
+        affectedPrefixes.add(target.areaPrefix);
+      }
+
+      const updatedRows = [];
+
       if (rowsToInsert.length) {
         const inserted = await Model.bulkCreate(rowsToInsert, { transaction, returning: true });
         inserted.forEach((dbRow, i) => {
@@ -883,13 +914,9 @@ function createRateService({ Model, tableName }) {
       }
 
       if (affectedPrefixes.size) {
-        const asOf = todayDateOnly();
         const idsToDelete = [];
         for (const prefix of affectedPrefixes) {
-          const list = [...(byPrefix.get(prefix) || [])].sort((a, b) =>
-            b.effectiveDate.localeCompare(a.effectiveDate),
-          );
-          const { inactiveRows } = classifyRows(list, asOf);
+          const { inactiveRows } = classifyRows(byPrefix.get(prefix) || [], asOf);
           for (const r of inactiveRows.slice(PAST_DEPTH)) {
             if (r.id) idsToDelete.push(r.id);
           }
@@ -898,9 +925,9 @@ function createRateService({ Model, tableName }) {
           await Model.destroy({ where: { id: { [Op.in]: idsToDelete } }, transaction });
         }
       }
-    });
 
-    return { updated: updatedRows, unchanged, targetedPrefixCount: targets.length };
+      return { updated: updatedRows, unchanged, targetedPrefixCount: targets.length };
+    });
   }
 
   async function applyCommonRateChangeBySelector({ accountId, trunk, search, view, excludeIds, fields, effectiveDate, userId }) {
@@ -913,9 +940,9 @@ function createRateService({ Model, tableName }) {
     for (const r of rows) {
       if (!byPrefix.has(r.areaPrefix)) byPrefix.set(r.areaPrefix, r);
     }
-    const targets = [...byPrefix.values()];
-
-    return applyCommonRateChangeCore({ accountId, trunk, targets, fields, effectiveDate, userId });
+    return applyCommonRateChangeCore({
+      accountId, trunk, targets: [...byPrefix.values()], fields, effectiveDate, userId,
+    });
   }
 
   async function applyCommonRateChangeByIds({ accountId, trunk, ids, fields, effectiveDate, userId }) {
@@ -926,9 +953,9 @@ function createRateService({ Model, tableName }) {
     for (const r of rows) {
       if (!byPrefix.has(r.areaPrefix)) byPrefix.set(r.areaPrefix, r);
     }
-    const targets = [...byPrefix.values()];
-
-    return applyCommonRateChangeCore({ accountId, trunk, targets, fields, effectiveDate, userId });
+    return applyCommonRateChangeCore({
+      accountId, trunk, targets: [...byPrefix.values()], fields, effectiveDate, userId,
+    });
   }
 
   async function bulkDeleteRows({ ids }) {
@@ -944,10 +971,7 @@ function createRateService({ Model, tableName }) {
       const key = `${t.accountId}|${t.trunk}|${t.areaPrefix}`;
       if (!keySet.has(key)) keySet.set(key, { accountId: t.accountId, trunk: t.trunk, areaPrefix: t.areaPrefix });
     }
-    const keyConditions = [...keySet.values()];
-    const allSiblings = await Model.findAll({
-      where: { [Op.or]: keyConditions },
-    });
+    const allSiblings = await Model.findAll({ where: { [Op.or]: [...keySet.values()] } });
 
     const siblingsByKey = new Map();
     for (const s of allSiblings) {
@@ -962,11 +986,8 @@ function createRateService({ Model, tableName }) {
       const key = `${t.accountId}|${t.trunk}|${t.areaPrefix}`;
       const { activeRow, inactiveRows } = classifyRows(siblingsByKey.get(key) || [], asOf);
       const isActive = activeRow && activeRow.id === t.id;
-      if (isActive && inactiveRows.length === 0) {
-        blockedIds.push(t.id);
-      } else {
-        deletableIds.push(t.id);
-      }
+      if (isActive && inactiveRows.length === 0) blockedIds.push(t.id);
+      else deletableIds.push(t.id);
     }
 
     const deletedCount = deletableIds.length
@@ -989,18 +1010,7 @@ function createRateService({ Model, tableName }) {
   }
 
   async function bulkScheduleCutoffForPrefixes({ accountId, trunk, ids, cutoffDate }) {
-    const cutoff = toDateOnlyString(cutoffDate);
-    if (!cutoff) {
-      const err = new Error("A valid cutoffDate is required to schedule a delete");
-      err.status = 400;
-      throw err;
-    }
-    const today = todayDateOnly();
-    if (cutoff < today) {
-      const err = new Error("cutoffDate cannot be in the past");
-      err.status = 400;
-      throw err;
-    }
+    const cutoff = assertValidCutoff(cutoffDate);
     if (!ids?.length) return { scheduledCount: 0, blockedPrefixes: [] };
 
     const targets = await Model.findAll({ where: { id: { [Op.in]: ids } }, attributes: ["areaPrefix"] });
@@ -1049,6 +1059,42 @@ function createRateService({ Model, tableName }) {
     return { scheduledCount, blockedPrefixes };
   }
 
+  /**
+   * Retention cleanup. Jis destination ki LATEST row ka cutoff `retentionDays`
+   * pehle nikal chuka hai, uski saari non-pending rows hatata hai (sirf expired
+   * row hatane se purani row resurface ho jaati). Pending (future) rows safe.
+   * BullMQ repeatable job se roz ek baar chalao.
+   * @returns {number} deleted rows
+   */
+  async function purgeExpiredRows({ retentionDays = 90 } = {}) {
+    const today = todayDateOnly();
+    const limit = new Date();
+    limit.setUTCDate(limit.getUTCDate() - retentionDays);
+    const limitStr = toDateOnlyString(limit);
+
+    const deleted = await sequelize.query(
+      `
+      DELETE FROM ${tableName} t
+      USING (
+        SELECT DISTINCT ON ("accountId", "trunk", "areaPrefix")
+               "accountId", "trunk", "areaPrefix", "cutoffDate"
+        FROM ${tableName}
+        WHERE "effectiveDate" <= :today
+        ORDER BY "accountId", "trunk", "areaPrefix", "effectiveDate" DESC, id DESC
+      ) l
+      WHERE l."cutoffDate" IS NOT NULL
+        AND l."cutoffDate" < :limitStr
+        AND t."accountId" = l."accountId"
+        AND t."trunk" = l."trunk"
+        AND t."areaPrefix" = l."areaPrefix"
+        AND t."effectiveDate" <= :today
+      RETURNING t.id
+      `,
+      { replacements: { today, limitStr }, type: QueryTypes.SELECT },
+    );
+    return deleted.length;
+  }
+
   return {
     Model,
     tableName,
@@ -1078,6 +1124,7 @@ function createRateService({ Model, tableName }) {
     bulkDeleteRows,
     bulkDeleteAllForPrefixes,
     bulkScheduleCutoffForPrefixes,
+    purgeExpiredRows,
   };
 }
 

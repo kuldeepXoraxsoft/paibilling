@@ -7,31 +7,40 @@ const rowKey = (r) => `${r.areaPrefix}||${r.areaName}`;
 class CustomerRateDiffService {
   /** Enrich parsed rows with billingCycle + derived destination (country name). */
   static async enrich(rows) {
-    if (!rows?.length) return rows;
-    const allCodes = await CountryCode.findAll({
-      attributes: ["code", "country_name", "initialIncrement", "subsequentIncrement"],
-      raw: true,
-    });
-    const sorted = allCodes
-      .map((c) => ({ ...c, code: String(c.code).trim() }))
-      .filter((c) => c.code)
-      .sort((a, b) => b.code.length - a.code.length);
+  if (!rows?.length) return rows;
+  const allCodes = await CountryCode.findAll({
+    attributes: ["code", "country_name", "initialIncrement", "subsequentIncrement"],
+    raw: true,
+  });
+  const sorted = allCodes
+    .map((c) => ({ ...c, code: String(c.code).trim() }))
+    .filter((c) => c.code)
+    .sort((a, b) => b.code.length - a.code.length);
 
-    const findMatch = (prefix) => sorted.find((c) => String(prefix).startsWith(c.code)) || null;
+  const findMatch = (prefix) => sorted.find((c) => String(prefix).startsWith(c.code)) || null;
 
-   // CustomerRateDiffService.js
   return rows.map((row) => {
     const match = findMatch(row.areaPrefix);
-    const initialIncrement = Number(match?.initialIncrement) || DEFAULTS.initialIncrement;
-    const subsequentIncrement = Number(match?.subsequentIncrement) || DEFAULTS.subsequentIncrement;
+
+    // Sheet ne increments diye ho toh wahi; warna service existing row se inherit
+    // karegi, aur nayi prefix pe country default lagega.
+    const sheetInitial = Number(row.initialIncrement);
+    const sheetSubsequent = Number(row.subsequentIncrement);
+    const incrementsFromSheet = sheetInitial > 0 && sheetSubsequent > 0;
+
     return {
       ...row,
       destination: row.destination || match?.country_name || row.areaName || "Unknown",
-      initialIncrement,      
-      subsequentIncrement,   
+      initialIncrement: incrementsFromSheet
+        ? sheetInitial
+        : Number(match?.initialIncrement) || DEFAULTS.initialIncrement,
+      subsequentIncrement: incrementsFromSheet
+        ? sheetSubsequent
+        : Number(match?.subsequentIncrement) || DEFAULTS.subsequentIncrement,
+      incrementsFromSheet,
     };
   });
-  }
+}
 
   /** O(n) diff keyed by areaPrefix+areaName (rows are plain objects — DB or parsed). */
   static compare(previousRows = [], currentRows = []) {

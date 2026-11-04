@@ -45,13 +45,12 @@ const cleanupUpload = (file) => {
 };
 
 const resolveAccount = async (accountIdParam) => {
-  if (accountIdParam == null) return null;
-  let account = null;
-  if (!Number.isNaN(Number(accountIdParam))) {
-    account = await Account.findByPk(Number(accountIdParam));
-  }
-  if (!account) {
-    account = await Account.findOne({ where: { accountId: accountIdParam } });
+  if (accountIdParam == null || accountIdParam === "") return null;
+  const raw = String(accountIdParam).trim();
+
+  let account = await Account.findOne({ where: { accountId: raw } });
+  if (!account && /^\d+$/.test(raw)) {
+    account = await Account.findByPk(Number(raw));
   }
   return account;
 };
@@ -93,23 +92,22 @@ const BILLING_FIELDS = ["rate", "initialIncrement", "subsequentIncrement"];
 // ── Upload ───────────────────────────────────────────────────────────────
 
 exports.uploadRates = async (req, res) => {
-  let historyRow = null;
   try {
+    if (!req.file) {
+      return res.status(400).json({ error: "A rate sheet file is required" });
+    }
+
     const { accountId, trunk, mode = "update", cutoffDate } = req.body;
     const rateType = resolveRateType(req.body.rateType);
     const userId = req.user?.id;
 
-    if (!accountId || !trunk || !rateType) {
-      cleanupUpload(req.file);
-      return res.status(400).json({ error: "accountId, rateType and trunk are required" });
-    }
     if (!rateType) {
       cleanupUpload(req.file);
       return res.status(400).json({ error: "rateType must be 'customer' or 'vendor'" });
     }
-    if (!["update", "replace"].includes(mode)) {
+    if (!accountId || !trunk) {
       cleanupUpload(req.file);
-      return res.status(400).json({ error: "mode must be 'update' or 'replace'" });
+      return res.status(400).json({ error: "accountId and trunk are required" });
     }
     if (mode === "replace") {
       if (!cutoffDate) {
@@ -259,47 +257,53 @@ exports.createRate = async (req, res) => {
 
     const { service: RateService } = getServiceAndModel(rateType);
 
-    const existingRows = await RateService.getRowsForPrefix({
-      accountId: account.id,
-      trunk,
-      areaPrefix,
-    });
+const existingRows = await RateService.getRowsForPrefix({
+  accountId: account.id,
+  trunk,
+  areaPrefix,
+});
 
-    if (existingRows.length > 0 && !confirmOverride) {
-      const asOf = RateService.todayDateOnly();
-      const { activeRow, pendingRows } = RateService.classifyRows(existingRows, asOf);
+const asOf = RateService.todayDateOnly();
+const { activeRow, pendingRows } = RateService.classifyRows(existingRows, asOf);
 
-      return res.status(409).json({
-        error: "A rate already exists for this destination.",
-        conflict: true,
-        current: activeRow || null,
-        pendingCount: pendingRows.length,
-        message: activeRow
-          ? `This destination already has an active rate (${activeRow.rate}, effective ${activeRow.effectiveDate}). Add anyway?`
-          : `This destination already has ${pendingRows.length} scheduled rate(s). Add anyway?`,
-      });
-    }
+// Expired rows conflict nahi hain, sirf live ya scheduled rows hi
+if ((activeRow || pendingRows.length > 0) && !confirmOverride) {
+  return res.status(409).json({
+    error: "A rate already exists for this destination.",
+    conflict: true,
+    current: activeRow || null,
+    pendingCount: pendingRows.length,
+    message: activeRow
+      ? `This destination already has an active rate (${activeRow.rate}, effective ${activeRow.effectiveDate}). Add anyway?`
+      : `This destination already has ${pendingRows.length} scheduled rate(s). Add anyway?`,
+  });
+}
 
-    const { created, row } = await RateService.applySingleRateChange({
-      accountId: account.id,
-      trunk,
-      destination,
-      areaPrefix,
-      areaName,
-      rate,
-      initialIncrement: initialIncrement ?? 1,
-      subsequentIncrement: subsequentIncrement ?? 1,
-      effectiveDate,
-      userId,
-      fileReference: null,
-    });
+const { created, updated, row } = await RateService.applySingleRateChange({
+  accountId: account.id,
+  trunk,
+  destination,
+  areaPrefix,
+  areaName,
+  rate,
+  initialIncrement: initialIncrement ?? 1,
+  subsequentIncrement: subsequentIncrement ?? 1,
+  effectiveDate,
+  userId,
+  fileReference: null,
+});
 
-    res.json({
-      success: true,
-      created,
-      data: row,
-      message: created ? "Rate created" : "Rate matches an existing entry — no changes made",
-    });
+res.json({
+  success: true,
+  created,
+  updated,
+  data: row,
+  message: created
+    ? "Rate created"
+    : updated
+      ? "Rate updated"
+      : "Rate matches an existing entry — no changes made",
+});
   } catch (error) {
     logger.error("Create rate error:", error);
     res.status(400).json({ error: error.message || "Failed to create rate" });
@@ -323,8 +327,8 @@ exports.listActiveRates = async (req, res) => {
 
     const { service: RateService } = getServiceAndModel(rateType);
 
-    const pageNum = parseInt(page, 10) || 1;
-    const limitNum = parseInt(limit, 10) || 50;
+const pageNum = Math.max(parseInt(page, 10) || 1, 1);
+const limitNum = Math.min(Math.max(parseInt(limit, 10) || 50, 1), 500);
 
     const {
       rows,

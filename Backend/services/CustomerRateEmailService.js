@@ -149,39 +149,44 @@ class CustomerRateEmailService {
     const processedIds = new Set();
 
     for (const entry of rows) {
-      const processStep = (row, status, { trackUpcoming = true } = {}) => {
-        if (!row) return;
-        if (row.id != null) {
-          if (processedIds.has(row.id)) return;
-          processedIds.add(row.id);
-        }
-
-        const item = {
-          destination: entry.areaName,
-          areaPrefix: entry.areaPrefix,
-          rate: row.rate,
-          effectiveDate: row.effectiveDate,
-        };
-
-        if (status === "Pending Increase") increases.push(item);
-        else if (status === "Pending Decrease") decreases.push(item);
-        else if (status === "No Change") noChange.push(item);
-        else if (status === "New") newDestinations.push(item);
-        else if (status === "Pending Delete") pendingDeletes.push(item);
-
-        if (trackUpcoming && row.effectiveDate) upcomingDates.push(row.effectiveDate);
-        if (row.id && !row.sent) rateIdsToMarkSent.push(row.id);
-      };
-
-      // Future-dated / scheduled changes.
-      for (const step of entry.pending) {
-        processStep(step.row, step.status, { trackUpcoming: true });
-      }
-
-      if (entry.current && entry.currentStatus) {
-        processStep(entry.current, entry.currentStatus, { trackUpcoming: false });
-      }
+  const processStep = (row, status, { trackUpcoming = true, dateOverride = null } = {}) => {
+    if (!row) return;
+    if (row.id != null) {
+      if (processedIds.has(row.id)) return;
+      processedIds.add(row.id);
     }
+
+    // Pending Delete ke liye relevant date cutoffDate hai, row ki purani effectiveDate nahi
+    const date = dateOverride || row.effectiveDate;
+
+    const item = {
+      destination: entry.areaName,
+      areaPrefix: entry.areaPrefix,
+      rate: row.rate,
+      effectiveDate: date,
+    };
+
+    if (status === "Pending Increase") increases.push(item);
+    else if (status === "Pending Decrease") decreases.push(item);
+    else if (status === "No Change") noChange.push(item);
+    else if (status === "New") newDestinations.push(item);
+    else if (status === "Pending Delete") pendingDeletes.push(item);
+
+    if (trackUpcoming && date) upcomingDates.push(date);
+    if (row.id && !row.sent) rateIdsToMarkSent.push(row.id);
+  };
+
+  for (const step of entry.pending) {
+    processStep(step.row, step.status, {
+      trackUpcoming: true,
+      dateOverride: step.status === "Pending Delete" ? step.cutoffDate : null,
+    });
+  }
+
+  if (entry.current && entry.currentStatus) {
+    processStep(entry.current, entry.currentStatus, { trackUpcoming: false });
+  }
+}
 
     upcomingDates.sort();
     const nextEffectiveDate = upcomingDates[0] || null;
