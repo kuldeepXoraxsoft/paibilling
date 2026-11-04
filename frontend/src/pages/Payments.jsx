@@ -8,24 +8,18 @@ import {
   Flex,
   InputGroup,
   InputLeftElement,
-  IconButton,
-  Icon,
 } from "@chakra-ui/react";
 import useNotify from "../utils/notify";
 import {
   MemoizedInput as Input,
   MemoizedSelect as Select,
 } from "../components/memoizedinput/memoizedinput";
-// import PageNavBar from "../components/PageNavBar";
 import {
   FiDollarSign,
   FiSearch,
-  FiEye,
-  FiDownload,
   FiArrowDown,
   FiArrowUp,
   FiPrinter,
-  FiPlus,
 } from "react-icons/fi";
 import DataTable from "../components/DataTable";
 import TopupModal from "../components/modals/Payments/RecordPaymentModal";
@@ -35,13 +29,19 @@ import {
   fetchReportAccounts,
   exportReport,
   fetchUsers,
+  deletePayment,
 } from "../utils/api";
 import { format } from "date-fns";
 import { formatDate } from "../utils/formatDate";
 import ActionButton from "../components/Button";
 import PageToolbar from "../components/ui/PageToolbar";
+import { useAuth } from "../context/AuthContext";
+import ConfirmDialog from "../components/modals/ConfirmDialog";
 
 const Payments = () => {
+  const { user } = useAuth();
+  const isAdmin = user?.role === "admin";
+
   const [payments, setPayments] = useState([]);
   const [customers, setCustomers] = useState([]);
   const [accountOwners, setAccountOwners] = useState([]);
@@ -61,10 +61,13 @@ const Payments = () => {
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
   const [isViewModalOpen, setIsViewModalOpen] = useState(false);
   const [selectedPayment, setSelectedPayment] = useState(null);
-  // Dummy account passed to TopupModal — no account pre-selected;
-  // TopupModal handles its own customer selection via a Select inside.
-  // We pass null and handle the customer selection separately below.
+  // TopupModal handles its own customer selection when account is null.
   const [selectedAccountForPayment, setSelectedAccountForPayment] = useState(null);
+
+  // ── Delete state ──────────────────────────────────────────────────────────
+  const [paymentToDelete, setPaymentToDelete] = useState(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+
   const toast = useNotify();
 
   const getPaymentFlowMeta = (payment) => {
@@ -86,6 +89,9 @@ const Payments = () => {
     setPaymentMethodFilter("");
     setPage(1);
   };
+  const handleCloseDelete = () => {
+  if (!isDeleting) setPaymentToDelete(null);
+};
 
   useEffect(() => {
     loadCustomers();
@@ -170,7 +176,7 @@ const Payments = () => {
     }
   };
 
-  const handlePaymentSuccess = (newBalance) => {
+  const handlePaymentSuccess = () => {
     loadPayments();
   };
 
@@ -221,6 +227,45 @@ const Payments = () => {
     }
   };
 
+  const handleConfirmDelete = async () => {
+    if (!paymentToDelete) return;
+    setIsDeleting(true);
+    try {
+      const result = await deletePayment(paymentToDelete.id);
+
+      toast({
+        title: "Payment deleted",
+        description:
+          result?.newBalance !== undefined &&
+          String(paymentToDelete.paymentDirection || "inbound").toLowerCase() === "inbound"
+            ? `Account balance adjusted to $${Number(result.newBalance).toFixed(2)}`
+            : "Exposure adjusted",
+        status: "success",
+        duration: 3000,
+        isClosable: true,
+      });
+
+      setPaymentToDelete(null);
+
+      // Last row of a non-first page deleted → step back one page (effect refetches)
+      if (payments.length === 1 && page > 1) {
+        setPage(page - 1);
+      } else {
+        loadPayments();
+      }
+    } catch (error) {
+      toast({
+        title: "Delete failed",
+        description: error.message,
+        status: "error",
+        duration: 4000,
+        isClosable: true,
+      });
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
   const columns = [
     {
       header: "Payment Direction",
@@ -262,9 +307,7 @@ const Payments = () => {
       header: "Payment Date",
       key: "recordedDate",
       type: "date",
-      render: (value) => (
-        <Text size={"sm"}>{formatDate(value)}</Text>
-      )
+      render: (value) => <Text size="sm">{formatDate(value)}</Text>,
     },
     {
       header: "Amount",
@@ -282,7 +325,6 @@ const Payments = () => {
           display="inline-flex"
           alignItems="center"
           gap={1}
-          colorScheme="white"
           fontWeight="500"
           fontSize="13px"
           textTransform="capitalize"
@@ -291,9 +333,6 @@ const Payments = () => {
         </Text>
       ),
     },
-    
-    
-   
   ];
 
   const handleViewDetails = (payment) => {
@@ -301,28 +340,38 @@ const Payments = () => {
     setIsViewModalOpen(true);
   };
 
-  // Build a synthetic "account" object for TopupModal from the selected customer.
-  // When no customer is pre-selected, TopupModal will show the customer selector.
   const handleOpenPaymentModal = () => {
-    setSelectedAccountForPayment(null); // no pre-selected account — modal handles selection
+    setSelectedAccountForPayment(null);
     setIsPaymentModalOpen(true);
   };
+
+  const deleteDirection = String(
+    paymentToDelete?.paymentDirection || "inbound",
+  ).toLowerCase();
 
   return (
     <Box>
       <VStack spacing={4} align="stretch">
-        {/* <PageNavBar
-          title="Payment Records"
-          description="Manage and track inbound and outbound payments"
-          rightContent={
-            <Flex gap={3}>
-             
-            </Flex>
-          }
-        /> */}
         <PageToolbar
-        right={<> <ActionButton color="purple" leftIcon={<FiPrinter/>} onClick={handleExport} disabled={payments.length === 0}>Download Sheet</ActionButton>
-              <ActionButton color="blue" leftIcon={<FiDollarSign/>} onClick={handleOpenPaymentModal}>Record Payment</ActionButton></>}
+          right={
+            <>
+              <ActionButton
+                color="purple"
+                leftIcon={<FiPrinter />}
+                onClick={handleExport}
+                disabled={payments.length === 0}
+              >
+                Download Sheet
+              </ActionButton>
+              <ActionButton
+                color="blue"
+                leftIcon={<FiDollarSign />}
+                onClick={handleOpenPaymentModal}
+              >
+                Record Payment
+              </ActionButton>
+            </>
+          }
         />
 
         {/* Filter Section */}
@@ -378,7 +427,15 @@ const Payments = () => {
               <option value="other">Other</option>
             </Select>
 
-            <Button color={"red.600"} fontWeight={600} border={"1px solid"} borderColor={"red.600"} size="sm" bg={"red.50"} _hover={{bg: "red.100"}} borderRadius={"8px"}
+            <Button
+              color="red.600"
+              fontWeight={600}
+              border="1px solid"
+              borderColor="red.600"
+              size="sm"
+              bg="red.50"
+              _hover={{ bg: "red.100" }}
+              borderRadius="8px"
               onClick={handleClearFilters}
               isDisabled={
                 !searchTerm && !paymentDirectionFilter && !paymentMethodFilter
@@ -392,22 +449,12 @@ const Payments = () => {
         {/* Data Table */}
         <DataTable
           isLoading={isLoading}
-          emptyMessage={
-            isLoading ? "Loading payments..." : "No payments found."
-          }
+          emptyMessage={isLoading ? "Loading payments..." : "No payments found."}
           columns={columns}
           data={payments}
           onView={handleViewDetails}
+          onDelete={isAdmin ? setPaymentToDelete : undefined}
           height={{ base: "calc(100vh - 360px)", md: "calc(100vh - 250px)" }}
-          // rowActions={(row) => (
-          //   <IconButton
-          //     size="sm"
-          //     colorScheme="blue"
-          //     variant="ghost"
-          //     icon={<FiEye />}
-          //     onClick={() => handleViewDetails(row)}
-          //   />
-          // )}
           serverPagination
           page={pagination.page || page}
           pageSize={pagination.limit || pageSize}
@@ -420,11 +467,6 @@ const Payments = () => {
           isPaginationDisabled={isLoading}
         />
 
-        {/* 
-          TopupModal repurposed as the standalone payment recorder.
-          When account=null, TopupModal shows a customer selector.
-          Pass customers list so it can render the dropdown.
-        */}
         <TopupModal
           isOpen={isPaymentModalOpen}
           onClose={() => setIsPaymentModalOpen(false)}
@@ -438,6 +480,29 @@ const Payments = () => {
           onClose={() => setIsViewModalOpen(false)}
           payment={selectedPayment}
           recordedByUsers={accountOwners}
+        />
+
+        {/* Delete confirmation */}
+        <ConfirmDialog
+          isOpen={!!paymentToDelete}
+          onClose={handleCloseDelete}
+          onConfirm={handleConfirmDelete}
+          isLoading={isDeleting}
+          type="danger"
+          title={`Delete payment ${paymentToDelete?.paymentNumber || ""}?`}
+          message={
+            paymentToDelete
+              ? `${paymentToDelete.AccountName} · $${parseFloat(paymentToDelete.amount || 0).toFixed(4)} · ${
+                  deleteDirection === "outbound" ? "Outbound" : "Inbound"
+                }. ${
+                  deleteDirection === "inbound"
+                    ? "Account balance will be reduced by this amount and receivable exposure will be restored."
+                    : "Payable exposure will be restored. Account balance is not affected for outbound payments."
+                }`
+              : ""
+          }
+          confirmText="Delete"
+          warningNote="This cannot be undone."
         />
       </VStack>
     </Box>

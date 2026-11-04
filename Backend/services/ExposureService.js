@@ -23,6 +23,7 @@ class ExposureService {
     this.redis        = redisClient;
     this.CACHE_TTL    = 30; // seconds
     this.CACHE_PREFIX = "exposure:live:";
+    this.BULK_CHUNK   = 500; // max accountIds per IN (...) query during export
   }
 
   // ─────────────────────────────────────────────────────────────────────────────
@@ -183,7 +184,6 @@ class ExposureService {
   // unbilledCustomer ↑ | unbilledVendor ↑ | sets lastUsageAggregationAt
   // ─────────────────────────────────────────────────────────────────────────────
 
- 
   async onCdrAggregation(accountId, { customerRevenue, vendorCost, cdrCount }, t) {
     const rev  = parseFloat(customerRevenue);
     const cost = parseFloat(vendorCost);
@@ -281,8 +281,7 @@ class ExposureService {
 
     return sequelize.query(sql, { replacements, type: QueryTypes.SELECT });
   }
-  
-  
+
   /**
    * Daily historical exposure trend for one account, from the nightly
    * snapshot table. Used for "Daily History" view — day-over-day AR/AP/
@@ -330,16 +329,13 @@ class ExposureService {
    * needs to know or send accountIds; that mapping (owner -> accounts ->
    * exposure) happens here in one place.
    */
-  async getAllAccountsExposure({ accountOwner = null, page = 1, limit = 10 } = {}) {
+  async getAllAccountsExposure({ accountOwner = null, page = 1, limit = 25 } = {}) {
     const Account = require("../models/Account");
-    const User    = require("../models/User");
 
-    const where = { active: true };
-    if (accountOwner) where.accountOwner = accountOwner;
-
-    const total = await Account.count({ where });
+    const where       = this._accountWhere(accountOwner);
+    const total       = await Account.count({ where });
     const parsedPage  = Math.max(1, Number(page) || 1);
-    const parsedLimit = Math.min(100, Math.max(1, Number(limit) || 10));
+    const parsedLimit = Math.min(100, Math.max(1, Number(limit) || 25));
     const totalPages  = Math.max(1, Math.ceil(total / parsedLimit));
     const offset      = (parsedPage - 1) * parsedLimit;
 
@@ -352,11 +348,49 @@ class ExposureService {
       raw: true,
     });
 
-    if (accounts.length === 0) {
-      return { data: [], pagination: { total, page: parsedPage, limit: parsedLimit, totalPages } };
-    }
+    const data = await this._attachExposure(accounts);
 
-    // Owner display names — one query, no N+1
+    return { data, pagination: { total, page: parsedPage, limit: parsedLimit, totalPages } };
+  }
+
+  /**
+   * Same shape as getAllAccountsExposure().data but for ALL active accounts
+   * (no pagination) — used by the export endpoint. Exposure is fetched in
+   * chunks so the IN (...) list stays bounded for large account sets.
+   */
+  async getAllAccountsExposureForExport({ accountOwner = null } = {}) {
+    const Account = require("../models/Account");
+
+    const accounts = await Account.findAll({
+      where: this._accountWhere(accountOwner),
+      attributes: ["id", "accountId", "accountName", "accountRole", "accountOwner"],
+      order: [["accountName", "ASC"]],
+      raw: true,
+    });
+
+    return this._attachExposure(accounts);
+  }
+
+  // ─────────────────────────────────────────────────────────────────────────────
+  // PRIVATE HELPERS
+  // ─────────────────────────────────────────────────────────────────────────────
+
+  _accountWhere(accountOwner) {
+    const where = { active: true };
+    if (accountOwner) where.accountOwner = accountOwner;
+    return where;
+  }
+
+  /**
+   * Takes raw account rows and returns them enriched with owner name and
+   * live exposure. Two bulk queries total (owners + exposure chunks) — no N+1.
+   */
+  async _attachExposure(accounts) {
+    if (!accounts.length) return [];
+
+    const User = require("../models/User");
+
+    // Owner display names
     const ownerIds = [...new Set(accounts.filter((a) => a.accountOwner).map((a) => a.accountOwner))];
     const owners = ownerIds.length
       ? await User.findAll({ where: { id: ownerIds }, attributes: ["id", "first_name", "last_name"], raw: true })
@@ -364,12 +398,16 @@ class ExposureService {
     const ownerMap = {};
     owners.forEach((o) => { ownerMap[o.id] = `${o.first_name} ${o.last_name}`; });
 
-    // Live exposure — single bulk query, keyed by canonical accountId
+    // Live exposure — bulk queries in chunks, keyed by canonical accountId
     const accountIds = accounts.map((a) => String(a.accountId)).filter(Boolean);
-    const exposures = accountIds.length ? await this.getBulkLiveExposure(accountIds) : [];
-    const exposureMap = new Map(exposures.map((e) => [String(e.accountId), e]));
+    const exposureMap = new Map();
+    for (let i = 0; i < accountIds.length; i += this.BULK_CHUNK) {
+      const chunk = accountIds.slice(i, i + this.BULK_CHUNK);
+      const exposures = await this.getBulkLiveExposure(chunk);
+      exposures.forEach((e) => exposureMap.set(String(e.accountId), e));
+    }
 
-    const data = accounts.map((a) => {
+    return accounts.map((a) => {
       const exposure = exposureMap.get(String(a.accountId)) || {
         arExposure: 0, apExposure: 0,
         unbilledCustomerUsage: 0, unbilledVendorUsage: 0,
@@ -390,12 +428,7 @@ class ExposureService {
         netPosition:  net > 0 ? "receivable" : net < 0 ? "payable" : "balanced",
       };
     });
-
-    return { data, pagination: { total, page: parsedPage, limit: parsedLimit, totalPages } };
   }
-  // ─────────────────────────────────────────────────────────────────────────────
-  // PRIVATE HELPERS
-  // ─────────────────────────────────────────────────────────────────────────────
 
   _parse(value, label) {
     const n = parseFloat(value);

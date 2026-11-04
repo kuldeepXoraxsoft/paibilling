@@ -1,23 +1,27 @@
 // Account Exposure APIs
 import { API_BASE_URL, fetchWithTokenRefresh } from './client';
 
-export const exportAccountExposure = async (params) => {
+/**
+ * Server-side export of ALL accounts' exposure.
+ * params: { accountOwner?, format: 'csv' | 'excel', filename? }
+ */
+export const exportAccountExposure = async ({ accountOwner, format = 'excel', filename } = {}) => {
   try {
     const blob = await fetchWithTokenRefresh(`${API_BASE_URL}/exposure/export`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(params),   // { data, format, filename, startDate, endDate }
+      body: JSON.stringify({ accountOwner: accountOwner || undefined, format, filename }),
       responseType: 'blob',
     });
 
-    const url  = window.URL.createObjectURL(blob);
-    const a    = document.createElement('a');
+    const url = window.URL.createObjectURL(blob);
+    const a   = document.createElement('a');
     a.href     = url;
-    a.download = `${params.filename || 'Account_Exposure'}.${params.format === 'excel' ? 'xlsx' : 'csv'}`;
+    a.download = `${filename || 'Account_Exposure'}.${format === 'excel' ? 'xlsx' : 'csv'}`;
     document.body.appendChild(a);
     a.click();
-    window.URL.revokeObjectURL(url);
     document.body.removeChild(a);
+    window.URL.revokeObjectURL(url);
     return { success: true };
   } catch (error) {
     console.error('Error exporting account exposure:', error);
@@ -84,7 +88,7 @@ export const fetchExposureHistory = async (accountId, { days = 30 } = {}) => {
   }
 };
 
-export const fetchAllAccountExposure = async ({ accountOwner, page = 1, limit = 10 } = {}) => {
+export const fetchAllAccountExposure = async ({ accountOwner, page = 1, limit = 25 } = {}) => {
   try {
     const params = new URLSearchParams();
     if (accountOwner) params.set('accountOwner', accountOwner);

@@ -62,7 +62,7 @@ router.get('/payments', billingController.getAllPayments);
 // Account topup for prepaid
 router.post('/account/record-payment', billingController.recordPayment);
 
-
+router.delete('/payments/:id', billingController.deletePayment);
 
 /* ===================== CUSTOMER OUTSTANDING ROUTES ===================== */
 

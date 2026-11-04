@@ -2321,6 +2321,105 @@ exports.recordPayment = async (req, res) => {
   }
 };
 
+/* ===================== DELETE PAYMENT (wrong entry correction) ===================== */
+exports.deletePayment = async (req, res) => {
+  const { id } = req.params;
+
+  if (!/^\d+$/.test(String(id))) {
+    return res.status(404).json({ success: false, error: "Payment not found" });
+  }
+  if (req.user?.role !== "admin") {
+    return res.status(403).json({ success: false, error: "Only admin can delete payments" });
+  }
+
+  const transaction = await sequelize.transaction();
+
+  try {
+    // Row lock: double-click / concurrent delete same payment ko do baar reverse nahi kar sakta
+    const payment = await Payment.findByPk(id, {
+      transaction,
+      lock: transaction.LOCK.UPDATE,
+    });
+
+    if (!payment) {
+      await transaction.rollback();
+      return res.status(404).json({ success: false, error: "Payment not found" });
+    }
+
+    if (
+      Number(payment.allocatedAmount || 0) > 0 ||
+      Number(payment.creditNoteAmount || 0) > 0
+    ) {
+      await transaction.rollback();
+      return res.status(409).json({
+        success: false,
+        error:
+          "This payment is already allocated to invoices / credit notes and cannot be deleted. Reverse the allocation first.",
+      });
+    }
+
+    const amount = Number(payment.amount || 0);
+    const direction = String(payment.paymentDirection || "inbound").toLowerCase();
+
+    const account = await Account.findOne({
+      where: { accountId: payment.accountId },
+      transaction,
+      lock: transaction.LOCK.UPDATE,
+    });
+
+    if (!account) {
+      await transaction.rollback();
+      return res.status(409).json({
+        success: false,
+        error: "Account for this payment could not be resolved. Nothing was changed.",
+      });
+    }
+
+    const balanceBefore = Number(account.balance || 0);
+    let balanceAfter = balanceBefore;
+
+    // ── Reverse balance + exposure (mirror of recordPayment) ──────────────
+    if (direction === "inbound") {
+      balanceAfter = parseFloat((balanceBefore - amount).toFixed(2));
+      await account.update({ balance: balanceAfter }, { transaction });
+
+      await exposureService.onCustomerPaymentReversed(
+        String(account.accountId),
+        amount,
+        { t: transaction, referenceId: String(payment.id), metadata: { paymentNumber: payment.paymentNumber, deletedBy: req.user?.id || null } },
+      );
+    } else {
+      await exposureService.onVendorPaymentReversed(
+        String(account.accountId),
+        amount,
+        { t: transaction, referenceId: String(payment.id), metadata: { paymentNumber: payment.paymentNumber, deletedBy: req.user?.id || null } },
+      );
+    }
+
+    await payment.destroy({ transaction });
+    await transaction.commit();
+
+    logger.info("[Payment] Deleted", {
+      paymentId: payment.id,
+      paymentNumber: payment.paymentNumber,
+      direction,
+      amount,
+      balanceBefore,
+      balanceAfter,
+      deletedBy: req.user?.id || null,
+    });
+
+    return res.json({
+      success: true,
+      message: "Payment deleted and balance adjusted",
+      newBalance: balanceAfter,
+    });
+  } catch (error) {
+    if (!transaction.finished) await transaction.rollback();
+    logger.error("Delete Payment Error:", error);
+    return res.status(500).json({ success: false, error: error.message });
+  }
+};
 /* ===================== INVOICE PAYMENT (Customer Invoice) =================*/
 exports.invoicePayment = async (req, res) => {
   const transaction = await sequelize.transaction();

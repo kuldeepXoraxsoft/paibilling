@@ -267,6 +267,20 @@ export const fetchPayments = async (params = {}) => {
     throw error;
   }
 };
+export const deletePayment = async (id) => {
+  try {
+    const response = await fetch(`${API_BASE_URL}/billing/payments/${id}`, {
+      method: 'DELETE',
+      headers: getAuthHeaders(),
+    });
+    const data = await handleResponse(response);
+    requestNotificationsRefresh();
+    return data;
+  } catch (error) {
+    console.error(`Error deleting payment ${id}:`, error);
+    throw error;
+  }
+};
 
 export const fetchCustomerOutstanding = async (customerId) => {
   try {

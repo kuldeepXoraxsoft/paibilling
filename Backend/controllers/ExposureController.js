@@ -3,10 +3,15 @@
 const connection      = require("../redis/connection");
 const ExposureService = require("../services/ExposureService");
 const logger          = require("../utils/logger");
-const ExcelJS          = require("exceljs");
-const { Parser }       = require("json2csv");
+const ExcelJS         = require("exceljs");
+const { Parser }      = require("json2csv");
 
 const exposureService = new ExposureService(connection);
+
+const DEFAULT_PAGE_SIZE = 25;
+const MAX_PAGE_SIZE     = 100;
+
+const ROLE_LABEL = { customer: "Customer", vendor: "Vendor", both: "Bilateral" };
 
 const isValidAccountId = (accountId) =>
   typeof accountId === "string" && accountId.trim().length > 0;
@@ -20,19 +25,25 @@ const clampInt = (value, fallback, min, max) => {
 const isValidationError = (err) =>
   typeof err.message === "string" && err.message.startsWith("[ExposureService] Invalid");
 
-// ─────────────────────────────────────────────────────────────────────────────
-// GET /api/exposure
-// Query params: accountOwner, page, limit
-// Owner-scoped, paginated account list + live exposure, merged server-side.
-// ─────────────────────────────────────────────────────────────────────────────
+/**
+ * Non-admin users can only ever see their own accounts, regardless of what
+ * the client sends. Admins may pass any owner (or none = all owners).
+ * Assumes auth middleware populates req.user = { id, role, ... }.
+ */
+const resolveOwnerScope = (req, requestedOwner) => {
+  const u = req.user;
+  if (u && u.role && u.role !== "admin") return String(u.id);
+  return requestedOwner || null;
+};
+
 const getAllAccountsExposure = async (req, res) => {
   try {
-    const { accountOwner, page = 1, limit = 10 } = req.query;
+    const { accountOwner, page = 1, limit = DEFAULT_PAGE_SIZE } = req.query;
 
     const result = await exposureService.getAllAccountsExposure({
-      accountOwner: accountOwner || null,
+      accountOwner: resolveOwnerScope(req, accountOwner),
       page:  clampInt(page, 1, 1, 100000),
-      limit: clampInt(limit, 10, 1, 100),
+      limit: clampInt(limit, DEFAULT_PAGE_SIZE, 1, MAX_PAGE_SIZE),
     });
 
     return res.json({ success: true, data: result.data, pagination: result.pagination });
@@ -205,119 +216,137 @@ const recordPayment = async (req, res) => {
   }
 };
 
+// ─────────────────────────────────────────────────────────────────────────────
+// POST /api/exposure/export
+// Body: { accountOwner?, format: "csv" | "excel", filename? }
+//
+// Exports exposure for ALL active accounts in the caller's scope — the
+// client no longer sends row data, so the export is independent of whatever
+// page/page-size is currently displayed.
+// ─────────────────────────────────────────────────────────────────────────────
+
+const EXPORT_COLUMNS = [
+  { key: "accountName",           label: "Account Name",        width: 40 },
+  { key: "roleLabel",             label: "Role",                width: 14 },
+  { key: "ownerName",             label: "Account Owner",       width: 24 },
+  { key: "arExposure",            label: "Acc. Receivable",     width: 20, numeric: true },
+  { key: "apExposure",            label: "Acc. Payable",        width: 20, numeric: true },
+  { key: "unbilledCustomerUsage", label: "Unbilled (Cust)",     width: 20, numeric: true },
+  { key: "unbilledVendorUsage",   label: "Unbilled (Vend)",     width: 20, numeric: true },
+  { key: "netExposure",           label: "Net Exposure",        width: 20, numeric: true, signed: true },
+];
+
+const THIN_BORDER = {
+  top: { style: "thin" }, bottom: { style: "thin" },
+  left: { style: "thin" }, right: { style: "thin" },
+};
+
 const exportExposure = async (req, res) => {
   try {
-    const { data, format, filename } = req.body;
+    const { accountOwner, format = "excel", filename } = req.body || {};
 
-    if (!data || !Array.isArray(data)) {
-      return res.status(400).json({ error: "Data is required and must be an array" });
+    if (!["csv", "excel"].includes(format)) {
+      return res.status(400).json({ error: "format must be csv or excel" });
     }
 
-    const safeName = filename || "Account_Exposure";
-    const total = data.reduce((sum, row) => sum + Number(row.exposure || 0), 0);
+    const safeName = String(filename || "Account_Exposure").replace(/[^\w.-]/g, "_");
+
+    const accounts = await exposureService.getAllAccountsExposureForExport({
+      accountOwner: resolveOwnerScope(req, accountOwner),
+    });
+
+    const rows = accounts.map((a) => ({
+      ...a,
+      roleLabel: ROLE_LABEL[a.accountRole] || "-",
+    }));
+
+    const totals = {};
+    EXPORT_COLUMNS.filter((c) => c.numeric).forEach((c) => {
+      totals[c.key] = +rows.reduce((sum, r) => sum + Number(r[c.key] || 0), 0).toFixed(4);
+    });
+
     const now = new Date();
     const generatedAt = `${now.toLocaleDateString("en-GB").replace(/\//g, "-")} ${now.toLocaleTimeString("en-GB")}`;
 
+    // ── CSV ─────────────────────────────────────────────────────────────────
     if (format === "csv") {
-      const fields = ["accountName", "exposure"];
-      const parser = new Parser({ fields });
-      const csvBody = parser.parse(data);
+      const parser = new Parser({
+        fields: EXPORT_COLUMNS.map((c) => ({ label: c.label, value: c.key })),
+      });
+      const csv = parser.parse([...rows, { accountName: "TOTAL", ...totals }]);
 
-      const header = [
-        "Account Exposure (Live)",
-        `Generated: ${generatedAt}`,
-        "",
-      ].join("\n");
-
-      const footer = `\n"TOTAL","","${total.toFixed(4)}"`;
-
-      res.setHeader("Content-Type", "text/csv");
+      res.setHeader("Content-Type", "text/csv; charset=utf-8");
       res.setHeader("Content-Disposition", `attachment; filename=${safeName}.csv`);
-      return res.status(200).send(header + csvBody + footer);
+      return res.status(200).send(csv);
     }
 
+    // ── Excel ───────────────────────────────────────────────────────────────
+    const colCount  = EXPORT_COLUMNS.length;
     const workbook  = new ExcelJS.Workbook();
     const worksheet = workbook.addWorksheet("Account Exposure");
 
-    // ── Title & meta header ────────────────────────────────────────────────
-    worksheet.mergeCells("A1:C1");
-    const titleCell = worksheet.getCell("A1");
+    worksheet.mergeCells(1, 1, 1, colCount);
+    const titleCell = worksheet.getCell(1, 1);
     titleCell.value = "Account Exposure (Live)";
     titleCell.font = { bold: true, size: 14 };
     titleCell.alignment = { horizontal: "center" };
 
-    worksheet.mergeCells("A2:C2");
-    const metaCell = worksheet.getCell("A2");
-    metaCell.value = `Generated: ${generatedAt}`;
+    worksheet.mergeCells(2, 1, 2, colCount);
+    const metaCell = worksheet.getCell(2, 1);
+    metaCell.value = `Generated: ${generatedAt} · ${rows.length} accounts`;
     metaCell.font = { size: 10, italic: true };
     metaCell.alignment = { horizontal: "center" };
 
-    // ── Column headers ──────────────────────────────────────────────────────
-    const headerRow = worksheet.getRow(4);
-    const headers = [
-      { label: "#", key: null, width: 6 },
-      { label: "Account Name", key: "accountName", width: 40 },
-      { label: "Account Exposure", key: "exposure", width: 20 },
-    ];
-
-    headers.forEach((h, i) => {
+    const HEADER_ROW = 4;
+    const headerRow  = worksheet.getRow(HEADER_ROW);
+    EXPORT_COLUMNS.forEach((col, i) => {
       const cell = headerRow.getCell(i + 1);
-      cell.value = h.label;
+      cell.value = col.label;
       cell.font = { bold: true };
-      cell.alignment = { horizontal: i === 2 ? "right" : "center", vertical: "middle" };
+      cell.alignment = { horizontal: col.numeric ? "right" : "left", vertical: "middle" };
       cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFEEEEEE" } };
-      cell.border = {
-        top: { style: "thin" }, bottom: { style: "thin" },
-        left: { style: "thin" }, right: { style: "thin" },
-      };
-      worksheet.getColumn(i + 1).width = h.width;
+      cell.border = THIN_BORDER;
+      worksheet.getColumn(i + 1).width = col.width;
     });
+    worksheet.views = [{ state: "frozen", ySplit: HEADER_ROW }];
 
-    // ── Data rows ───────────────────────────────────────────────────────────
-    data.forEach((row, idx) => {
-      const excelRow = worksheet.getRow(5 + idx);
-      const exposure = Number(row.exposure || 0);
-      const isNeg = exposure < 0;
+    rows.forEach((row, idx) => {
+      const excelRow = worksheet.getRow(HEADER_ROW + 1 + idx);
 
-      excelRow.getCell(1).value = idx + 1;
-      excelRow.getCell(2).value = row.accountName || "";
+      EXPORT_COLUMNS.forEach((col, i) => {
+        const cell = excelRow.getCell(i + 1);
 
-      const expCell = excelRow.getCell(3);
-      expCell.numFmt = "#,##0.0000";
-      expCell.value = parseFloat(exposure.toFixed(4));
-      expCell.font = { color: { argb: isNeg ? "FFCC0000" : "FF006600" } };
-      expCell.alignment = { horizontal: "right" };
+        if (col.numeric) {
+          const val = Number(row[col.key] || 0);
+          cell.value = +val.toFixed(4);
+          cell.numFmt = "#,##0.0000";
+          cell.alignment = { horizontal: "right" };
+          if (col.signed) {
+            cell.font = { color: { argb: val < 0 ? "FFCC0000" : "FF006600" } };
+          }
+        } else {
+          cell.value = row[col.key] || "";
+        }
 
-      if (idx % 2 === 0) {
-        [1, 2, 3].forEach((c) => {
-          excelRow.getCell(c).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFAFAFA" } };
-        });
-      }
-
-      [1, 2, 3].forEach((c) => {
-        excelRow.getCell(c).border = { left: { style: "thin" }, right: { style: "thin" } };
+        if (idx % 2 === 0) {
+          cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFAFAFA" } };
+        }
+        cell.border = { left: { style: "thin" }, right: { style: "thin" } };
       });
     });
 
-    // ── Total row ───────────────────────────────────────────────────────────
-    const totalRowIdx = 5 + data.length;
-    const totalRow = worksheet.getRow(totalRowIdx);
-
-    totalRow.getCell(2).value = "TOTAL";
-    totalRow.getCell(2).font = { bold: true };
-
-    const totalCell = totalRow.getCell(3);
-    totalCell.numFmt = "#,##0.0000";
-    totalCell.value = parseFloat(total.toFixed(4));
-    totalCell.font = { bold: true, color: { argb: total < 0 ? "FFCC0000" : "FF006600" } };
-    totalCell.alignment = { horizontal: "right" };
-    totalCell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFEEEEEE" } };
-
-    [1, 2, 3].forEach((c) => {
-      totalRow.getCell(c).border = {
-        top: { style: "thin" }, bottom: { style: "double" },
-        left: { style: "thin" }, right: { style: "thin" },
-      };
+    const totalRow = worksheet.getRow(HEADER_ROW + 1 + rows.length);
+    EXPORT_COLUMNS.forEach((col, i) => {
+      const cell = totalRow.getCell(i + 1);
+      if (i === 0) cell.value = "TOTAL";
+      if (col.numeric) {
+        cell.value = totals[col.key];
+        cell.numFmt = "#,##0.0000";
+        cell.alignment = { horizontal: "right" };
+      }
+      cell.font = { bold: true };
+      cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFEEEEEE" } };
+      cell.border = { ...THIN_BORDER, bottom: { style: "double" } };
     });
 
     res.setHeader(
@@ -329,7 +358,11 @@ const exportExposure = async (req, res) => {
     res.end();
   } catch (e) {
     logger.error("[ExposureController] exportExposure failed", { error: e.message });
-    res.status(500).json({ error: e.message });
+    if (!res.headersSent) {
+      res.status(500).json({ error: "Export failed" });
+    } else {
+      res.end();
+    }
   }
 };
 

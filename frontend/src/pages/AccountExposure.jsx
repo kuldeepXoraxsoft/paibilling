@@ -26,11 +26,10 @@ import {
   TabPanel,
 } from "@chakra-ui/react";
 
-import { ChevronDownIcon, DownloadIcon, SearchIcon } from "@chakra-ui/icons";
+import { SearchIcon } from "@chakra-ui/icons";
 import { FaFileExcel, FaFileCsv } from "react-icons/fa";
 import { MemoizedSelect as Select } from "../components/memoizedinput/memoizedinput";
 import useNotify from "../utils/notify";
-import PageNavBar from "../components/PageNavBar";
 import DataTable from "../components/DataTable";
 import { useAuth } from "../context/AuthContext";
 import {
@@ -44,6 +43,7 @@ import {
 import { FiClock, FiPrinter } from "react-icons/fi";
 import ActionButton from "../components/Button";
 import PageToolbar from "../components/ui/PageToolbar";
+
 const formatAmount = (amount) =>
   Number(amount || 0).toLocaleString("en-US", {
     minimumFractionDigits: 4,
@@ -74,6 +74,9 @@ const HISTORY_RANGE_OPTIONS = [
   { value: "90", label: "Last 90 days" },
 ];
 
+const PAGE_SIZE_OPTIONS = [10, 25, 50, 100];
+const DEFAULT_PAGE_SIZE = 25;
+
 // ── Drawer tables use DataTable too, but are small in-memory lists (≤500
 // rows), so they're rendered client-side — no serverPagination prop.
 const AUDIT_COLUMNS = [
@@ -88,7 +91,7 @@ const AUDIT_COLUMNS = [
   },
   {
     key: "deltaAr",
-    header: "Δ Acc. Receivable ",
+    header: "Δ Acc. Receivable",
     isNumeric: true,
     render: (value) => (
       <Text fontSize="12px" textAlign="right" fontVariantNumeric="tabular-nums">
@@ -98,7 +101,7 @@ const AUDIT_COLUMNS = [
   },
   {
     key: "deltaAp",
-    header: "Δ Acc Payavble",
+    header: "Δ Acc. Payable",
     isNumeric: true,
     render: (value) => (
       <Text fontSize="12px" textAlign="right" fontVariantNumeric="tabular-nums">
@@ -217,7 +220,7 @@ const buildColumns = (openAuditTrail) => [
                 ? "blue.500"
                 : "gray"
         }
-        color={"white"}
+        color="white"
         textTransform="none"
       >
         {accountRoleLabel[row.accountRole] || "-"}
@@ -252,7 +255,7 @@ const buildColumns = (openAuditTrail) => [
       const map = {
         receivable: { label: "Receivable", color: "green.500" },
         payable: { label: "Payable", color: "orange.500" },
-        balanced: { label: "Balanced", color: "gray " },
+        balanced: { label: "Balanced", color: "gray" },
       };
       const badge = map[value] || map.balanced;
       return (
@@ -275,22 +278,20 @@ const buildColumns = (openAuditTrail) => [
     key: "auditAction",
     header: "Details",
     render: (_value, row) => (
-     <Button
-  leftIcon={<FiClock />}
-  size="xs"
-  variant="ghost"
-  colorScheme="blue"
-  onClick={() => openAuditTrail(row)}
-  isDisabled={!row.accountId}
-  title={!row.accountId ? "History unavailable" : ""}
->
-  View History
-</Button>
+      <Button
+        leftIcon={<FiClock />}
+        size="xs"
+        variant="ghost"
+        colorScheme="blue"
+        onClick={() => openAuditTrail(row)}
+        isDisabled={!row.accountId}
+        title={!row.accountId ? "History unavailable" : ""}
+      >
+        View History
+      </Button>
     ),
   },
 ];
-
-const PAGE_SIZE = 10;
 
 const AccountExposure = () => {
   const { user } = useAuth();
@@ -303,10 +304,11 @@ const AccountExposure = () => {
   const [data, setData] = useState([]);
   const isAdmin = user?.role === "admin";
   const [exporting, setExporting] = useState(false);
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
   const [pagination, setPagination] = useState({ total: 0, page: 1, totalPages: 1 });
   const [hasCalculated, setHasCalculated] = useState(false);
 
-  // ── Drawer state (Events + Daily History) 
+  // ── Drawer state (Events + Daily History)
   const [auditDrawerOpen, setAuditDrawerOpen] = useState(false);
   const [auditAccount, setAuditAccount] = useState(null);
   const [auditData, setAuditData] = useState([]);
@@ -315,38 +317,24 @@ const AccountExposure = () => {
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyDays, setHistoryDays] = useState("30");
 
-  const handleExport = async (format) => {
-    if (!hasCalculated || data.length === 0) {
-      toast({
-        title: "No data to export",
-        description: "Please load account exposure first.",
-        status: "warning",
-        duration: 3000,
-        isClosable: true,
-      });
-      return;
-    }
 
+
+  // Export is server-side and covers ALL accounts for the selected owner —
+  // independent of the loaded page / page size.
+  const handleExport = async (format) => {
     setExporting(true);
     try {
       const filename = `Account_Exposure_${new Date().toISOString().slice(0, 10)}`;
 
-      const dataToExport = data.map((row) => ({
-        accountName: row.accountName,
-        accountRole: accountRoleLabel[row.accountRole] || "-",
-        exposure:
-          row.netPosition === "receivable"
-            ? row.netAmount
-            : row.netPosition === "payable"
-              ? -row.netAmount
-              : 0,
-      }));
-
-      await exportAccountExposure({ data: dataToExport, format, filename });
+      await exportAccountExposure({
+        accountOwner: selectedOwner || undefined,
+        format,
+        filename,
+      });
 
       toast({
         title: "Export Complete",
-        description: `Exported as ${format.toUpperCase()}`,
+        description: `Exported all accounts as ${format.toUpperCase()}`,
         status: "success",
         duration: 3000,
         isClosable: true,
@@ -404,7 +392,9 @@ const AccountExposure = () => {
     return isAdmin ? [{ value: "", label: "All Account Owners" }, ...options] : options;
   }, [accountOwners, isAdmin]);
 
-  const fetchPage = async (pg = 1) => {
+  // `size` is passed explicitly so a page-size change can refetch immediately
+  // without waiting for the pageSize state update to flush.
+  const fetchPage = async (pg = 1, size = pageSize) => {
     try {
       setLoading(true);
       // Only accountOwner/page/limit go to the backend — it resolves which
@@ -412,10 +402,10 @@ const AccountExposure = () => {
       const result = await fetchAllAccountExposure({
         accountOwner: selectedOwner || undefined,
         page: pg,
-        limit: PAGE_SIZE,
+        limit: size,
       });
 
-      if (!result?.success) throw new Error(result?.error || "Failed to fetch exposure");
+      if (!result?.success) throw new Error(result?.error || result?.message || "Failed to fetch exposure");
 
       setData(result.data || []);
       setPagination(result.pagination || { total: 0, page: pg, totalPages: 1 });
@@ -435,6 +425,13 @@ const AccountExposure = () => {
 
   const handleLoad = () => fetchPage(1);
   const handlePageChange = (pg) => fetchPage(pg);
+
+  const handlePageSizeChange = (size) => {
+  const next = Number(size);
+  if (!Number.isFinite(next) || next === pageSize) return;
+  setPageSize(next);
+  if (hasCalculated) fetchPage(1, next);
+};
 
   const loadHistory = useCallback(
     async (accountId, days) => {
@@ -500,23 +497,24 @@ const AccountExposure = () => {
 
   return (
     <Box>
-      {/* <PageNavBar
-        title="Account Exposure"
-        description="Live AR/AP exposure per account"
-        mb={5}
-        rightContent={
-         
-        }
-      /> */}
       <PageToolbar
-      right={ <Menu>
+        right={
+          <Menu>
             <MenuButton
               as={Button}
-              minW={"150px"} w={"150px"} size="sm" border="1px solid" borderColor="purple.500" bg="purple.100"
-                                   _hover={{ bg: "purple.200" }} borderRadius="8px" color="purple.700" fontWeight={600}
-                                   leftIcon={<Icon as={FiPrinter} color="purple.500" />}
+              minW="150px"
+              w="150px"
+              size="sm"
+              border="1px solid"
+              borderColor="purple.500"
+              bg="purple.100"
+              _hover={{ bg: "purple.200" }}
+              borderRadius="8px"
+              color="purple.700"
+              fontWeight={600}
+              leftIcon={<Icon as={FiPrinter} color="purple.500" />}
               isLoading={exporting}
-              isDisabled={!hasCalculated || data.length === 0}
+              isDisabled={exporting || ownersLoading}
             >
               Download sheet
             </MenuButton>
@@ -525,10 +523,11 @@ const AccountExposure = () => {
                 Export as CSV
               </MenuItem>
               <MenuItem icon={<FaFileExcel color="green" />} onClick={() => handleExport("excel")}>
-               Export as Excel
+                Export as Excel
               </MenuItem>
             </MenuList>
-          </Menu>}
+          </Menu>
+        }
       />
 
       <Card mb={4} bg="white" borderWidth="0.5px" borderColor="gray.200" borderRadius="10px" boxShadow="none">
@@ -558,7 +557,37 @@ const AccountExposure = () => {
                 ))}
               </Select>
             </VStack>
-            <ActionButton color="blue" leftIcon={<SearchIcon/>} onClick={handleLoad} disabled={loading||ownersLoading} loading={loading} loadingText={"Loading..."}>Show Exposure</ActionButton>
+
+            {/* <VStack align="start" spacing={1}>
+              <Text
+                display={{ base: "none", md: "block" }}
+                fontSize="10px"
+                fontWeight="600"
+                color="gray.500"
+                textTransform="uppercase"
+                whiteSpace="nowrap"
+              >
+                Rows per page
+              </Text>
+              <Select size="sm" w="90px" value={String(pageSize)} onChange={handlePageSizeChange} isDisabled={loading}>
+                {PAGE_SIZE_OPTIONS.map((n) => (
+                  <option key={n} value={String(n)}>
+                    {n}
+                  </option>
+                ))}
+              </Select>
+            </VStack> */}
+
+            <ActionButton
+              color="blue"
+              leftIcon={<SearchIcon />}
+              onClick={handleLoad}
+              disabled={loading || ownersLoading}
+              loading={loading}
+              loadingText="Loading..."
+            >
+              Show Exposure
+            </ActionButton>
 
             {hasCalculated && !loading && (
               <Text fontSize="13px" color="gray.500">
@@ -571,14 +600,15 @@ const AccountExposure = () => {
 
       <DataTable
         isLoading={loading}
-        emptyMessage={hasCalculated ? "No accounts found." : "Click Load Exposure to see results."}
+        emptyMessage={hasCalculated ? "No accounts found." : "Click Show Exposure to see results."}
         columns={COLUMNS}
         data={data}
         serverPagination
         page={pagination.page}
-        pageSize={PAGE_SIZE}
+        pageSize={pageSize}
         total={pagination.total}
         onPageChange={handlePageChange}
+        onPageSizeChange={handlePageSizeChange} 
         isPaginationDisabled={loading}
         striped
         height={{ base: "calc(100vh - 400px)", md: "calc(100vh - 280px)" }}
@@ -589,7 +619,9 @@ const AccountExposure = () => {
         <DrawerOverlay />
         <DrawerContent>
           <DrawerCloseButton />
-          <DrawerHeader fontSize="16px">{auditAccount?.accountName} ({auditAccount?.accountId})</DrawerHeader>
+          <DrawerHeader fontSize="16px">
+            {auditAccount?.accountName} ({auditAccount?.accountId})
+          </DrawerHeader>
           <DrawerBody p={0}>
             <Tabs colorScheme="blue" size="sm">
               <TabList px={4}>
