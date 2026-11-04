@@ -79,7 +79,7 @@ const PORT    = process.env.PORT;
 const NODE_ENV = process.env.NODE_ENV;
 
 // ── CORS ─────────────────────────────────────────────────────────────────────
-const allowedOrigins = (process.env.BASE_API_URL)
+const allowedOrigins = (process.env.ALLOWED_ORIGINS)
   .split(',')
   .map(o => o.trim());
 
