@@ -3,6 +3,7 @@
 const emailService = require("./EmailService");
 const CustomerRateExcelService = require("./CustomerRateExcelService");
 const CustomerRate = require("../models/CustomerRate");
+const logger = require("../utils/logger")
 
 const DEFAULT_BILLING_EXCEPTIONS = [
   { destination: "BRAZIL ALL", increments: "30/6" },
@@ -119,16 +120,12 @@ class CustomerRateEmailService {
    * @param {Array} comparison — CustomerRateService.getRateComparisonView() output.
    * @param {Array} [billingExceptions] — explicit list the user edited in the
    */
-  static async sendRatesChangeEmail({
-    account,
-    trunk,
-    trunkInfo,
-    comparison,
-    extraRecipients = [],
-    cc = [],
-    ownerEmail = null,
-    billingExceptions,
-  }) {
+static async sendRatesChangeEmail({
+  account, trunk, trunkInfo, comparison,
+  extraRecipients = [], cc = [], ownerEmail = null,
+  billingExceptions,
+  customMessage = null,
+}) {
     const rows = comparison || [];
 
     const excelBuffer =
@@ -147,6 +144,7 @@ class CustomerRateEmailService {
     const rateIdsToMarkSent = [];
 
     const processedIds = new Set();
+
 
     for (const entry of rows) {
   const processStep = (row, status, { trackUpcoming = true, dateOverride = null } = {}) => {
@@ -207,6 +205,7 @@ class CustomerRateEmailService {
           newDestinations.length +
           pendingDeletes.length,
       },
+      customMessage,
       effectiveDate: nextEffectiveDate,
 
       billingExceptions:
@@ -229,17 +228,12 @@ class CustomerRateEmailService {
     });
 
     if (rateIdsToMarkSent.length > 0) {
-      await CustomerRate.update(
-        {
-          sent: true,
-        },
-        {
-          where: {
-            id: rateIdsToMarkSent,
-          },
-        },
-      );
-    }
+  try {
+    await CustomerRate.update({ sent: true }, { where: { id: rateIdsToMarkSent } });
+  } catch (err) {
+    logger.error("[RatesEmail] Failed to mark rates as sent", err);
+  }
+}
 
     return result;
   }

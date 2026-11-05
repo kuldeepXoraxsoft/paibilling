@@ -447,15 +447,15 @@ const CustomerRates = () => {
     await loadCustomerRates(1, searchFilter, viewMode);
   };
 
-  const handleSendRatesEmail = async ({ recipients, cc, billingExceptions } = {}) => {
-    if (!selectedCustomer || !selectedTrunk) return;
-    try {
-      setSendingEmail(true);
-      const result = await sendCustomerRatesEmail(
-        selectedCustomer,
-        selectedTrunk,
-        { recipients, cc, billingExceptions },
-      );
+const handleSendRatesEmail = async ({ recipients, cc, billingExceptions, customMessage } = {}) => {
+  if (!selectedCustomer || !selectedTrunk) return;
+  try {
+    setSendingEmail(true);
+    const result = await sendCustomerRatesEmail(
+      selectedCustomer,
+      selectedTrunk,
+      { recipients, cc, billingExceptions, customMessage },
+    );
       if (result.success) notify("success", "Rates update email sent.");
       setShowEmailModal(false);
     } catch (error) {

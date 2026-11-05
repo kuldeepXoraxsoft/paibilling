@@ -49,6 +49,8 @@ const exceptionsToText = (list) =>
 
 const EmailRecipientsModal = ({ isOpen, onClose, onSend, loading }) => {
   const notify = useNotify();
+  const [showMessage, setShowMessage] = useState(false);
+const [messageText, setMessageText] = useState("");
   const [showRecipients, setShowRecipients] = useState(false);
   const [showCc, setShowCc] = useState(false);
   const [showExceptions, setShowExceptions] = useState(false);
@@ -87,17 +89,21 @@ const EmailRecipientsModal = ({ isOpen, onClose, onSend, loading }) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [showExceptions]);
 
-  const handleSend = () => {
-    onSend({
-      recipients,
-      cc: ccList,
-      billingExceptions: showExceptions ? parseExceptionsText(exceptionsText) : undefined,
-    });
-  };
+const handleSend = () => {
+  const trimmedMessage = messageText.trim();
+  onSend({
+    recipients,
+    cc: ccList,
+    billingExceptions: showExceptions ? parseExceptionsText(exceptionsText) : undefined,
+    customMessage: showMessage && trimmedMessage ? trimmedMessage : undefined,
+  });
+};
 
   const handleClose = () => {
     if (loading) return;
     setRecipientsText("");
+    setMessageText("");
+setShowMessage(false);
     setCcText("");
     setExceptionsText("");
     setShowRecipients(false);
@@ -208,6 +214,40 @@ const EmailRecipientsModal = ({ isOpen, onClose, onSend, loading }) => {
                 </VStack>
               </Collapse>
             </FormControl>
+
+            {/* Custom message toggle */}
+<FormControl>
+  <HStack justify="space-between">
+    <FormLabel fontSize="sm" fontWeight="600" color="gray.600" mb={0}>
+      Add custom message
+    </FormLabel>
+    <Switch
+      colorScheme="blue"
+      isChecked={showMessage}
+      isDisabled={loading}
+      onChange={(e) => {
+        setShowMessage(e.target.checked);
+        if (!e.target.checked) setMessageText("");
+      }}
+    />
+  </HStack>
+  <Collapse in={showMessage} animateOpacity>
+    <VStack align="stretch" spacing={1} mt={2}>
+      <Textarea
+        size="sm"
+        rows={6}
+        maxLength={5000}
+        isDisabled={loading}
+        placeholder={"Dear Partner,\n\nPlease find our updated rates below..."}
+        value={messageText}
+        onChange={(e) => setMessageText(e.target.value)}
+      />
+      <Text fontSize="xs" color="gray.500" textAlign="right">
+        {messageText.length}/5000
+      </Text>
+    </VStack>
+  </Collapse>
+</FormControl>
 
             {/* Billing Cycle Exceptions toggle — editable table before send */}
             <FormControl>

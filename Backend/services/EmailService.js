@@ -189,6 +189,19 @@ class EmailService {
     );
   }
 
+    escapeHtml(value) {
+    return String(value).replace(/[&<>"']/g, (c) => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+    }[c]));
+  }
+
+  // User ka plain text -> safe HTML (line breaks preserved)
+  buildCustomMessageHtml(message) {
+    const text = typeof message === 'string' ? message.trim().slice(0, 5000) : '';
+    if (!text) return '';
+    return this.escapeHtml(text).replace(/\r?\n/g, '<br>');
+  }
+
   getLogoAsset() {
     const logoCandidates = [
       path.resolve(process.cwd(), 'frontend/public/Cyvora.png'),
@@ -434,6 +447,7 @@ class EmailService {
           extraRecipients = [],
           cc = [],
           ownerEmail = null,
+          customMessage = null,
       }
   ) {
       const recipients = this.normalizeRecipients(
@@ -470,6 +484,7 @@ class EmailService {
               billingExceptions,
               companyEmail: systemEmails.rates,
               companyName,
+              customMessageHtml: this.buildCustomMessageHtml(customMessage), // already escaped
           },
           attachments,
           "rates",

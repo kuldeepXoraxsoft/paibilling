@@ -879,9 +879,13 @@ exports.sendRatesEmail = async (req, res) => {
     if (!trunkInfo) {
       return res.status(400).json({ error: `Trunk "${trunk}" is not configured for this account` });
     }
-    const { recipients, cc, billingExceptions } = req.body || {};
-    const extraRecipients = Array.isArray(recipients) ? recipients : [];
-    const ccList = Array.isArray(cc) ? cc : [];
+    const { recipients, cc, billingExceptions, customMessage } = req.body || {};
+const extraRecipients = Array.isArray(recipients) ? recipients : [];
+const ccList = Array.isArray(cc) ? cc : [];
+const safeMessage =
+  typeof customMessage === "string" && customMessage.trim()
+    ? customMessage.trim().slice(0, 5000)
+    : null;
 
     let ownerEmail = null;
     if (account.accountOwner) {
@@ -890,10 +894,11 @@ exports.sendRatesEmail = async (req, res) => {
     }
 
     const comparison = await customerRateService.getRateComparisonView({ accountId: account.id, trunk });
-    const info = await CustomerRateEmailService.sendRatesChangeEmail({
-      account, trunk, trunkInfo, comparison, extraRecipients, cc: ccList, ownerEmail,
-      billingExceptions,   // ★ modal se aaya hua edited array (ya undefined)
-    });
+   const info = await CustomerRateEmailService.sendRatesChangeEmail({
+  account, trunk, trunkInfo, comparison, extraRecipients, cc: ccList, ownerEmail,
+  billingExceptions,
+  customMessage: safeMessage,
+});
 
     res.json({
       success: true,

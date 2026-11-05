@@ -26,6 +26,15 @@
             margin-bottom: 20px;
         }
 
+        .custom-message {
+            margin: 0 0 16px 0;
+            padding: 12px 16px;
+            background-color: #f9fafb;
+            border-left: 3px solid #2563eb;
+            border-radius: 4px;
+            color: #1f2937;
+        }
+
         .details {
             margin: 20px 0;
         }
@@ -191,6 +200,12 @@
         <strong>Dear Partner</strong>,
     </p>
 
+    <% if (typeof customMessageHtml !== 'undefined' && customMessageHtml) { %>
+    <div class="custom-message">
+        <%- customMessageHtml %>
+    </div>
+    <% } %>
+
     <p>
         Enclosed please find the rate notification
         for your perusal. Kindly confirm receipt of this notification by replying to this email.
@@ -200,8 +215,8 @@
         If we do not receive a confirmation, the notification will be considered as received.
     </p>
 
-     <p>
-        <strong> Trunk Prefix - <%= trunkName %></strong>
+    <p>
+        <strong>Trunk - <%= trunkName %><% if (typeof trunkPrefix !== 'undefined' && trunkPrefix) { %> (<%= trunkPrefix %>)<% } %></strong>
     </p>
 
     <p>
