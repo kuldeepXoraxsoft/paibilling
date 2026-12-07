@@ -40,4 +40,25 @@ Backend/fetched_cdrs/
 backend/uploads/rate-sheets/
 
 
-kuldeep 
+
+# Custom ignored dependencies
+frontend/.ignored_node_modules/
+**/.ignored_node_modules/
+
+# Vite cache
+**/.vite/
+**/.vite-temp/
+
+# Build artifacts
+**/dist/
+**/dist-ssr/
+coverage/
+
+# Temporary files
+*.tmp
+*.temp
+*.bak
+
+# Preserve example environment files
+!.env.example
+!.env.*.example

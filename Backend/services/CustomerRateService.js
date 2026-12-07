@@ -93,13 +93,19 @@ function isIdenticalLiveRow(row, candidate) {
   return !!row && !row.cutoffDate && ratesEqual(row, candidate);
 }
 
-function classifyRateChange(previous, current) {
-  if (!previous) {
-    return current.sent ? "No Change" : "New";
-  }
-  if (Number(previous.rate) < Number(current.rate)) return "Pending Increase";
-  if (Number(previous.rate) > Number(current.rate)) return "Pending Decrease";
-  return "No Change";
+// asOf = todayDateOnly(). Sent rows hamesha "No Change" (customer ko pehle hi bata chuke hain).
+function classifyRateChange(previous, current, asOf) {
+  if (current.sent) return "No Change";
+  if (!previous) return "New";
+
+  const diff = Number(current.rate) - Number(previous.rate);
+  if (diff === 0) return "No Change";
+
+  // Aaj (ya pehle) se effective => immediate
+  const immediate = !!asOf && toDateOnlyString(current.effectiveDate) <= asOf;
+
+  if (diff > 0) return immediate ? "Immediate Increase" : "Pending Increase";
+  return immediate ? "Immediate Decrease" : "Pending Decrease";
 }
 
 const hasValue = (v) => v !== undefined && v !== null && v !== "";
@@ -643,14 +649,12 @@ function createRateService({ Model, tableName }) {
 
     const result = [];
     for (const [areaPrefix, rowsAsc] of byPrefix) {
-      // activeRow null hai agar latest row expire ho chuki hai
       const { activeRow, inactiveRows, pendingRows } = classifyRows(rowsAsc, asOf);
 
       const pendingAsc = [...pendingRows].sort((a, b) =>
         toDateOnlyString(a.effectiveDate).localeCompare(toDateOnlyString(b.effectiveDate)),
       );
 
-      // Poori tarah expired destination ka comparison mein koi kaam nahi
       if (!activeRow && pendingAsc.length === 0) continue;
 
       const activeCutoff = activeRow ? toDateOnlyString(activeRow.cutoffDate) : null;
@@ -660,7 +664,7 @@ function createRateService({ Model, tableName }) {
       for (const pendingRow of pendingAsc) {
         chain.push({
           row: pendingRow,
-          status: classifyRateChange(previous, pendingRow),
+          status: classifyRateChange(previous, pendingRow, asOf),
           comparedAgainstEffectiveDate: previous ? toDateOnlyString(previous.effectiveDate) : null,
         });
         previous = pendingRow;
@@ -676,7 +680,9 @@ function createRateService({ Model, tableName }) {
       }
 
       const previousBeforeActive = inactiveRows[0] || null;
-      const currentRowStatus = activeRow ? classifyRateChange(previousBeforeActive, activeRow) : null;
+      const currentRowStatus = activeRow
+        ? classifyRateChange(previousBeforeActive, activeRow, asOf)
+        : null;
 
       const anchor = activeRow || pendingAsc[0];
       result.push({

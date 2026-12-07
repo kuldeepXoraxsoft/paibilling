@@ -39,6 +39,7 @@
     "pg-hstore": "^2.3.4",
     "puppeteer": "^22.12.1",
     "redis": "^5.11.0",
+    "sanitize-html": "^2.18.2",
     "sequelize": "^6.37.3",
     "winston": "^3.11.0",
     "xlsx": "^0.18.5"

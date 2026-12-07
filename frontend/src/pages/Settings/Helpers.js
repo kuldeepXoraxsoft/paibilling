@@ -2,6 +2,8 @@ import {
   FiBell,
   FiMail,
   FiPhone,
+  FiMapPin,
+  FiFileText,
   FiServer,
   FiSettings,
   FiDatabase,
@@ -109,10 +111,12 @@ export const buildTabsFromSections = (sections) => {
     tabs.push({ id: "retention", label: "Data Retention", icon: FiDatabase });
   tabs.push({ id: "billing", label: "Billing Settings", icon: FiServer });
   tabs.push({ id: "codes", label: "Country Codes", icon: FiUpload });
+  tabs.push({ id: "areaprefix", label: "Area Prefixes", icon: FiMapPin });
   tabs.push({ id: "trunks", label: "Trunks", icon: FiPhone }); // always available, same as billing/codes
   if (sections.notificationSettings)
     tabs.push({ id: "notifs", label: "Notifications", icon: FiBell });
   if (sections.emailSettings)
     tabs.push({ id: "email", label: "System Emails", icon: FiMail });
+  tabs.push({ id: "template", label: "Email Template", icon: FiFileText });
   return tabs;
 };

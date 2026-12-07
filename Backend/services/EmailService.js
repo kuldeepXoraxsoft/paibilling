@@ -5,6 +5,7 @@ const path = require('path');
 const { getGlobalSettings } = require('./system-settings');
 require('dotenv').config();
 const logger = require('../utils/logger');
+const emailTemplateService = require('./EmailTemplateService');
 
 const SMTP_PROFILE_PREFIXES = {
   billing: 'billingSmtp',
@@ -238,12 +239,26 @@ class EmailService {
 
       const { logoSrc, attachment: logoAttachment } = this.getLogoAsset();
 
-      const templatePath = path.join(__dirname, '../templates/email', `${templateName}.ejs`);
-      const templateData = {
-        ...(data || {}),
-        logoSrc,
-      };
-      const html = await ejs.renderFile(templatePath, templateData);
+      // Custom template (Settings > Email Template) wins when one is saved AND active.
+      // Any failure falls back to the built-in EJS template so mail never stops flowing.
+      let custom = null;
+      try {
+        custom = await emailTemplateService.renderForSend(templateName, data, {
+          logoSrc,
+          companyEmail: smtpUser,
+        });
+      } catch (templateError) {
+        logger.error(`Custom email template "${templateName}" failed, using default:`, templateError);
+      }
+
+      let html;
+      if (custom) {
+        html = custom.html;
+      } else {
+        const templatePath = path.join(__dirname, '../templates/email', `${templateName}.ejs`);
+        html = await ejs.renderFile(templatePath, { ...(data || {}), logoSrc });
+      }
+      const finalSubject = custom?.subject || subject;
 
       const deliveryResults = [];
       for (let index = 0; index < recipients.length; index += 1) {
@@ -256,7 +271,7 @@ class EmailService {
         const mailOptions = {
           from: fromAddress,
           to: recipient,
-          subject,
+          subject: finalSubject,
           html,
           attachments: logoAttachment ? [...attachments, logoAttachment] : attachments,
           envelope: {
@@ -285,6 +300,25 @@ class EmailService {
       logger.error('Error sending email:', error);
       throw error;
     }
+  }
+
+    async sendRenderedEmail({ to, subject, html, profileName = this.defaultProfile }) {
+    const recipients = this.normalizeRecipients(to);
+    if (recipients.length === 0) {
+      throw new Error('Invalid recipient email format');
+    }
+
+    const { transporter, fromAddress, smtpUser } = await this.createTransporter(profileName);
+    const { attachment: logoAttachment } = this.getLogoAsset();
+
+    return transporter.sendMail({
+      from: fromAddress,
+      to: recipients[0],
+      subject,
+      html,
+      attachments: logoAttachment ? [logoAttachment] : [],
+      envelope: { from: smtpUser || fromAddress, to: [recipients[0]] },
+    });
   }
 
   async sendInvoiceWithAttachment(to, invoice, pdfBuffer, cc = []) {

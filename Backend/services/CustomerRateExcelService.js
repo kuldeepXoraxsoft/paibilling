@@ -2,12 +2,17 @@
 
 const ExcelJS = require("exceljs");
 
+const INCREASE_FILL = "FFFCE0E0";
+const DECREASE_FILL = "FFDFF5DF";
+
 const STATUS_FILL = {
   New: "FFDFF5DF",
-  "Pending Increase": "FFFCE0E0",
-  "Pending Decrease": "FFDFF5DF",
+  "Pending Increase": INCREASE_FILL,
+  "Pending Decrease": DECREASE_FILL,
+  "Immediate Increase": "FFF8B4B4", // gehra red
+  "Immediate Decrease": "FFB7E4B7", // gehra green
   "No Change": null,
-  "Pending Delete": "FFFFE0B2", // halka orange — warn ki rate hatne wali hai
+  "Pending Delete": "FFFFE0B2", // halka orange
 };
 
 class CustomerRateExcelService {
@@ -23,16 +28,14 @@ class CustomerRateExcelService {
       { header: "Code", key: "code", width: 14 },
       { header: "Effective Date", key: "effectiveDate", width: 14 },
       { header: "Rate", key: "rate", width: 12 },
-      { header: "Status", key: "status", width: 16 },
+      { header: "Status", key: "status", width: 20 },
       { header: "Billing Increment", key: "billingIncrement", width: 18 },
     ];
 
     sheet.getRow(1).font = { bold: true };
     sheet.getRow(1).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFEEEEEE" } };
 
-    const addRow = ({
-      destinationName, code, effectiveDate, rate, status, billingIncrement,
-    }) => {
+    const addRow = ({ destinationName, code, effectiveDate, rate, status, billingIncrement }) => {
       const row = sheet.addRow({
         destinationName: destinationName || "-",
         code: code || "-",
@@ -58,38 +61,26 @@ class CustomerRateExcelService {
 
     for (const entry of comparison) {
       const { areaPrefix, destination, current, currentStatus, pending } = entry;
+      const base = { destinationName: destination, code: areaPrefix };
+      const hasDelete = pending.some((s) => s.status === "Pending Delete");
 
-      if (pending.length === 0) {
-        if (current) {
-          addRow({
-            destinationName: destination,
-            code: areaPrefix,
-            effectiveDate: current.effectiveDate,
-            rate: Number(current.rate),
-            status: currentStatus || "No Change",
-            billingIncrement: billingOf(current),
-          });
-        }
-        continue;
+      // Current row: pending na ho to hamesha; pending ho to sirf jab usme unsent change ho.
+      // Pending Delete wali row chain mein already aati hai, duplicate nahi.
+      if (current && !hasDelete && (pending.length === 0 || (currentStatus && currentStatus !== "No Change"))) {
+        addRow({
+          ...base,
+          effectiveDate: current.effectiveDate,
+          rate: Number(current.rate),
+          status: currentStatus || "No Change",
+          billingIncrement: billingOf(current),
+        });
       }
 
       for (const step of pending) {
-        if (step.status === "Pending Delete") {
-          addRow({
-            destinationName: destination,
-            code: areaPrefix,
-            effectiveDate: step.row.effectiveDate,
-            rate: Number(step.row.rate),
-            status: "Pending Delete",
-            billingIncrement: billingOf(step.row),
-          });
-          continue;
-        }
-
         addRow({
-          destinationName: destination,
-          code: areaPrefix,
-          effectiveDate: step.row.effectiveDate,
+          ...base,
+          // Pending Delete ke liye cutoffDate dikhao, purani effectiveDate nahi
+          effectiveDate: step.status === "Pending Delete" ? step.cutoffDate : step.row.effectiveDate,
           rate: Number(step.row.rate),
           status: step.status,
           billingIncrement: billingOf(step.row),

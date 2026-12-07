@@ -65,6 +65,7 @@ const vendorRatesRoutes    = require('./routes/vendorRates');
 const settingsRoutes       = require('./routes/settings');
 const brandingRoutes       = require('./routes/branding');
 const notificationRoutes   = require('./routes/notifications');
+const emailTemplateRoutes  = require('./routes/emailTemplate');
 const authMiddleware       = require('./middleware/auth');
 const uploadCdr            = require('./api/upload-cdr');
 const { MySQLCDRFetcher }  = require('./services/cdr-auto-fetch');
@@ -137,6 +138,7 @@ app.use('/api/vendor-rates',   authMiddleware, vendorRatesRoutes);
 app.use('/api/settings',        authMiddleware, settingsRoutes);
 app.use('/api/branding',        authMiddleware, brandingRoutes);
 app.use('/api/notifications',   authMiddleware, notificationRoutes);
+app.use('/api/email-templates',  authMiddleware, emailTemplateRoutes);
 app.post('/api/upload-cdr',     authMiddleware, uploadCdr);
 
 // ── 404 handler ──────────────────────────────────────────────────────────────

@@ -21,9 +21,11 @@ import { buildTabsFromSections, normalizeSettingsShape, validateNumericInput } f
 import GeneralTab from "./tabs/GeneralTab";
 import DataRetentionTab from "./tabs/DataRetentionTab";
 import BillingSettingsTab from "./tabs/BillingSettingsTab";
+import AreaPrefixesTab from "./tabs/AreaPrefixesTab";
 import CountryCodesTab from "./tabs/CountryCodesTab";
 import NotificationsTab from "./tabs/NotificationsTab";
 import EmailSettingsTab from "./tabs/EmailSettingsTab";
+import EmailTemplateTab from "./tabs/EmailTemplate";
 import PageToolbar from "../../components/ui/PageToolbar";
 
 // ─── Loading fallback ─────────────────────────────────────────────────────────
@@ -376,6 +378,15 @@ const Settings = () => {
             )}
           </Box>
         )}
+        {visitedTabs.has("areaprefix") && (
+          <Box display={activeTab === "areaprefix" ? "block" : "none"}>
+            {loading ? (
+              <TabLoadingFallback />
+            ) : (
+              <AreaPrefixesTab loadNotifications={refreshNotifications} />
+            )}
+          </Box>
+        )}
 
         {/* Notifications — lazy mount on first visit */}
         {visitedTabs.has("notifs") && (
@@ -396,6 +407,12 @@ const Settings = () => {
             ) : (
               <EmailSettingsTab settings={settings} updateSetting={updateSetting} />
             )}
+          </Box>
+        )}
+                {/* Email Templates — lazy mount, has its own Save button (not part of Settings save) */}
+        {visitedTabs.has("template") && (
+          <Box display={activeTab === "template" ? "block" : "none"}>
+            {loading ? <TabLoadingFallback /> : <EmailTemplateTab />}
           </Box>
         )}
       </Box>

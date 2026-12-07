@@ -133,4 +133,5 @@ export const DEFAULT_TABS = [
   { id: "areaprefix", label: "AreaPrefixes", icon: FiMapPin },
   { id: "notifs", label: "Notifications", icon: FiBell },
   { id: "email", label: "System Emails", icon: FiMail },
+  { id: "template", label: "Email Template", icon: FiFileText },
 ];

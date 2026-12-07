@@ -120,71 +120,65 @@ class CustomerRateEmailService {
    * @param {Array} comparison — CustomerRateService.getRateComparisonView() output.
    * @param {Array} [billingExceptions] — explicit list the user edited in the
    */
-static async sendRatesChangeEmail({
-  account, trunk, trunkInfo, comparison,
-  extraRecipients = [], cc = [], ownerEmail = null,
-  billingExceptions,
-  customMessage = null,
-}) {
+  static async sendRatesChangeEmail({
+    account, trunk, trunkInfo, comparison,
+    extraRecipients = [], cc = [], ownerEmail = null,
+    billingExceptions,
+    customMessage = null,
+  }) {
     const rows = comparison || [];
 
-    const excelBuffer =
-      await CustomerRateExcelService.buildComparisonWorkbookBuffer(rows);
+    const excelBuffer = await CustomerRateExcelService.buildComparisonWorkbookBuffer(rows);
     const safeTrunkName = String(trunk).replace(/[^a-zA-Z0-9_-]/g, "_");
     const attachmentFileName = `Rate-notice-${safeTrunkName}-${Date.now()}.xlsx`;
 
-    const increases = [];
-    const decreases = [];
-    // const immediateI = [];
-    // const immediateD = [];
-    const noChange = [];
-    const newDestinations = [];
-    const pendingDeletes = [];
+    const buckets = {
+      "Immediate Increase": [],
+      "Immediate Decrease": [],
+      "Pending Increase": [],
+      "Pending Decrease": [],
+      "No Change": [],
+      "New": [],
+      "Pending Delete": [],
+    };
     const upcomingDates = [];
     const rateIdsToMarkSent = [];
-
     const processedIds = new Set();
 
-
     for (const entry of rows) {
-  const processStep = (row, status, { trackUpcoming = true, dateOverride = null } = {}) => {
-    if (!row) return;
-    if (row.id != null) {
-      if (processedIds.has(row.id)) return;
-      processedIds.add(row.id);
+      const processStep = (row, status, { trackUpcoming = true, dateOverride = null } = {}) => {
+        if (!row) return;
+        if (row.id != null) {
+          if (processedIds.has(row.id)) return;
+          processedIds.add(row.id);
+        }
+
+        // Pending Delete ke liye cutoffDate relevant hai
+        const date = dateOverride || row.effectiveDate;
+
+        buckets[status]?.push({
+          destination: entry.areaName,
+          areaPrefix: entry.areaPrefix,
+          rate: row.rate,
+          effectiveDate: date,
+        });
+
+        // No Change / Immediate wali rows ki date "upcoming" nahi hoti
+        if (trackUpcoming && date && status !== "No Change") upcomingDates.push(date);
+        if (row.id && !row.sent) rateIdsToMarkSent.push(row.id);
+      };
+
+      for (const step of entry.pending) {
+        processStep(step.row, step.status, {
+          dateOverride: step.status === "Pending Delete" ? step.cutoffDate : null,
+        });
+      }
+
+      // Current row: sirf tab jab koi unsent change ho (sent => "No Change" aayega)
+      if (entry.current && entry.currentStatus && entry.currentStatus !== "No Change") {
+        processStep(entry.current, entry.currentStatus, { trackUpcoming: false });
+      }
     }
-
-    // Pending Delete ke liye relevant date cutoffDate hai, row ki purani effectiveDate nahi
-    const date = dateOverride || row.effectiveDate;
-
-    const item = {
-      destination: entry.areaName,
-      areaPrefix: entry.areaPrefix,
-      rate: row.rate,
-      effectiveDate: date,
-    };
-
-    if (status === "Pending Increase") increases.push(item);
-    else if (status === "Pending Decrease") decreases.push(item);
-    else if (status === "No Change") noChange.push(item);
-    else if (status === "New") newDestinations.push(item);
-    else if (status === "Pending Delete") pendingDeletes.push(item);
-
-    if (trackUpcoming && date) upcomingDates.push(date);
-    if (row.id && !row.sent) rateIdsToMarkSent.push(row.id);
-  };
-
-  for (const step of entry.pending) {
-    processStep(step.row, step.status, {
-      trackUpcoming: true,
-      dateOverride: step.status === "Pending Delete" ? step.cutoffDate : null,
-    });
-  }
-
-  if (entry.current && entry.currentStatus) {
-    processStep(entry.current, entry.currentStatus, { trackUpcoming: false });
-  }
-}
 
     upcomingDates.sort();
     const nextEffectiveDate = upcomingDates[0] || null;
@@ -193,47 +187,40 @@ static async sendRatesChangeEmail({
       trunkName: trunk,
       trunkPrefix: trunkInfo?.prefix,
       changeTracking: {
-        increases,
-        decreases,
-        noChange,
-        newDestinations,
-        pendingDeletes,
-        totalPendingChanges:
-          increases.length +
-          decreases.length +
-          noChange.length +
-          newDestinations.length +
-          pendingDeletes.length,
+        immediateIncreases: buckets["Immediate Increase"],
+        immediateDecreases: buckets["Immediate Decrease"],
+        increases: buckets["Pending Increase"],
+        decreases: buckets["Pending Decrease"],
+        noChange: buckets["No Change"],
+        newDestinations: buckets["New"],
+        pendingDeletes: buckets["Pending Delete"],
+        totalPendingChanges: Object.values(buckets).reduce((n, list) => n + list.length, 0),
       },
       customMessage,
       effectiveDate: nextEffectiveDate,
-
       billingExceptions:
         Array.isArray(billingExceptions) && billingExceptions.length > 0
           ? billingExceptions
           : DEFAULT_BILLING_EXCEPTIONS,
-
       attachments: [
         {
           filename: attachmentFileName,
           content: excelBuffer,
-          contentType:
-            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+          contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         },
       ],
-
       extraRecipients,
       cc,
       ownerEmail,
     });
 
     if (rateIdsToMarkSent.length > 0) {
-  try {
-    await CustomerRate.update({ sent: true }, { where: { id: rateIdsToMarkSent } });
-  } catch (err) {
-    logger.error("[RatesEmail] Failed to mark rates as sent", err);
-  }
-}
+      try {
+        await CustomerRate.update({ sent: true }, { where: { id: rateIdsToMarkSent } });
+      } catch (err) {
+        logger.error("[RatesEmail] Failed to mark rates as sent", err);
+      }
+    }
 
     return result;
   }

@@ -15,3 +15,5 @@ export * from './branding';
 export * from './notifications';
 export * from './rates';
 export * from "./auth";
+export * from "./emailtemplate";
+export * from "./areaprefixes";

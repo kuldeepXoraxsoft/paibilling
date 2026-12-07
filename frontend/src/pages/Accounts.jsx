@@ -410,7 +410,7 @@ const Accounts = () => {
             <Flex align={{ base: "start", md: "center" }} direction="row" gap={2} w={{ base: "auto", md: "auto" }}>
               {isAdmin && (
                 <ActionButton leftIcon={<FiCloud/>}
-                  onClick={() => setIsBulkUploadModalOpen(true)} disabled>
+                  onClick={() => setIsBulkUploadModalOpen(true)} >
                   Bulk Upload
                 </ActionButton>
               )}

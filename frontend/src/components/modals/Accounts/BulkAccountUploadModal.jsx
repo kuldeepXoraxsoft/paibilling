@@ -241,6 +241,7 @@ const BulkAccountUploadModal = ({ isOpen, onClose, onUploaded }) => {
                 onChange={(e) => setSelectedFile(e.target.files?.[0] || null)}
                 disabled={isUploading}
               />
+              
               <FormHelperText>
                 Required columns: accountId, accountName, email, phone, addressLine1, city, postalCode, country, billingCycle.
               </FormHelperText>
