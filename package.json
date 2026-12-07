@@ -14,11 +14,5 @@
     "start:frontend": "pnpm --filter cdrbilling-frontend preview",
     "start:backend": "pnpm --filter cdrbilling-backend start",
     "lint:frontend": "pnpm --filter cdrbilling-frontend lint"
-  },
-  "pnpm": {
-    "onlyBuiltDependencies": [
-      "esbuild",
-      "puppeteer"
-    ]
   }
 }
