@@ -25,7 +25,6 @@ import {
 } from '@chakra-ui/react';
 import { FiEdit2, FiTrash2, FiEye, FiInbox, FiMoreVertical, FiArrowUp, FiArrowDown, FiX } from 'react-icons/fi';
 import TablePagination from './TablePagination';
-
 /**
  * Column options (all optional except key/header):
  *  - width / minWidth / maxWidth : sizing. Content stays on ONE line by default.
