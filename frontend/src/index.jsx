@@ -5,6 +5,7 @@ import './index.css';
 import { ChakraProvider } from '@chakra-ui/react';
 import theme from './theme';
 import { AuthProvider } from './context/AuthContext';
+import { BrandingProvider } from './context/BrandingContext';
 import App from './App';
 import { initializeSentry } from './sentry';
 
@@ -12,11 +13,11 @@ initializeSentry();
 
 const root = ReactDOM.createRoot(document.getElementById('root'));
 root.render(
-  // <Sentry.ErrorBoundary fallback={<h1>frontend me kuch galat hai</h1>}>
+  <BrandingProvider>
     <ChakraProvider theme={theme} toastOptions={{ defaultOptions: { position: 'bottom-right' } }}>
       <AuthProvider>
         <App />
       </AuthProvider>
     </ChakraProvider>
-  // </Sentry.ErrorBoundary>
+    </BrandingProvider>
 );

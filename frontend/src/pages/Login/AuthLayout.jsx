@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   Box,
   Button,
@@ -19,6 +19,7 @@ import {
 import { FaExclamationTriangle, FaEye, FaEyeSlash, FaLock } from "react-icons/fa";
 
 import { MemoizedInput as Input } from "../../components/memoizedinput/memoizedinput";
+import { useBranding, FALLBACK_LOGO } from "../../context/BrandingContext";
 
 export const PRIMARY_BLUE = "#3182CE";
 export const PRIMARY_BLUE_HOVER = "#2B6CB0";
@@ -173,8 +174,28 @@ export const StatusIcon = ({ icon, colorScheme = "green" }) => (
   </Center>
 );
 
+/* ---------- Branding (logo + company name from database) ---------- */
+// If the uploaded logo URL is broken, fall back to the bundled one (same as Sidebar).
+const useBrandLogo = () => {
+  const { branding } = useBranding();
+  const [logoFailed, setLogoFailed] = useState(false);
+
+  useEffect(() => {
+    setLogoFailed(false);
+  }, [branding.logoUrl]);
+
+  return {
+    companyName: branding.companyName || "",
+    logoSrc: branding.logoUrl && !logoFailed ? branding.logoUrl : FALLBACK_LOGO,
+    onLogoError: () => setLogoFailed(true),
+  };
+};
+
 /* ---------- Static brand pieces (memoized) ---------- */
-const BrandPanel = React.memo(() => (
+const BrandPanel = React.memo(() => {
+  const { companyName, logoSrc, onLogoError } = useBrandLogo();
+
+  return (
   <Box
     display={{ base: "none", lg: "flex" }}
     width="50%"
@@ -190,15 +211,16 @@ const BrandPanel = React.memo(() => (
     <Flex position="relative" zIndex={1} direction="column" width="100%" minH="100dvh" p={10} gap={8}>
       <Flex align="center" gap={3}>
         <Image
-          src="/Cyvora.png"
-          alt="Cyvora LLC"
+          src={logoSrc}
+          alt={`${companyName} logo`}
           height={{ lg: "52px", xl: "70px" }}
           width="auto"
           maxW="220px"
           objectFit="contain"
+          onError={onLogoError}
         />
         <Text fontSize="lg" fontWeight="600" letterSpacing="-0.02em" color={PRIMARY_BLUE}>
-          Cyvora LLC
+          {companyName}
         </Text>
       </Flex>
 
@@ -229,7 +251,7 @@ const BrandPanel = React.memo(() => (
           <source srcSet="/login-showcase.webp" type="image/webp" />
           <Image
             src="/login-showcase.png"
-            alt="Cyvora dashboard, invoicing, SOA and account exposure preview"
+            alt={`${companyName} dashboard, invoicing, SOA and account exposure preview`}
             maxH="calc(100dvh - 340px)"
             maxW="100%"
             objectFit="contain"
@@ -241,22 +263,36 @@ const BrandPanel = React.memo(() => (
       </Flex>
     </Flex>
   </Box>
-));
+  );
+});
 BrandPanel.displayName = "BrandPanel";
 
-const MobileLogo = React.memo(() => (
-  <Flex display={{ base: "flex", lg: "none" }} mb={8} align="center" justify="center" gap={3}>
-    <Image src="/Cyvora.png" alt="Cyvora LLC" height="48px" width="auto" maxW="200px" objectFit="contain" />
-    <Text fontSize="lg" fontWeight="600" color={PRIMARY_BLUE}>
-      Cyvora LLC
-    </Text>
-  </Flex>
-));
+const MobileLogo = React.memo(() => {
+  const { companyName, logoSrc, onLogoError } = useBrandLogo();
+
+  return (
+    <Flex display={{ base: "flex", lg: "none" }} mb={8} align="center" justify="center" gap={3}>
+      <Image
+        src={logoSrc}
+        alt={`${companyName} logo`}
+        height="48px"
+        width="auto"
+        maxW="200px"
+        objectFit="contain"
+        onError={onLogoError}
+      />
+      <Text fontSize="lg" fontWeight="600" color={PRIMARY_BLUE}>
+        {companyName}
+      </Text>
+    </Flex>
+  );
+});
 MobileLogo.displayName = "MobileLogo";
 
 /* ---------- Layout ---------- */
 const AuthLayout = ({ title, subtitle, icon, children }) => {
   const reduceMotion = usePrefersReducedMotion();
+  const { branding } = useBranding();
 
   return (
     <Box minH="100dvh" bg="gray.50">
@@ -293,7 +329,7 @@ const AuthLayout = ({ title, subtitle, icon, children }) => {
             </SlideFade>
 
             <Text mt={6} textAlign="center" fontSize="xs" color="gray.400">
-              &copy; {new Date().getFullYear()} Cyvora LLC &middot; Secure access to your billing and operations platform
+              &copy; {new Date().getFullYear()} {branding.companyName} &middot; Secure access to your billing and operations platform
             </Text>
           </Box>
         </Center>

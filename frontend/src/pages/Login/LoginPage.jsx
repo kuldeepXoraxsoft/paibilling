@@ -4,6 +4,7 @@ import { Button, Checkbox, Flex, Link, Text, VStack } from "@chakra-ui/react";
 import { FaEnvelope } from "react-icons/fa";
 
 import { useAuth } from "../../context/AuthContext";
+import { useBranding } from "../../context/BrandingContext";
 import useNotify from "../../utils/notify";
 import AuthLayout, {
   AuthField,
@@ -23,6 +24,7 @@ const validate = ({ email, password }) => {
 
 const LoginPage = () => {
   const { login } = useAuth();
+  const { branding } = useBranding();
   const navigate = useNavigate();
   const toast = useNotify();
   const emailRef = useRef(null);
@@ -82,7 +84,10 @@ const LoginPage = () => {
   };
 
   return (
-    <AuthLayout title="Welcome back" subtitle="Sign in to access your Cyvora billing workspace.">
+    <AuthLayout
+      title="Welcome back"
+      subtitle={`Sign in to access your ${branding.companyName || ""} billing workspace.`}
+    >
       <form onSubmit={handleSubmit} noValidate>
         <VStack spacing={5} align="stretch">
           <AuthField

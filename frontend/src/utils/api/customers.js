@@ -47,21 +47,6 @@ export const createCustomer = async (customerData) => {
   }
 };
 
-export const bulkCreateCustomers = async ({ accounts, continueOnError = true }) => {
-  try {
-    return await fetchWithTokenRefresh(`${API_BASE_URL}/customers/bulk`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ accounts, continueOnError }),
-    });
-  } catch (error) {
-    console.error('Error bulk creating customers:', error);
-    throw error;
-  }
-};
-
 export const updateCustomer = async (id, customerData) => {
   try {
     return await fetchWithTokenRefresh(`${API_BASE_URL}/customers/${id}`, {
@@ -84,6 +69,39 @@ export const deleteCustomer = async (id) => {
     });
   } catch (error) {
     console.error('Error deleting customer:', error);
+    throw error;
+  }
+};
+
+
+//
+//   Bulk upload (backend-driven Excel template)
+//
+export const downloadAccountBulkTemplate = async () => {
+  try {
+    // Returns a Blob (same pattern as downloadAccountDocument)
+    return await fetchWithTokenRefresh(`${API_BASE_URL}/customers/bulk-template`, {
+      method: 'GET',
+      responseType: 'blob',
+    });
+  } catch (error) {
+    console.error('Error downloading bulk template:', error);
+    throw error;
+  }
+};
+
+export const uploadAccountsBulk = async (file) => {
+  try {
+    const formData = new FormData();
+    formData.append('file', file);
+
+    // No Content-Type header: browser sets the multipart boundary
+    return await fetchWithTokenRefresh(`${API_BASE_URL}/customers/bulk-upload`, {
+      method: 'POST',
+      body: formData,
+    });
+  } catch (error) {
+    console.error('Error uploading bulk accounts:', error);
     throw error;
   }
 };

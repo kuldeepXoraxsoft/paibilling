@@ -71,7 +71,7 @@ import LineTabs from "../../LineTabs";
 // ─── Constants ────────────────────────────────────────────────────────────────
 const DEBOUNCE_MS = 500;
 const COUNTRY_FETCH_LIMIT = 50;
-const ACCOUNT_DRAFT_STORAGE_KEY = "createAccountModalDraft.v1";
+const ACCOUNT_DRAFT_STORAGE_KEY = "createAccountModalDraft.v2";
 
 const formatLocalDate = (date) => {
   const year = date.getFullYear();
@@ -877,8 +877,6 @@ const AccountFormPanel = ({
     } else {
       const baseFormData = {
         ...initialFormData,
-        accountId: `ACC${Math.floor(1000 + Math.random() * 9000)}`,
-        customerCode: `C_${Math.floor(10000 + Math.random() * 90000)}`,
       };
       if (!isAdmin && currentUser?.id) {
         baseFormData.accountOwner = String(currentUser.id);
@@ -1152,7 +1150,9 @@ const AccountFormPanel = ({
 
   const handleUpdateCustomerTrunk = (index, key, value) => {
     setFormData((fd) => {
-      const next = Array.isArray(fd.customerTrunks) ? [...fd.customerTrunks] : [];
+      const next = Array.isArray(fd.customerTrunks)
+        ? [...fd.customerTrunks]
+        : [];
       next[index] = { ...(next[index] || {}), [key]: value };
       return { ...fd, customerTrunks: next };
     });
@@ -1227,11 +1227,15 @@ const AccountFormPanel = ({
       }
       const invalid = emails.filter((e) => !emailRx.test(e));
       if (invalid.length > 0) {
-        addError(field, `${label} contains invalid email(s): ${invalid.join(", ")}`);
+        addError(
+          field,
+          `${label} contains invalid email(s): ${invalid.join(", ")}`,
+        );
       }
     };
 
-    if (!formData.accountName?.trim()) addError("accountName", "Account name is required");
+    if (!formData.accountName?.trim())
+      addError("accountName", "Account name is required");
 
     if (!formData.email?.trim()) {
       addError("email", "Email is required");
@@ -1246,9 +1250,24 @@ const AccountFormPanel = ({
       addError("contactPersonEmail", "Contact person email is invalid");
     }
 
-    validateEmailList(formData.ratesEmails, "ratesEmails", "Rates emails", true);
-    validateEmailList(formData.billingEmails, "billingEmails", "Billing emails", true);
-    validateEmailList(formData.disputeEmails, "disputeEmails", "Dispute emails", true);
+    validateEmailList(
+      formData.ratesEmails,
+      "ratesEmails",
+      "Rates emails",
+      true,
+    );
+    validateEmailList(
+      formData.billingEmails,
+      "billingEmails",
+      "Billing emails",
+      true,
+    );
+    validateEmailList(
+      formData.disputeEmails,
+      "disputeEmails",
+      "Dispute emails",
+      true,
+    );
     validateEmailList(formData.nocEmails, "nocEmails", "NOC emails", true);
 
     if (users.length > 0 && !formData.accountOwner)
@@ -1260,7 +1279,10 @@ const AccountFormPanel = ({
       addError("billingClass", "Billing Class is required");
 
     if (!formData.countryCode)
-      addError("countryCode", "Country is required — please select from the list");
+      addError(
+        "countryCode",
+        "Country is required — please select from the list",
+      );
 
     if (
       formData.accountRole === "customer" ||
@@ -1270,18 +1292,30 @@ const AccountFormPanel = ({
         formData.customerauthenticationValue,
       );
       if (!formData.customerauthenticationType)
-        addError("customerauthenticationType", "Customer authentication type is required");
+        addError(
+          "customerauthenticationType",
+          "Customer authentication type is required",
+        );
       if (customerAuthValues.length === 0)
-        addError("customerauthenticationValue", "Customer authentication value is required");
+        addError(
+          "customerauthenticationValue",
+          "Customer authentication value is required",
+        );
     }
     if (formData.accountRole === "vendor" || formData.accountRole === "both") {
       const vendorAuthValues = normalizeAuthValues(
         formData.vendorauthenticationValue,
       );
       if (!formData.vendorauthenticationType)
-        addError("vendorauthenticationType", "Vendor authentication type is required");
+        addError(
+          "vendorauthenticationType",
+          "Vendor authentication type is required",
+        );
       if (vendorAuthValues.length === 0)
-        addError("vendorauthenticationValue", "Vendor authentication value is required");
+        addError(
+          "vendorauthenticationValue",
+          "Vendor authentication value is required",
+        );
     }
 
     return fieldErrs;
@@ -1458,18 +1492,6 @@ const AccountFormPanel = ({
       const nextState = {
         ...fd,
         accountRole: role,
-        customerCode:
-          (role === "customer" || role === "both") && !fd.customerCode
-            ? `C_${Math.floor(10000 + Math.random() * 90000)}`
-            : role === "vendor"
-              ? ""
-              : fd.customerCode,
-        vendorCode:
-          (role === "vendor" || role === "both") && !fd.vendorCode
-            ? `P_${Math.floor(10000 + Math.random() * 90000)}`
-            : role === "customer"
-              ? ""
-              : fd.vendorCode,
       };
 
       if (!selectedCustomer) {
@@ -1532,8 +1554,6 @@ const AccountFormPanel = ({
 
     const resetData = {
       ...initialFormData,
-      accountId: `ACC${Math.floor(1000 + Math.random() * 9000)}`,
-      customerCode: `C_${Math.floor(10000 + Math.random() * 90000)}`,
     };
 
     createDraftBaselineRef.current = {
@@ -1558,9 +1578,9 @@ const AccountFormPanel = ({
   }, [canUseDraft, initialFormData, toast]);
 
   const accountIcon = useBreakpointValue({
-  base: null,
-  md: <FiUser />,
-});
+    base: null,
+    md: <FiUser />,
+  });
 
   // ─── Render ──────────────────────────────────────────────────────────────────
   return (
@@ -1603,546 +1623,79 @@ const AccountFormPanel = ({
             onChange={setActiveTab}
           >
             <TabList
-                position="sticky"
-                zIndex={1}
-                top={0}
-                bg={stickyTabListBg}
-                borderBottom="1px"
-                borderColor="gray.200"
-              >
-                <Tab>
-                  Basic Info.
-                  {[
-                    "accountName",
-                    "email",
-                    "contactPersonEmail",
-                    "ratesEmails",
-                    "billingEmails",
-                    "disputeEmails",
-                    "nocEmails",
-                    "accountOwner",
-                    "countryCode",
-                  ].some((f) => fieldErrors[f]) && (
-                    <Badge ml={2} colorScheme="red" borderRadius="full" fontSize="9px">
-                      !
-                    </Badge>
-                  )}
-                </Tab>
-                <Tab>
-                  Billing &amp; Auth.
-                  {[
-                    "billingStartDate",
-                    "billingClass",
-                    "customerauthenticationType",
-                    "customerauthenticationValue",
-                    "vendorauthenticationType",
-                    "vendorauthenticationValue",
-                  ].some((f) => fieldErrors[f]) && (
-                    <Badge ml={2} colorScheme="red" borderRadius="full" fontSize="9px">
-                      !
-                    </Badge>
-                  )}
-                </Tab>
-                <Tab>Documents</Tab>
-              </TabList>
+              position="sticky"
+              zIndex={1}
+              top={0}
+              bg={stickyTabListBg}
+              borderBottom="1px"
+              borderColor="gray.200"
+            >
+              <Tab>
+                Basic Info.
+                {[
+                  "accountName",
+                  "email",
+                  "contactPersonEmail",
+                  "ratesEmails",
+                  "billingEmails",
+                  "disputeEmails",
+                  "nocEmails",
+                  "accountOwner",
+                  "countryCode",
+                ].some((f) => fieldErrors[f]) && (
+                  <Badge
+                    ml={2}
+                    colorScheme="red"
+                    borderRadius="full"
+                    fontSize="9px"
+                  >
+                    !
+                  </Badge>
+                )}
+              </Tab>
+              <Tab>
+                Billing &amp; Auth.
+                {[
+                  "billingStartDate",
+                  "billingClass",
+                  "customerauthenticationType",
+                  "customerauthenticationValue",
+                  "vendorauthenticationType",
+                  "vendorauthenticationValue",
+                ].some((f) => fieldErrors[f]) && (
+                  <Badge
+                    ml={2}
+                    colorScheme="red"
+                    borderRadius="full"
+                    fontSize="9px"
+                  >
+                    !
+                  </Badge>
+                )}
+              </Tab>
+              <Tab>Documents</Tab>
+            </TabList>
 
-              <Box
-                as="fieldset"
-                disabled={isViewMode}
-                border="0"
-                p={0}
-                m={0}
-                minW="100%"
-              >
-                <TabPanels>
-                  {/* ── Tab 1: Account Information ── */}
-                  <TabPanel>
-                    <VStack spacing={4} align="stretch">
-                      <Box>
-                        <Heading size="sm" mb={2}>
-                          Account Information
-                        </Heading>
-                        <SimpleGrid
-                          columns={{ base: 1, md: 2, lg: 4 }}
-                          spacing={4}
-                        >
-                          <FormControl isRequired>
-                            <FormLabel
-                              fontSize="xs"
-                              fontWeight="600"
-                              color="gray.500"
-                              mb={2}
-                            >
-                              Account Role
-                            </FormLabel>
-                            <Select
-                              value={formData.accountRole}
-                              onChange={(e) =>
-                                handleAccountRoleChange(e.target.value)
-                              }
-                              isDisabled={!!selectedCustomer || isViewMode}
-                            >
-                              {accountRoleOptions.map((o) => (
-                                <option key={o.value} value={o.value}>
-                                  {o.label}
-                                </option>
-                              ))}
-                            </Select>
-                            <FormHelperText>
-                              Determines billing and CDR mapping
-                            </FormHelperText>
-                          </FormControl>
-
-                          <FormControl>
-                            <FormLabel
-                              fontSize="xs"
-                              fontWeight="600"
-                              color="gray.500"
-                              mb={2}
-                            >
-                              Billing Type
-                            </FormLabel>
-                            <Select
-                              value={formData.billingType}
-                              onChange={(e) =>
-                                setFormData((fd) => {
-                                  const billingType = e.target.value;
-                                  if (billingType === "prepaid") {
-                                    return {
-                                      ...fd,
-                                      billingType,
-                                      originalCreditLimit: 0,
-                                    };
-                                  }
-                                  const syncedLimit = Number(
-                                    fd.originalCreditLimit ?? 0,
-                                  );
-                                  return {
-                                    ...fd,
-                                    billingType,
-                                    originalCreditLimit: Number.isFinite(
-                                      syncedLimit,
-                                    )
-                                      ? syncedLimit
-                                      : 0,
-                                  };
-                                })
-                              }
-                              isDisabled={isViewMode}
-                            >
-                              <option value="prepaid">Prepaid</option>
-                              <option value="postpaid">Postpaid</option>
-                            </Select>
-                          </FormControl>
-
-                          <FormControl isRequired isInvalid={!!fieldErrors.accountName}>
-                            <FormLabel
-                              fontSize="xs"
-                              fontWeight="600"
-                              color="gray.500"
-                              mb={2}
-                            >
-                              Account Name
-                            </FormLabel>
-                            <Input
-                              id="field-accountName"
-                              value={formData.accountName}
-                              onChange={(e) => {
-                                setFormData((fd) => ({
-                                  ...fd,
-                                  accountName: e.target.value,
-                                }));
-                                clearFieldError("accountName");
-                              }}
-                              placeholder="Company Name"
-                              isDisabled={isViewMode}
-                            />
-                            {fieldErrors.accountName && (
-                              <Text fontSize="xs" color="red.500" mt={1}>
-                                {fieldErrors.accountName}
-                              </Text>
-                            )}
-                          </FormControl>
-
-                          <FormControl>
-                            <FormLabel
-                              fontSize="xs"
-                              fontWeight="600"
-                              color="gray.500"
-                              mb={2}
-                            >
-                              Contact Person
-                            </FormLabel>
-                            <Input
-                              value={formData.contactPerson}
-                              onChange={(e) =>
-                                setFormData((fd) => ({
-                                  ...fd,
-                                  contactPerson: e.target.value,
-                                }))
-                              }
-                              placeholder="Contact Person"
-                              isDisabled={isViewMode}
-                            />
-                          </FormControl>
-
-                          <FormControl isInvalid={!!fieldErrors.contactPersonEmail}>
-                            <FormLabel
-                              fontSize="xs"
-                              fontWeight="600"
-                              color="gray.500"
-                              mb={2}
-                            >
-                              Contact Person Email
-                            </FormLabel>
-                            <Input
-                              id="field-contactPersonEmail"
-                              value={formData.contactPersonEmail}
-                              onChange={(e) => {
-                                setFormData((fd) => ({
-                                  ...fd,
-                                  contactPersonEmail: e.target.value,
-                                }));
-                                clearFieldError("contactPersonEmail");
-                              }}
-                              placeholder="contact@example.com"
-                              isDisabled={isViewMode}
-                            />
-                            {fieldErrors.contactPersonEmail && (
-                              <Text fontSize="xs" color="red.500" mt={1}>
-                                {fieldErrors.contactPersonEmail}
-                              </Text>
-                            )}
-                          </FormControl>
-
-                          <FormControl>
-                            <FormLabel
-                              fontSize="xs"
-                              fontWeight="600"
-                              color="gray.500"
-                              mb={2}
-                            >
-                              Contact Person Phone
-                            </FormLabel>
-                            <Input
-                              value={formData.contactPersonPhone}
-                              onChange={(e) =>
-                                setFormData((fd) => ({
-                                  ...fd,
-                                  contactPersonPhone: e.target.value,
-                                }))
-                              }
-                              placeholder="+1234567890"
-                              isDisabled={isViewMode}
-                            />
-                          </FormControl>
-
-                          <FormControl isInvalid={!!fieldErrors.accountOwner}>
-                            <FormLabel
-                              fontSize="xs"
-                              fontWeight="600"
-                              color="gray.500"
-                              mb={2}
-                            >
-                              Account Owner
-                            </FormLabel>
-                            {users.length > 0 ? (
-                              <Select
-                                id="field-accountOwner"
-                                placeholder={
-                                  isAdmin ? "Select owner" : undefined
-                                }
-                                value={formData.accountOwner || ""}
-                                onChange={(e) => {
-                                  setFormData((fd) => ({
-                                    ...fd,
-                                    accountOwner: e.target.value,
-                                  }));
-                                  clearFieldError("accountOwner");
-                                }}
-                                isDisabled={isViewMode || !isAdmin}
-                              >
-                                {users.map((u) => (
-                                  <option key={u.id} value={String(u.id)}>
-                                    {u.first_name} {u.last_name}
-                                    {isAdmin ? ` (${u.role})` : ""}
-                                  </option>
-                                ))}
-                              </Select>
-                            ) : (
-                              <Input
-                                id="field-accountOwner"
-                                value={formData.accountOwner}
-                                onChange={(e) => {
-                                  setFormData((fd) => ({
-                                    ...fd,
-                                    accountOwner: e.target.value,
-                                  }));
-                                  clearFieldError("accountOwner");
-                                }}
-                                placeholder="Sales Rep Name"
-                                isDisabled={isViewMode || !isAdmin}
-                              />
-                            )}
-                            {!isAdmin && (
-                              <Box fontSize="xs" color="gray.500" mt={1}>
-                                Assigned to you automatically
-                              </Box>
-                            )}
-                            {fieldErrors.accountOwner && (
-                              <Text fontSize="xs" color="red.500" mt={1}>
-                                {fieldErrors.accountOwner}
-                              </Text>
-                            )}
-                          </FormControl>
-
-                          <FormControl isRequired isInvalid={!!fieldErrors.email}>
-                            <FormLabel
-                              fontSize="xs"
-                              fontWeight="600"
-                              color="gray.500"
-                              mb={2}
-                            >
-                              Account Email
-                            </FormLabel>
-                            <Input
-                              id="field-email"
-                              type="email"
-                              value={formData.email}
-                              onChange={(e) => {
-                                setFormData((fd) => ({
-                                  ...fd,
-                                  email: e.target.value,
-                                }));
-                                clearFieldError("email");
-                              }}
-                              placeholder="account@example.com"
-                              isDisabled={isViewMode}
-                            />
-                            {fieldErrors.email && (
-                              <Text fontSize="xs" color="red.500" mt={1}>
-                                {fieldErrors.email}
-                              </Text>
-                            )}
-                          </FormControl>
-                        </SimpleGrid>
-                      </Box>
-
-                      <Divider />
-
-                      <Box>
-                        <Heading size="sm" mb={2}>
-                          Contact Information
-                        </Heading>
-                        <SimpleGrid columns={{ base: 1, md: 2 }} spacing={4}>
-                          <FormControl isInvalid={!!fieldErrors.ratesEmails}>
-                            <FormLabel
-                              fontSize="xs"
-                              fontWeight="600"
-                              color="gray.500"
-                              mb={2}
-                            >
-                              Rates Emails
-                            </FormLabel>
-                            <Input
-                              id="field-ratesEmails"
-                              value={formData.ratesEmails}
-                              onChange={(e) => {
-                                setFormData((fd) => ({
-                                  ...fd,
-                                  ratesEmails: e.target.value,
-                                }));
-                                clearFieldError("ratesEmails");
-                              }}
-                              placeholder="rates1@example.com, rates2@example.com"
-                              isDisabled={isViewMode}
-                            />
-                            <FormHelperText color={fieldErrors.ratesEmails ? "red.500" : undefined}>
-                              {fieldErrors.ratesEmails || "Comma-separated emails"}
-                            </FormHelperText>
-                          </FormControl>
-
-                          <FormControl>
-                            <HStack
-                              justify="space-between"
-                              align="center"
-                              spacing={4}
-                            >
-                              <Box>
-                                <FormLabel mb={0}>
-                                  Same as Rates Emails
-                                </FormLabel>
-                                <FormHelperText mt={1}>
-                                  Mirror the rates email value into all contact
-                                  email fields.
-                                </FormHelperText>
-                              </Box>
-                              <Switch
-                                isChecked={formData.syncContactEmailsWithRates}
-                                onChange={(e) => {
-                                  const checked = e.target.checked;
-                                  setFormData((fd) => ({
-                                    ...fd,
-                                    syncContactEmailsWithRates: checked,
-                                    ...(checked
-                                      ? getSyncedContactEmailValues(
-                                          fd.ratesEmails,
-                                        )
-                                      : {}),
-                                  }));
-                                }}
-                                isDisabled={isViewMode}
-                                colorScheme="blue"
-                              />
-                            </HStack>
-                          </FormControl>
-
-                          <FormControl isInvalid={!!fieldErrors.billingEmails}>
-                            <FormLabel
-                              fontSize="xs"
-                              fontWeight="600"
-                              color="gray.500"
-                              mb={2}
-                            >
-                              Billing Emails
-                            </FormLabel>
-                            <Input
-                              id="field-billingEmails"
-                              value={formData.billingEmails}
-                              onChange={(e) => {
-                                setFormData((fd) => ({
-                                  ...fd,
-                                  billingEmails: e.target.value,
-                                }));
-                                clearFieldError("billingEmails");
-                              }}
-                              placeholder="billing1@example.com, billing2@example.com"
-                              isDisabled={
-                                isViewMode ||
-                                formData.syncContactEmailsWithRates
-                              }
-                            />
-                            <FormHelperText color={fieldErrors.billingEmails ? "red.500" : undefined}>
-                              {fieldErrors.billingEmails || "Comma-separated emails"}
-                            </FormHelperText>
-                          </FormControl>
-
-                          <FormControl isInvalid={!!fieldErrors.disputeEmails}>
-                            <FormLabel
-                              fontSize="xs"
-                              fontWeight="600"
-                              color="gray.500"
-                              mb={2}
-                            >
-                              Dispute Emails
-                            </FormLabel>
-                            <Input
-                              id="field-disputeEmails"
-                              value={formData.disputeEmails}
-                              onChange={(e) => {
-                                setFormData((fd) => ({
-                                  ...fd,
-                                  disputeEmails: e.target.value,
-                                }));
-                                clearFieldError("disputeEmails");
-                              }}
-                              placeholder="dispute@example.com"
-                              isDisabled={
-                                isViewMode ||
-                                formData.syncContactEmailsWithRates
-                              }
-                            />
-                            <FormHelperText color={fieldErrors.disputeEmails ? "red.500" : undefined}>
-                              {fieldErrors.disputeEmails || "Comma-separated emails"}
-                            </FormHelperText>
-                          </FormControl>
-
-                          <FormControl isInvalid={!!fieldErrors.nocEmails}>
-                            <FormLabel
-                              fontSize="xs"
-                              fontWeight="600"
-                              color="gray.500"
-                              mb={2}
-                            >
-                              NOC Emails
-                            </FormLabel>
-                            <Input
-                              id="field-nocEmails"
-                              value={formData.nocEmails}
-                              onChange={(e) => {
-                                setFormData((fd) => ({
-                                  ...fd,
-                                  nocEmails: e.target.value,
-                                }));
-                                clearFieldError("nocEmails");
-                              }}
-                              placeholder="noc@example.com"
-                              isDisabled={
-                                isViewMode ||
-                                formData.syncContactEmailsWithRates
-                              }
-                            />
-                            <FormHelperText color={fieldErrors.nocEmails ? "red.500" : undefined}>
-                              {fieldErrors.nocEmails || "Comma-separated emails"}
-                            </FormHelperText>
-                          </FormControl>
-
-                          <FormControl>
-                            <FormLabel
-                              fontSize="xs"
-                              fontWeight="600"
-                              color="gray.500"
-                              mb={2}
-                            >
-                              SOA Email
-                            </FormLabel>
-                            <Input
-                              type="email"
-                              value={formData.soaEmail}
-                              onChange={(e) =>
-                                setFormData((fd) => ({
-                                  ...fd,
-                                  soaEmail: e.target.value,
-                                }))
-                              }
-                              placeholder="soa@example.com"
-                              isDisabled={
-                                isViewMode ||
-                                formData.syncContactEmailsWithRates
-                              }
-                            />
-                          </FormControl>
-
-                          <FormControl>
-                            <FormLabel
-                              fontSize="xs"
-                              fontWeight="600"
-                              color="gray.500"
-                              mb={2}
-                            >
-                              Primary Phone
-                            </FormLabel>
-                            <Input
-                              value={formData.phone}
-                              onChange={(e) =>
-                                setFormData((fd) => ({
-                                  ...fd,
-                                  phone: e.target.value,
-                                }))
-                              }
-                              placeholder="+1234567890"
-                              isDisabled={isViewMode}
-                            />
-                          </FormControl>
-                        </SimpleGrid>
-                      </Box>
-
-                      <Divider />
-
-                      <Box>
-                        <Heading size="sm" mb={4}>
-                          Account Status
-                        </Heading>
+            <Box
+              as="fieldset"
+              disabled={isViewMode}
+              border="0"
+              p={0}
+              m={0}
+              minW="100%"
+            >
+              <TabPanels>
+                {/* ── Tab 1: Account Information ── */}
+                <TabPanel>
+                  <VStack spacing={4} align="stretch">
+                    <Box>
+                      <Heading size="sm" mb={2}>
+                        Account Information
+                      </Heading>
+                      <SimpleGrid
+                        columns={{ base: 1, md: 2, lg: 4 }}
+                        spacing={4}
+                      >
                         <FormControl isRequired>
                           <FormLabel
                             fontSize="xs"
@@ -2150,356 +1703,96 @@ const AccountFormPanel = ({
                             color="gray.500"
                             mb={2}
                           >
-                            Account Status
+                            Account Role
                           </FormLabel>
                           <Select
-                            value={formData.accountStatus}
+                            value={formData.accountRole}
                             onChange={(e) =>
-                              setFormData((fd) => ({
-                                ...fd,
-                                accountStatus: e.target.value,
-                                active: e.target.value === "active",
-                              }))
+                              handleAccountRoleChange(e.target.value)
                             }
-                            isDisabled={isViewMode}
+                            isDisabled={!!selectedCustomer || isViewMode}
                           >
-                            {statusOptions.map((o) => (
+                            {accountRoleOptions.map((o) => (
                               <option key={o.value} value={o.value}>
                                 {o.label}
                               </option>
                             ))}
                           </Select>
+                          <FormHelperText>
+                            Determines billing and CDR mapping
+                          </FormHelperText>
                         </FormControl>
-                      </Box>
 
-                      <Divider />
-
-                      <Box>
-                        <Heading size="sm" mb={2}>
-                          Address Information
-                        </Heading>
-                        <VStack spacing={3}>
-                          <FormControl>
-                            <FormLabel
-                              fontSize="xs"
-                              fontWeight="600"
-                              color="gray.500"
-                              mb={2}
-                            >
-                              Address Line 1
-                            </FormLabel>
-                            <Input
-                              value={formData.addressLine1}
-                              onChange={(e) =>
-                                setFormData((fd) => ({
-                                  ...fd,
-                                  addressLine1: e.target.value,
-                                }))
-                              }
-                              placeholder="Street address"
-                              isDisabled={isViewMode}
-                            />
-                          </FormControl>
-                          <FormControl>
-                            <FormLabel
-                              fontSize="xs"
-                              fontWeight="600"
-                              color="gray.500"
-                              mb={2}
-                            >
-                              Address Line 2
-                            </FormLabel>
-                            <Input
-                              value={formData.addressLine2}
-                              onChange={(e) =>
-                                setFormData((fd) => ({
-                                  ...fd,
-                                  addressLine2: e.target.value,
-                                }))
-                              }
-                              placeholder="Apartment, suite, etc."
-                              isDisabled={isViewMode}
-                            />
-                          </FormControl>
-                          <FormControl>
-                            <FormLabel
-                              fontSize="xs"
-                              fontWeight="600"
-                              color="gray.500"
-                              mb={2}
-                            >
-                              Address Line 3
-                            </FormLabel>
-                            <Input
-                              value={formData.addressLine3}
-                              onChange={(e) =>
-                                setFormData((fd) => ({
-                                  ...fd,
-                                  addressLine3: e.target.value,
-                                }))
-                              }
-                              placeholder="Additional address"
-                              isDisabled={isViewMode}
-                            />
-                          </FormControl>
-
-                          <SimpleGrid columns={2} spacing={4} w="full">
-                            <FormControl>
-                              <FormLabel
-                                fontSize="xs"
-                                fontWeight="600"
-                                color="gray.500"
-                                mb={2}
-                              >
-                                City
-                              </FormLabel>
-                              <Input
-                                value={formData.city}
-                                onChange={(e) =>
-                                  setFormData((fd) => ({
-                                    ...fd,
-                                    city: e.target.value,
-                                  }))
-                                }
-                                placeholder="City"
-                                isDisabled={isViewMode}
-                              />
-                            </FormControl>
-                            <FormControl>
-                              <FormLabel
-                                fontSize="xs"
-                                fontWeight="600"
-                                color="gray.500"
-                                mb={2}
-                              >
-                                State / Province
-                              </FormLabel>
-                              <Input
-                                value={formData.state}
-                                onChange={(e) =>
-                                  setFormData((fd) => ({
-                                    ...fd,
-                                    state: e.target.value,
-                                  }))
-                                }
-                                placeholder="State"
-                                isDisabled={isViewMode}
-                              />
-                            </FormControl>
-                            <FormControl>
-                              <FormLabel
-                                fontSize="xs"
-                                fontWeight="600"
-                                color="gray.500"
-                                mb={2}
-                              >
-                                Postal Code
-                              </FormLabel>
-                              <Input
-                                value={formData.postalCode}
-                                onChange={(e) =>
-                                  setFormData((fd) => ({
-                                    ...fd,
-                                    postalCode: e.target.value,
-                                  }))
-                                }
-                                placeholder="ZIP / Postal code"
-                                isDisabled={isViewMode}
-                              />
-                            </FormControl>
-
-                            <FormControl isRequired id="field-countryCode" isInvalid={!!fieldErrors.countryCode}>
-                              <FormLabel
-                                fontSize="xs"
-                                fontWeight="600"
-                                color="gray.500"
-                                mb={2}
-                              >
-                                Country
-                              </FormLabel>
-                              <SearchSelect
-                                data={savedCountryLabel}
-                                options={countryOptionLabels}
-                                placeholder="Type to search country…"
-                                disabled={isViewMode}
-                                onChange={handleCountryInputChange}
-                                onSelect={handleCountrySelect}
-                              />
-                              <FormHelperText color={fieldErrors.countryCode ? "red.500" : undefined}>
-                                {fieldErrors.countryCode
-                                  ? fieldErrors.countryCode
-                                  : countryLoading
-                                    ? "Searching…"
-                                    : countryOptions.length > 0
-                                      ? `${countryOptions.length} result(s) found`
-                                      : countrySearchTerm.trim()
-                                        ? "No matches — try a different term"
-                                        : "Start typing to search"}
-                              </FormHelperText>
-                            </FormControl>
-                          </SimpleGrid>
-                        </VStack>
-                      </Box>
-
-                      <Divider />
-
-                      <Box>
-                        <Heading size="sm" mb={2}>
-                          Localization
-                        </Heading>
-                        <SimpleGrid columns={2} spacing={4}>
-                          <FormControl>
-                            <FormLabel
-                              fontSize="xs"
-                              fontWeight="600"
-                              color="gray.500"
-                              mb={2}
-                            >
-                              Timezone
-                            </FormLabel>
-                            <Select
-                              value={formData.timezone}
-                              onChange={(e) =>
-                                setFormData((fd) => ({
-                                  ...fd,
-                                  timezone: e.target.value,
-                                }))
-                              }
-                              isDisabled
-                            >
-                              {[
-                                "UTC",
-                                "EST",
-                                "CST",
-                                "PST",
-                                "GMT",
-                                "IST",
-                                "HST",
-                                "AEST",
-                              ].map((tz) => (
-                                <option key={tz} value={tz}>
-                                  {tz}
-                                </option>
-                              ))}
-                            </Select>
-                          </FormControl>
-                          <FormControl>
-                            <FormLabel
-                              fontSize="xs"
-                              fontWeight="600"
-                              color="gray.500"
-                              mb={2}
-                            >
-                              Preferred Language
-                            </FormLabel>
-                            <Select
-                              value={formData.languages}
-                              onChange={(e) =>
-                                setFormData((fd) => ({
-                                  ...fd,
-                                  languages: e.target.value,
-                                }))
-                              }
-                              isDisabled
-                            >
-                              {[
-                                ["en", "English"],
-                                ["es", "Spanish"],
-                                ["fr", "French"],
-                                ["de", "German"],
-                                ["it", "Italian"],
-                                ["pt", "Portuguese"],
-                                ["zh", "Chinese"],
-                                ["ja", "Japanese"],
-                                ["hi", "Hindi"],
-                              ].map(([v, l]) => (
-                                <option key={v} value={v}>
-                                  {l}
-                                </option>
-                              ))}
-                            </Select>
-                          </FormControl>
-                        </SimpleGrid>
-                      </Box>
-
-                      <Divider />
-
-                      <Box>
-                        <Heading color="gray.700" size="sm" mb={2}>
-                          Financial Information
-                        </Heading>
-                        <SimpleGrid columns={2} spacing={4}>
-                          <FormControl>
-                            <FormLabel
-                              fontSize="xs"
-                              fontWeight="600"
-                              color="gray.500"
-                              mb={2}
-                            >
-                              Currency
-                            </FormLabel>
-                            <Select
-                              value={formData.currency}
-                              onChange={(e) =>
-                                setFormData((fd) => ({
-                                  ...fd,
-                                  currency: e.target.value,
-                                }))
-                              }
-                              isDisabled
-                            >
-                              {["USD", "EUR", "GBP", "INR", "AUD", "CAD"].map(
-                                (c) => (
-                                  <option key={c} value={c}>
-                                    {c}
-                                  </option>
-                                ),
-                              )}
-                            </Select>
-                          </FormControl>
-                        </SimpleGrid>
-                      </Box>
-                    </VStack>
-                  </TabPanel>
-
-                  {/* ── Tab 2: Billing & Authentication ── */}
-                  <TabPanel>
-                    <VStack spacing={4} align="stretch">
-                      <Heading size="sm" mb={2}>
-                        Billing Settings
-                      </Heading>
-                      <SimpleGrid columns={3} spacing={4}>
-                        <FormControl isInvalid={!!fieldErrors.billingClass}>
+                        <FormControl>
                           <FormLabel
                             fontSize="xs"
                             fontWeight="600"
                             color="gray.500"
                             mb={2}
                           >
-                            Billing Class
+                            Billing Type
                           </FormLabel>
                           <Select
-                            id="field-billingClass"
-                            placeholder="Select class"
-                            value={formData.billingClass}
+                            value={formData.billingType}
+                            onChange={(e) =>
+                              setFormData((fd) => {
+                                const billingType = e.target.value;
+                                if (billingType === "prepaid") {
+                                  return {
+                                    ...fd,
+                                    billingType,
+                                    originalCreditLimit: 0,
+                                  };
+                                }
+                                const syncedLimit = Number(
+                                  fd.originalCreditLimit ?? 0,
+                                );
+                                return {
+                                  ...fd,
+                                  billingType,
+                                  originalCreditLimit: Number.isFinite(
+                                    syncedLimit,
+                                  )
+                                    ? syncedLimit
+                                    : 0,
+                                };
+                              })
+                            }
+                            isDisabled={isViewMode}
+                          >
+                            <option value="prepaid">Prepaid</option>
+                            <option value="postpaid">Postpaid</option>
+                          </Select>
+                        </FormControl>
+
+                        <FormControl
+                          isRequired
+                          isInvalid={!!fieldErrors.accountName}
+                        >
+                          <FormLabel
+                            fontSize="xs"
+                            fontWeight="600"
+                            color="gray.500"
+                            mb={2}
+                          >
+                            Account Name
+                          </FormLabel>
+                          <Input
+                            id="field-accountName"
+                            value={formData.accountName}
                             onChange={(e) => {
                               setFormData((fd) => ({
                                 ...fd,
-                                billingClass: e.target.value,
+                                accountName: e.target.value,
                               }));
-                              clearFieldError("billingClass");
+                              clearFieldError("accountName");
                             }}
+                            placeholder="Company Name"
                             isDisabled={isViewMode}
-                          >
-                            {billingClassOptions.map((option) => (
-                              <option key={option.tag} value={option.tag}>
-                                {option.displayName}
-                              </option>
-                            ))}
-                          </Select>
-                          {fieldErrors.billingClass && (
+                          />
+                          {fieldErrors.accountName && (
                             <Text fontSize="xs" color="red.500" mt={1}>
-                              {fieldErrors.billingClass}
+                              {fieldErrors.accountName}
                             </Text>
                           )}
                         </FormControl>
@@ -2511,94 +1804,492 @@ const AccountFormPanel = ({
                             color="gray.500"
                             mb={2}
                           >
-                            Billing Timezone
+                            Contact Person
                           </FormLabel>
-                          <Select value={formData.billingTimezone} isDisabled>
-                            {["UTC", "EST", "PST", "IST", "GMT"].map((tz) => (
-                              <option key={tz} value={tz}>
-                                {tz}
-                              </option>
-                            ))}
-                          </Select>
+                          <Input
+                            value={formData.contactPerson}
+                            onChange={(e) =>
+                              setFormData((fd) => ({
+                                ...fd,
+                                contactPerson: e.target.value,
+                              }))
+                            }
+                            placeholder="Contact Person"
+                            isDisabled={isViewMode}
+                          />
                         </FormControl>
 
-                        <FormControl isRequired isInvalid={!!fieldErrors.billingStartDate}>
+                        <FormControl
+                          isInvalid={!!fieldErrors.contactPersonEmail}
+                        >
                           <FormLabel
                             fontSize="xs"
                             fontWeight="600"
                             color="gray.500"
                             mb={2}
                           >
-                            Billing Start Date
+                            Contact Person Email
                           </FormLabel>
                           <Input
-                            id="field-billingStartDate"
-                            type="date"
-                            value={formData.billingStartDate}
+                            id="field-contactPersonEmail"
+                            value={formData.contactPersonEmail}
                             onChange={(e) => {
-                              const billingStartDate = e.target.value;
-                              setFormData((fd) => {
-                                const nextState = { ...fd, billingStartDate };
-                                if (selectedCustomer) return nextState;
-                                return {
-                                  ...nextState,
-                                  ...buildBillingDateDefaults(
-                                    fd.billingCycle,
-                                    billingStartDate,
-                                    fd.accountRole,
-                                  ),
-                                };
-                              });
-                              clearFieldError("billingStartDate");
+                              setFormData((fd) => ({
+                                ...fd,
+                                contactPersonEmail: e.target.value,
+                              }));
+                              clearFieldError("contactPersonEmail");
                             }}
+                            placeholder="contact@example.com"
                             isDisabled={isViewMode}
                           />
-                          {fieldErrors.billingStartDate && (
+                          {fieldErrors.contactPersonEmail && (
                             <Text fontSize="xs" color="red.500" mt={1}>
-                              {fieldErrors.billingStartDate}
+                              {fieldErrors.contactPersonEmail}
                             </Text>
                           )}
                         </FormControl>
 
-                        <FormControl isRequired>
+                        <FormControl>
                           <FormLabel
                             fontSize="xs"
                             fontWeight="600"
                             color="gray.500"
                             mb={2}
                           >
-                            Billing Cycle
+                            Contact Person Phone
                           </FormLabel>
-                          <Select
-                            value={formData.billingCycle}
-                            onChange={(e) => {
-                              const billingCycle = e.target.value;
-                              setFormData((fd) => {
-                                const nextState = { ...fd, billingCycle };
-                                if (selectedCustomer) return nextState;
-                                return {
-                                  ...nextState,
-                                  ...buildBillingDateDefaults(
-                                    billingCycle,
-                                    fd.billingStartDate,
-                                    fd.accountRole,
-                                  ),
-                                };
-                              });
-                            }}
+                          <Input
+                            value={formData.contactPersonPhone}
+                            onChange={(e) =>
+                              setFormData((fd) => ({
+                                ...fd,
+                                contactPersonPhone: e.target.value,
+                              }))
+                            }
+                            placeholder="+1234567890"
                             isDisabled={isViewMode}
-                          >
-                            {["daily", "weekly", "biweekly", "monthly"].map(
-                              (c) => (
-                                <option key={c} value={c}>
-                                  {c.charAt(0).toUpperCase() + c.slice(1)}
-                                </option>
-                              ),
-                            )}
-                          </Select>
+                          />
                         </FormControl>
 
-                        {selectedCustomer && (
+                        <FormControl isInvalid={!!fieldErrors.accountOwner}>
+                          <FormLabel
+                            fontSize="xs"
+                            fontWeight="600"
+                            color="gray.500"
+                            mb={2}
+                          >
+                            Account Owner
+                          </FormLabel>
+                          {users.length > 0 ? (
+                            <Select
+                              id="field-accountOwner"
+                              placeholder={isAdmin ? "Select owner" : undefined}
+                              value={formData.accountOwner || ""}
+                              onChange={(e) => {
+                                setFormData((fd) => ({
+                                  ...fd,
+                                  accountOwner: e.target.value,
+                                }));
+                                clearFieldError("accountOwner");
+                              }}
+                              isDisabled={isViewMode || !isAdmin}
+                            >
+                              {users.map((u) => (
+                                <option key={u.id} value={String(u.id)}>
+                                  {u.first_name} {u.last_name}
+                                  {isAdmin ? ` (${u.role})` : ""}
+                                </option>
+                              ))}
+                            </Select>
+                          ) : (
+                            <Input
+                              id="field-accountOwner"
+                              value={formData.accountOwner}
+                              onChange={(e) => {
+                                setFormData((fd) => ({
+                                  ...fd,
+                                  accountOwner: e.target.value,
+                                }));
+                                clearFieldError("accountOwner");
+                              }}
+                              placeholder="Sales Rep Name"
+                              isDisabled={isViewMode || !isAdmin}
+                            />
+                          )}
+                          {!isAdmin && (
+                            <Box fontSize="xs" color="gray.500" mt={1}>
+                              Assigned to you automatically
+                            </Box>
+                          )}
+                          {fieldErrors.accountOwner && (
+                            <Text fontSize="xs" color="red.500" mt={1}>
+                              {fieldErrors.accountOwner}
+                            </Text>
+                          )}
+                        </FormControl>
+
+                        <FormControl isRequired isInvalid={!!fieldErrors.email}>
+                          <FormLabel
+                            fontSize="xs"
+                            fontWeight="600"
+                            color="gray.500"
+                            mb={2}
+                          >
+                            Account Email
+                          </FormLabel>
+                          <Input
+                            id="field-email"
+                            type="email"
+                            value={formData.email}
+                            onChange={(e) => {
+                              setFormData((fd) => ({
+                                ...fd,
+                                email: e.target.value,
+                              }));
+                              clearFieldError("email");
+                            }}
+                            placeholder="account@example.com"
+                            isDisabled={isViewMode}
+                          />
+                          {fieldErrors.email && (
+                            <Text fontSize="xs" color="red.500" mt={1}>
+                              {fieldErrors.email}
+                            </Text>
+                          )}
+                        </FormControl>
+                      </SimpleGrid>
+                    </Box>
+
+                    <Divider />
+
+                    <Box>
+                      <Heading size="sm" mb={2}>
+                        Contact Information
+                      </Heading>
+                      <SimpleGrid columns={{ base: 1, md: 2 }} spacing={4}>
+                        <FormControl isInvalid={!!fieldErrors.ratesEmails}>
+                          <FormLabel
+                            fontSize="xs"
+                            fontWeight="600"
+                            color="gray.500"
+                            mb={2}
+                          >
+                            Rates Emails
+                          </FormLabel>
+                          <Input
+                            id="field-ratesEmails"
+                            value={formData.ratesEmails}
+                            onChange={(e) => {
+                              setFormData((fd) => ({
+                                ...fd,
+                                ratesEmails: e.target.value,
+                              }));
+                              clearFieldError("ratesEmails");
+                            }}
+                            placeholder="rates1@example.com, rates2@example.com"
+                            isDisabled={isViewMode}
+                          />
+                          <FormHelperText
+                            color={
+                              fieldErrors.ratesEmails ? "red.500" : undefined
+                            }
+                          >
+                            {fieldErrors.ratesEmails ||
+                              "Comma-separated emails"}
+                          </FormHelperText>
+                        </FormControl>
+
+                        <FormControl>
+                          <HStack
+                            justify="space-between"
+                            align="center"
+                            spacing={4}
+                          >
+                            <Box>
+                              <FormLabel mb={0}>Same as Rates Emails</FormLabel>
+                              <FormHelperText mt={1}>
+                                Mirror the rates email value into all contact
+                                email fields.
+                              </FormHelperText>
+                            </Box>
+                            <Switch
+                              isChecked={formData.syncContactEmailsWithRates}
+                              onChange={(e) => {
+                                const checked = e.target.checked;
+                                setFormData((fd) => ({
+                                  ...fd,
+                                  syncContactEmailsWithRates: checked,
+                                  ...(checked
+                                    ? getSyncedContactEmailValues(
+                                        fd.ratesEmails,
+                                      )
+                                    : {}),
+                                }));
+                              }}
+                              isDisabled={isViewMode}
+                              colorScheme="blue"
+                            />
+                          </HStack>
+                        </FormControl>
+
+                        <FormControl isInvalid={!!fieldErrors.billingEmails}>
+                          <FormLabel
+                            fontSize="xs"
+                            fontWeight="600"
+                            color="gray.500"
+                            mb={2}
+                          >
+                            Billing Emails
+                          </FormLabel>
+                          <Input
+                            id="field-billingEmails"
+                            value={formData.billingEmails}
+                            onChange={(e) => {
+                              setFormData((fd) => ({
+                                ...fd,
+                                billingEmails: e.target.value,
+                              }));
+                              clearFieldError("billingEmails");
+                            }}
+                            placeholder="billing1@example.com, billing2@example.com"
+                            isDisabled={
+                              isViewMode || formData.syncContactEmailsWithRates
+                            }
+                          />
+                          <FormHelperText
+                            color={
+                              fieldErrors.billingEmails ? "red.500" : undefined
+                            }
+                          >
+                            {fieldErrors.billingEmails ||
+                              "Comma-separated emails"}
+                          </FormHelperText>
+                        </FormControl>
+
+                        <FormControl isInvalid={!!fieldErrors.disputeEmails}>
+                          <FormLabel
+                            fontSize="xs"
+                            fontWeight="600"
+                            color="gray.500"
+                            mb={2}
+                          >
+                            Dispute Emails
+                          </FormLabel>
+                          <Input
+                            id="field-disputeEmails"
+                            value={formData.disputeEmails}
+                            onChange={(e) => {
+                              setFormData((fd) => ({
+                                ...fd,
+                                disputeEmails: e.target.value,
+                              }));
+                              clearFieldError("disputeEmails");
+                            }}
+                            placeholder="dispute@example.com"
+                            isDisabled={
+                              isViewMode || formData.syncContactEmailsWithRates
+                            }
+                          />
+                          <FormHelperText
+                            color={
+                              fieldErrors.disputeEmails ? "red.500" : undefined
+                            }
+                          >
+                            {fieldErrors.disputeEmails ||
+                              "Comma-separated emails"}
+                          </FormHelperText>
+                        </FormControl>
+
+                        <FormControl isInvalid={!!fieldErrors.nocEmails}>
+                          <FormLabel
+                            fontSize="xs"
+                            fontWeight="600"
+                            color="gray.500"
+                            mb={2}
+                          >
+                            NOC Emails
+                          </FormLabel>
+                          <Input
+                            id="field-nocEmails"
+                            value={formData.nocEmails}
+                            onChange={(e) => {
+                              setFormData((fd) => ({
+                                ...fd,
+                                nocEmails: e.target.value,
+                              }));
+                              clearFieldError("nocEmails");
+                            }}
+                            placeholder="noc@example.com"
+                            isDisabled={
+                              isViewMode || formData.syncContactEmailsWithRates
+                            }
+                          />
+                          <FormHelperText
+                            color={
+                              fieldErrors.nocEmails ? "red.500" : undefined
+                            }
+                          >
+                            {fieldErrors.nocEmails || "Comma-separated emails"}
+                          </FormHelperText>
+                        </FormControl>
+
+                        <FormControl>
+                          <FormLabel
+                            fontSize="xs"
+                            fontWeight="600"
+                            color="gray.500"
+                            mb={2}
+                          >
+                            SOA Email
+                          </FormLabel>
+                          <Input
+                            type="email"
+                            value={formData.soaEmail}
+                            onChange={(e) =>
+                              setFormData((fd) => ({
+                                ...fd,
+                                soaEmail: e.target.value,
+                              }))
+                            }
+                            placeholder="soa@example.com"
+                            isDisabled={
+                              isViewMode || formData.syncContactEmailsWithRates
+                            }
+                          />
+                        </FormControl>
+
+                        <FormControl>
+                          <FormLabel
+                            fontSize="xs"
+                            fontWeight="600"
+                            color="gray.500"
+                            mb={2}
+                          >
+                            Primary Phone
+                          </FormLabel>
+                          <Input
+                            value={formData.phone}
+                            onChange={(e) =>
+                              setFormData((fd) => ({
+                                ...fd,
+                                phone: e.target.value,
+                              }))
+                            }
+                            placeholder="+1234567890"
+                            isDisabled={isViewMode}
+                          />
+                        </FormControl>
+                      </SimpleGrid>
+                    </Box>
+
+                    <Divider />
+
+                    <Box>
+                      <Heading size="sm" mb={4}>
+                        Account Status
+                      </Heading>
+                      <FormControl isRequired>
+                        <FormLabel
+                          fontSize="xs"
+                          fontWeight="600"
+                          color="gray.500"
+                          mb={2}
+                        >
+                          Account Status
+                        </FormLabel>
+                        <Select
+                          value={formData.accountStatus}
+                          onChange={(e) =>
+                            setFormData((fd) => ({
+                              ...fd,
+                              accountStatus: e.target.value,
+                              active: e.target.value === "active",
+                            }))
+                          }
+                          isDisabled={isViewMode}
+                        >
+                          {statusOptions.map((o) => (
+                            <option key={o.value} value={o.value}>
+                              {o.label}
+                            </option>
+                          ))}
+                        </Select>
+                      </FormControl>
+                    </Box>
+
+                    <Divider />
+
+                    <Box>
+                      <Heading size="sm" mb={2}>
+                        Address Information
+                      </Heading>
+                      <VStack spacing={3}>
+                        <FormControl>
+                          <FormLabel
+                            fontSize="xs"
+                            fontWeight="600"
+                            color="gray.500"
+                            mb={2}
+                          >
+                            Address Line 1
+                          </FormLabel>
+                          <Input
+                            value={formData.addressLine1}
+                            onChange={(e) =>
+                              setFormData((fd) => ({
+                                ...fd,
+                                addressLine1: e.target.value,
+                              }))
+                            }
+                            placeholder="Street address"
+                            isDisabled={isViewMode}
+                          />
+                        </FormControl>
+                        <FormControl>
+                          <FormLabel
+                            fontSize="xs"
+                            fontWeight="600"
+                            color="gray.500"
+                            mb={2}
+                          >
+                            Address Line 2
+                          </FormLabel>
+                          <Input
+                            value={formData.addressLine2}
+                            onChange={(e) =>
+                              setFormData((fd) => ({
+                                ...fd,
+                                addressLine2: e.target.value,
+                              }))
+                            }
+                            placeholder="Apartment, suite, etc."
+                            isDisabled={isViewMode}
+                          />
+                        </FormControl>
+                        <FormControl>
+                          <FormLabel
+                            fontSize="xs"
+                            fontWeight="600"
+                            color="gray.500"
+                            mb={2}
+                          >
+                            Address Line 3
+                          </FormLabel>
+                          <Input
+                            value={formData.addressLine3}
+                            onChange={(e) =>
+                              setFormData((fd) => ({
+                                ...fd,
+                                addressLine3: e.target.value,
+                              }))
+                            }
+                            placeholder="Additional address"
+                            isDisabled={isViewMode}
+                          />
+                        </FormControl>
+
+                        <SimpleGrid columns={2} spacing={4} w="full">
                           <FormControl>
                             <FormLabel
                               fontSize="xs"
@@ -2606,311 +2297,747 @@ const AccountFormPanel = ({
                               color="gray.500"
                               mb={2}
                             >
-                              Last Billing Date
+                              City
                             </FormLabel>
                             <Input
-                              type="date"
-                              value={formData.lastbillingdate || ""}
+                              value={formData.city}
                               onChange={(e) =>
                                 setFormData((fd) => ({
                                   ...fd,
-                                  lastbillingdate: e.target.value,
+                                  city: e.target.value,
                                 }))
                               }
+                              placeholder="City"
                               isDisabled={isViewMode}
                             />
                           </FormControl>
-                        )}
-                        {formData.billingType === "postpaid" && (
-                          <FormControl isDisabled={isViewMode}>
+                          <FormControl>
                             <FormLabel
                               fontSize="xs"
                               fontWeight="600"
                               color="gray.500"
                               mb={2}
                             >
-                              Credit Limit ($)
+                              State / Province
                             </FormLabel>
-                            <NumberInput
-                              value={formData.originalCreditLimit}
-                              onChange={(v) => {
-                                const nextLimit = parseFloat(v);
+                            <Input
+                              value={formData.state}
+                              onChange={(e) =>
                                 setFormData((fd) => ({
                                   ...fd,
-                                  originalCreditLimit: Number.isFinite(
-                                    nextLimit,
-                                  )
-                                    ? nextLimit
-                                    : 0,
-                                }));
-                              }}
-                              min={0}
+                                  state: e.target.value,
+                                }))
+                              }
+                              placeholder="State"
+                              isDisabled={isViewMode}
+                            />
+                          </FormControl>
+                          <FormControl>
+                            <FormLabel
+                              fontSize="xs"
+                              fontWeight="600"
+                              color="gray.500"
+                              mb={2}
                             >
-                              <NumberInputField />
-                              <NumberInputStepper>
-                                <NumberIncrementStepper />
-                                <NumberDecrementStepper />
-                              </NumberInputStepper>
-                            </NumberInput>
-                            <FormHelperText>
-                              Maximum credit cap for postpaid. Balance can go
-                              negative up to this amount.
+                              Postal Code
+                            </FormLabel>
+                            <Input
+                              value={formData.postalCode}
+                              onChange={(e) =>
+                                setFormData((fd) => ({
+                                  ...fd,
+                                  postalCode: e.target.value,
+                                }))
+                              }
+                              placeholder="ZIP / Postal code"
+                              isDisabled={isViewMode}
+                            />
+                          </FormControl>
+
+                          <FormControl
+                            isRequired
+                            id="field-countryCode"
+                            isInvalid={!!fieldErrors.countryCode}
+                          >
+                            <FormLabel
+                              fontSize="xs"
+                              fontWeight="600"
+                              color="gray.500"
+                              mb={2}
+                            >
+                              Country
+                            </FormLabel>
+                            <SearchSelect
+                              data={savedCountryLabel}
+                              options={countryOptionLabels}
+                              placeholder="Type to search country…"
+                              disabled={isViewMode}
+                              onChange={handleCountryInputChange}
+                              onSelect={handleCountrySelect}
+                            />
+                            <FormHelperText
+                              color={
+                                fieldErrors.countryCode ? "red.500" : undefined
+                              }
+                            >
+                              {fieldErrors.countryCode
+                                ? fieldErrors.countryCode
+                                : countryLoading
+                                  ? "Searching…"
+                                  : countryOptions.length > 0
+                                    ? `${countryOptions.length} result(s) found`
+                                    : countrySearchTerm.trim()
+                                      ? "No matches — try a different term"
+                                      : "Start typing to search"}
                             </FormHelperText>
                           </FormControl>
-                        )}
-                      </SimpleGrid>
-                      <Divider />
-                      <Heading size={"sm"} mb={2}>
-                        {" "}
-                        Billing Dates
+                        </SimpleGrid>
+                      </VStack>
+                    </Box>
+
+                    <Divider />
+
+                    <Box>
+                      <Heading size="sm" mb={2}>
+                        Localization
                       </Heading>
-                      <SimpleGrid columns={1} spacing={4}>
+                      <SimpleGrid columns={2} spacing={4}>
+                        <FormControl>
+                          <FormLabel
+                            fontSize="xs"
+                            fontWeight="600"
+                            color="gray.500"
+                            mb={2}
+                          >
+                            Timezone
+                          </FormLabel>
+                          <Select
+                            value={formData.timezone}
+                            onChange={(e) =>
+                              setFormData((fd) => ({
+                                ...fd,
+                                timezone: e.target.value,
+                              }))
+                            }
+                            isDisabled
+                          >
+                            {[
+                              "UTC",
+                              "EST",
+                              "CST",
+                              "PST",
+                              "GMT",
+                              "IST",
+                              "HST",
+                              "AEST",
+                            ].map((tz) => (
+                              <option key={tz} value={tz}>
+                                {tz}
+                              </option>
+                            ))}
+                          </Select>
+                        </FormControl>
+                        <FormControl>
+                          <FormLabel
+                            fontSize="xs"
+                            fontWeight="600"
+                            color="gray.500"
+                            mb={2}
+                          >
+                            Preferred Language
+                          </FormLabel>
+                          <Select
+                            value={formData.languages}
+                            onChange={(e) =>
+                              setFormData((fd) => ({
+                                ...fd,
+                                languages: e.target.value,
+                              }))
+                            }
+                            isDisabled
+                          >
+                            {[
+                              ["en", "English"],
+                              ["es", "Spanish"],
+                              ["fr", "French"],
+                              ["de", "German"],
+                              ["it", "Italian"],
+                              ["pt", "Portuguese"],
+                              ["zh", "Chinese"],
+                              ["ja", "Japanese"],
+                              ["hi", "Hindi"],
+                            ].map(([v, l]) => (
+                              <option key={v} value={v}>
+                                {l}
+                              </option>
+                            ))}
+                          </Select>
+                        </FormControl>
+                      </SimpleGrid>
+                    </Box>
+
+                    <Divider />
+
+                    <Box>
+                      <Heading color="gray.700" size="sm" mb={2}>
+                        Financial Information
+                      </Heading>
+                      <SimpleGrid columns={2} spacing={4}>
+                        <FormControl>
+                          <FormLabel
+                            fontSize="xs"
+                            fontWeight="600"
+                            color="gray.500"
+                            mb={2}
+                          >
+                            Currency
+                          </FormLabel>
+                          <Select
+                            value={formData.currency}
+                            onChange={(e) =>
+                              setFormData((fd) => ({
+                                ...fd,
+                                currency: e.target.value,
+                              }))
+                            }
+                            isDisabled
+                          >
+                            {["USD", "EUR", "GBP", "INR", "AUD", "CAD"].map(
+                              (c) => (
+                                <option key={c} value={c}>
+                                  {c}
+                                </option>
+                              ),
+                            )}
+                          </Select>
+                        </FormControl>
+                      </SimpleGrid>
+                    </Box>
+                  </VStack>
+                </TabPanel>
+
+                {/* ── Tab 2: Billing & Authentication ── */}
+                <TabPanel>
+                  <VStack spacing={4} align="stretch">
+                    <Heading size="sm" mb={2}>
+                      Billing Settings
+                    </Heading>
+                    <SimpleGrid columns={3} spacing={4}>
+                      <FormControl isInvalid={!!fieldErrors.billingClass}>
+                        <FormLabel
+                          fontSize="xs"
+                          fontWeight="600"
+                          color="gray.500"
+                          mb={2}
+                        >
+                          Billing Class
+                        </FormLabel>
+                        <Select
+                          id="field-billingClass"
+                          placeholder="Select class"
+                          value={formData.billingClass}
+                          onChange={(e) => {
+                            setFormData((fd) => ({
+                              ...fd,
+                              billingClass: e.target.value,
+                            }));
+                            clearFieldError("billingClass");
+                          }}
+                          isDisabled={isViewMode}
+                        >
+                          {billingClassOptions.map((option) => (
+                            <option key={option.tag} value={option.tag}>
+                              {option.displayName}
+                            </option>
+                          ))}
+                        </Select>
+                        {fieldErrors.billingClass && (
+                          <Text fontSize="xs" color="red.500" mt={1}>
+                            {fieldErrors.billingClass}
+                          </Text>
+                        )}
+                      </FormControl>
+
+                      <FormControl>
+                        <FormLabel
+                          fontSize="xs"
+                          fontWeight="600"
+                          color="gray.500"
+                          mb={2}
+                        >
+                          Billing Timezone
+                        </FormLabel>
+                        <Select value={formData.billingTimezone} isDisabled>
+                          {["UTC", "EST", "PST", "IST", "GMT"].map((tz) => (
+                            <option key={tz} value={tz}>
+                              {tz}
+                            </option>
+                          ))}
+                        </Select>
+                      </FormControl>
+
+                      <FormControl
+                        isRequired
+                        isInvalid={!!fieldErrors.billingStartDate}
+                      >
+                        <FormLabel
+                          fontSize="xs"
+                          fontWeight="600"
+                          color="gray.500"
+                          mb={2}
+                        >
+                          Billing Start Date
+                        </FormLabel>
+                        <Input
+                          id="field-billingStartDate"
+                          type="date"
+                          value={formData.billingStartDate}
+                          onChange={(e) => {
+                            const billingStartDate = e.target.value;
+                            setFormData((fd) => {
+                              const nextState = { ...fd, billingStartDate };
+                              if (selectedCustomer) return nextState;
+                              return {
+                                ...nextState,
+                                ...buildBillingDateDefaults(
+                                  fd.billingCycle,
+                                  billingStartDate,
+                                  fd.accountRole,
+                                ),
+                              };
+                            });
+                            clearFieldError("billingStartDate");
+                          }}
+                          isDisabled={isViewMode}
+                        />
+                        {fieldErrors.billingStartDate && (
+                          <Text fontSize="xs" color="red.500" mt={1}>
+                            {fieldErrors.billingStartDate}
+                          </Text>
+                        )}
+                      </FormControl>
+
+                      <FormControl isRequired>
+                        <FormLabel
+                          fontSize="xs"
+                          fontWeight="600"
+                          color="gray.500"
+                          mb={2}
+                        >
+                          Billing Cycle
+                        </FormLabel>
+                        <Select
+                          value={formData.billingCycle}
+                          onChange={(e) => {
+                            const billingCycle = e.target.value;
+                            setFormData((fd) => {
+                              const nextState = { ...fd, billingCycle };
+                              if (selectedCustomer) return nextState;
+                              return {
+                                ...nextState,
+                                ...buildBillingDateDefaults(
+                                  billingCycle,
+                                  fd.billingStartDate,
+                                  fd.accountRole,
+                                ),
+                              };
+                            });
+                          }}
+                          isDisabled={isViewMode}
+                        >
+                          {["daily", "weekly", "biweekly", "monthly"].map(
+                            (c) => (
+                              <option key={c} value={c}>
+                                {c.charAt(0).toUpperCase() + c.slice(1)}
+                              </option>
+                            ),
+                          )}
+                        </Select>
+                      </FormControl>
+
+                      {selectedCustomer && (
+                        <FormControl>
+                          <FormLabel
+                            fontSize="xs"
+                            fontWeight="600"
+                            color="gray.500"
+                            mb={2}
+                          >
+                            Last Billing Date
+                          </FormLabel>
+                          <Input
+                            type="date"
+                            value={formData.lastbillingdate || ""}
+                            onChange={(e) =>
+                              setFormData((fd) => ({
+                                ...fd,
+                                lastbillingdate: e.target.value,
+                              }))
+                            }
+                            isDisabled={isViewMode}
+                          />
+                        </FormControl>
+                      )}
+                      {formData.billingType === "postpaid" && (
+                        <FormControl isDisabled={isViewMode}>
+                          <FormLabel
+                            fontSize="xs"
+                            fontWeight="600"
+                            color="gray.500"
+                            mb={2}
+                          >
+                            Credit Limit ($)
+                          </FormLabel>
+                          <NumberInput
+                            value={formData.originalCreditLimit}
+                            onChange={(v) => {
+                              const nextLimit = parseFloat(v);
+                              setFormData((fd) => ({
+                                ...fd,
+                                originalCreditLimit: Number.isFinite(nextLimit)
+                                  ? nextLimit
+                                  : 0,
+                              }));
+                            }}
+                            min={0}
+                          >
+                            <NumberInputField />
+                            <NumberInputStepper>
+                              <NumberIncrementStepper />
+                              <NumberDecrementStepper />
+                            </NumberInputStepper>
+                          </NumberInput>
+                          <FormHelperText>
+                            Maximum credit cap for postpaid. Balance can go
+                            negative up to this amount.
+                          </FormHelperText>
+                        </FormControl>
+                      )}
+                    </SimpleGrid>
+                    <Divider />
+                    <Heading size={"sm"} mb={2}>
+                      {" "}
+                      Billing Dates
+                    </Heading>
+                    <SimpleGrid columns={1} spacing={4}>
+                      {(formData.accountRole === "customer" ||
+                        formData.accountRole === "both") && (
+                        <SimpleGrid columns={2} spacing={4}>
+                          <FormControl>
+                            <FormLabel
+                              fontSize="xs"
+                              fontWeight="600"
+                              color="gray.500"
+                              mb={2}
+                            >
+                              Customer Last Billing Date
+                            </FormLabel>
+                            <Input
+                              type="date"
+                              value={formData.customerLastBillingDate || ""}
+                              onChange={(e) =>
+                                setFormData((fd) => ({
+                                  ...fd,
+                                  customerLastBillingDate: e.target.value,
+                                }))
+                              }
+                              isDisabled={isViewMode}
+                            />
+                          </FormControl>
+
+                          <FormControl>
+                            <FormLabel
+                              fontSize="xs"
+                              fontWeight="600"
+                              color="gray.500"
+                              mb={2}
+                            >
+                              Customer Next Billing Date
+                            </FormLabel>
+                            <Input
+                              type="date"
+                              value={formData.customerNextBillingDate || ""}
+                              readOnly
+                            />
+                          </FormControl>
+                        </SimpleGrid>
+                      )}
+                    </SimpleGrid>
+                    <Divider />
+                    <Box>
+                      <Heading size="sm" mb={4}>
+                        CDR Mapping Configuration
+                      </Heading>
+
+                      <SimpleGrid columns={2} spacing={6} mb={6}>
                         {(formData.accountRole === "customer" ||
                           formData.accountRole === "both") && (
-                          <SimpleGrid columns={2} spacing={4}>
-                            <FormControl>
-                              <FormLabel
-                                fontSize="xs"
-                                fontWeight="600"
-                                color="gray.500"
-                                mb={2}
-                              >
-                                Customer Last Billing Date
-                              </FormLabel>
-                              <Input
-                                type="date"
-                                value={formData.customerLastBillingDate || ""}
-                                onChange={(e) =>
-                                  setFormData((fd) => ({
-                                    ...fd,
-                                    customerLastBillingDate: e.target.value,
-                                  }))
-                                }
-                                isDisabled={isViewMode}
-                              />
-                            </FormControl>
+                          <Box>
+                            <VStack align="stretch" spacing={4}>
+                              <FormControl>
+                                <FormLabel
+                                  fontSize="xs"
+                                  fontWeight="600"
+                                  color="gray.500"
+                                  mb={2}
+                                >
+                                  Customer Code
+                                </FormLabel>
+                                <Input
+                                  value={formData.customerCode}
+                                  onChange={(e) =>
+                                    setFormData((fd) => ({
+                                      ...fd,
+                                      customerCode: e.target.value,
+                                    }))
+                                  }
+                                  placeholder={
+                                    selectedCustomer
+                                      ? "C_XXXXX"
+                                      : "Generated on save"
+                                  }
+                                  isDisabled={isViewMode || !selectedCustomer}
+                                />
+                              </FormControl>
 
-                            <FormControl>
-                              <FormLabel
-                                fontSize="xs"
-                                fontWeight="600"
-                                color="gray.500"
-                                mb={2}
+                              <FormControl
+                                isRequired
+                                isInvalid={
+                                  !!fieldErrors.customerauthenticationType
+                                }
                               >
-                                Customer Next Billing Date
-                              </FormLabel>
-                              <Input
-                                type="date"
-                                value={formData.customerNextBillingDate || ""}
-                                readOnly
-                              />
-                            </FormControl>
-                          </SimpleGrid>
+                                <FormLabel
+                                  fontSize="xs"
+                                  fontWeight="600"
+                                  color="gray.500"
+                                  mb={2}
+                                >
+                                  Auth Type
+                                </FormLabel>
+                                <Select
+                                  id="field-customerauthenticationType"
+                                  value={formData.customerauthenticationType}
+                                  onChange={(e) => {
+                                    setFormData((fd) => ({
+                                      ...fd,
+                                      customerauthenticationType:
+                                        e.target.value,
+                                    }));
+                                    clearFieldError(
+                                      "customerauthenticationType",
+                                    );
+                                  }}
+                                  isDisabled={isViewMode}
+                                  _dark={{ bg: "gray.800" }}
+                                >
+                                  {authTypeOptions.map((o) => (
+                                    <option key={o.value} value={o.value}>
+                                      {o.label}
+                                    </option>
+                                  ))}
+                                </Select>
+                                <FormHelperText
+                                  color={
+                                    fieldErrors.customerauthenticationType
+                                      ? "red.500"
+                                      : undefined
+                                  }
+                                >
+                                  {fieldErrors.customerauthenticationType ||
+                                    authTypeOptions.find(
+                                      (o) =>
+                                        o.value ===
+                                        formData.customerauthenticationType,
+                                    )?.description}
+                                </FormHelperText>
+                              </FormControl>
+
+                              <FormControl
+                                isRequired
+                                isInvalid={
+                                  !!fieldErrors.customerauthenticationValue
+                                }
+                              >
+                                <FormLabel
+                                  fontSize="xs"
+                                  fontWeight="600"
+                                  color="gray.500"
+                                  mb={2}
+                                >
+                                  Auth Value
+                                </FormLabel>
+                                <Input
+                                  id="field-customerauthenticationValue"
+                                  isMultiple
+                                  value={formData.customerauthenticationValue}
+                                  onChange={(e) => {
+                                    setFormData((fd) => ({
+                                      ...fd,
+                                      customerauthenticationValue:
+                                        e.target.value,
+                                    }));
+                                    clearFieldError(
+                                      "customerauthenticationValue",
+                                    );
+                                  }}
+                                  placeholder={
+                                    formData.customerauthenticationType === "ip"
+                                      ? "Type an IP and press Enter"
+                                      : "Type a value and press Enter"
+                                  }
+                                  isDisabled={isViewMode}
+                                  _dark={{ bg: "gray.800" }}
+                                />
+                                <FormHelperText
+                                  color={
+                                    fieldErrors.customerauthenticationValue
+                                      ? "red.500"
+                                      : undefined
+                                  }
+                                >
+                                  {fieldErrors.customerauthenticationValue ||
+                                    `Press Enter to add each ${formData.customerauthenticationType === "ip" ? "IP address" : "value"}`}
+                                </FormHelperText>
+                              </FormControl>
+                            </VStack>
+                          </Box>
+                        )}
+
+                        {(formData.accountRole === "vendor" ||
+                          formData.accountRole === "both") && (
+                          <Box>
+                            <VStack align="stretch" spacing={4}>
+                              <FormControl>
+                                <FormLabel
+                                  fontSize="xs"
+                                  fontWeight="600"
+                                  color="gray.500"
+                                  mb={2}
+                                >
+                                  Vendor Code
+                                </FormLabel>
+                                <Input
+                                  value={formData.vendorCode}
+                                  onChange={(e) =>
+                                    setFormData((fd) => ({
+                                      ...fd,
+                                      vendorCode: e.target.value,
+                                    }))
+                                  }
+                                  placeholder={
+                                    selectedCustomer
+                                      ? "P_XXXXX"
+                                      : "Generated on save"
+                                  }
+                                  isDisabled={isViewMode || !selectedCustomer}
+                                />
+                              </FormControl>
+
+                              <FormControl
+                                isRequired
+                                isInvalid={
+                                  !!fieldErrors.vendorauthenticationType
+                                }
+                              >
+                                <FormLabel
+                                  fontSize="xs"
+                                  fontWeight="600"
+                                  color="gray.500"
+                                  mb={2}
+                                >
+                                  Auth Type
+                                </FormLabel>
+                                <Select
+                                  id="field-vendorauthenticationType"
+                                  value={formData.vendorauthenticationType}
+                                  onChange={(e) => {
+                                    setFormData((fd) => ({
+                                      ...fd,
+                                      vendorauthenticationType: e.target.value,
+                                    }));
+                                    clearFieldError("vendorauthenticationType");
+                                  }}
+                                  isDisabled={isViewMode}
+                                >
+                                  {authTypeOptions.map((o) => (
+                                    <option key={o.value} value={o.value}>
+                                      {o.label}
+                                    </option>
+                                  ))}
+                                </Select>
+                                <FormHelperText
+                                  color={
+                                    fieldErrors.vendorauthenticationType
+                                      ? "red.500"
+                                      : undefined
+                                  }
+                                >
+                                  {fieldErrors.vendorauthenticationType ||
+                                    authTypeOptions.find(
+                                      (o) =>
+                                        o.value ===
+                                        formData.vendorauthenticationType,
+                                    )?.description}
+                                </FormHelperText>
+                              </FormControl>
+
+                              <FormControl
+                                isRequired
+                                isInvalid={
+                                  !!fieldErrors.vendorauthenticationValue
+                                }
+                              >
+                                <FormLabel
+                                  fontSize="xs"
+                                  fontWeight="600"
+                                  color="gray.500"
+                                  mb={2}
+                                >
+                                  Auth Value
+                                </FormLabel>
+                                <Input
+                                  id="field-vendorauthenticationValue"
+                                  isMultiple
+                                  value={formData.vendorauthenticationValue}
+                                  onChange={(e) => {
+                                    setFormData((fd) => ({
+                                      ...fd,
+                                      vendorauthenticationValue: e.target.value,
+                                    }));
+                                    clearFieldError(
+                                      "vendorauthenticationValue",
+                                    );
+                                  }}
+                                  placeholder={
+                                    formData.vendorauthenticationType === "ip"
+                                      ? "Type an IP and press Enter"
+                                      : "Type a value and press Enter"
+                                  }
+                                  isDisabled={isViewMode}
+                                />
+                                <FormHelperText
+                                  color={
+                                    fieldErrors.vendorauthenticationValue
+                                      ? "red.500"
+                                      : undefined
+                                  }
+                                >
+                                  {fieldErrors.vendorauthenticationValue ||
+                                    `Press Enter to add each ${formData.vendorauthenticationType === "ip" ? "IP address" : "value"}`}
+                                </FormHelperText>
+                              </FormControl>
+                            </VStack>
+                          </Box>
                         )}
                       </SimpleGrid>
-                      <Divider />
-                      <Box>
-                        <Heading size="sm" mb={4}>
-                          CDR Mapping Configuration
-                        </Heading>
-
-                        <SimpleGrid columns={2} spacing={6} mb={6}>
-                          {(formData.accountRole === "customer" ||
-                            formData.accountRole === "both") && (
-                            <Box>
-                              <VStack align="stretch" spacing={4}>
-                                <FormControl>
-                                  <FormLabel
-                                    fontSize="xs"
-                                    fontWeight="600"
-                                    color="gray.500"
-                                    mb={2}
-                                  >
-                                    Customer Code
-                                  </FormLabel>
-                                  <Input
-                                    value={formData.customerCode}
-                                    onChange={(e) =>
-                                      setFormData((fd) => ({
-                                        ...fd,
-                                        customerCode: e.target.value,
-                                      }))
-                                    }
-                                    placeholder="C_XXXXX"
-                                    isDisabled={isViewMode}
-                                  />
-                                </FormControl>
-
-                                <FormControl isRequired isInvalid={!!fieldErrors.customerauthenticationType}>
-                                  <FormLabel
-                                    fontSize="xs"
-                                    fontWeight="600"
-                                    color="gray.500"
-                                    mb={2}
-                                  >
-                                    Auth Type
-                                  </FormLabel>
-                                  <Select
-                                    id="field-customerauthenticationType"
-                                    value={formData.customerauthenticationType}
-                                    onChange={(e) => {
-                                      setFormData((fd) => ({
-                                        ...fd,
-                                        customerauthenticationType:
-                                          e.target.value,
-                                      }));
-                                      clearFieldError("customerauthenticationType");
-                                    }}
-                                    isDisabled={isViewMode}
-                                    _dark={{ bg: "gray.800" }}
-                                  >
-                                    {authTypeOptions.map((o) => (
-                                      <option key={o.value} value={o.value}>
-                                        {o.label}
-                                      </option>
-                                    ))}
-                                  </Select>
-                                  <FormHelperText color={fieldErrors.customerauthenticationType ? "red.500" : undefined}>
-                                    {fieldErrors.customerauthenticationType ||
-                                      authTypeOptions.find(
-                                        (o) =>
-                                          o.value ===
-                                          formData.customerauthenticationType,
-                                      )?.description}
-                                  </FormHelperText>
-                                </FormControl>
-
-                                <FormControl isRequired isInvalid={!!fieldErrors.customerauthenticationValue}>
-  <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>
-    Auth Value
-  </FormLabel>
-  <Input
-    id="field-customerauthenticationValue"
-    isMultiple
-    value={formData.customerauthenticationValue}
-    onChange={(e) => {
-      setFormData((fd) => ({
-        ...fd,
-        customerauthenticationValue: e.target.value,
-      }));
-      clearFieldError("customerauthenticationValue");
-    }}
-    placeholder={
-      formData.customerauthenticationType === "ip"
-        ? "Type an IP and press Enter"
-        : "Type a value and press Enter"
-    }
-    isDisabled={isViewMode}
-    _dark={{ bg: "gray.800" }}
-  />
-  <FormHelperText color={fieldErrors.customerauthenticationValue ? "red.500" : undefined}>
-    {fieldErrors.customerauthenticationValue ||
-      `Press Enter to add each ${formData.customerauthenticationType === "ip" ? "IP address" : "value"}`}
-  </FormHelperText>
-</FormControl>
-                              </VStack>
-                            </Box>
-                          )}
-
-                          {(formData.accountRole === "vendor" ||
-                            formData.accountRole === "both") && (
-                            <Box>
-                              <VStack align="stretch" spacing={4}>
-                                <FormControl>
-                                  <FormLabel
-                                    fontSize="xs"
-                                    fontWeight="600"
-                                    color="gray.500"
-                                    mb={2}
-                                  >
-                                    Vendor Code
-                                  </FormLabel>
-                                  <Input
-                                    value={formData.vendorCode}
-                                    onChange={(e) =>
-                                      setFormData((fd) => ({
-                                        ...fd,
-                                        vendorCode: e.target.value,
-                                      }))
-                                    }
-                                    placeholder="P_XXXXX"
-                                    isDisabled={isViewMode}
-                                  />
-                                </FormControl>
-
-                                <FormControl isRequired isInvalid={!!fieldErrors.vendorauthenticationType}>
-                                  <FormLabel
-                                    fontSize="xs"
-                                    fontWeight="600"
-                                    color="gray.500"
-                                    mb={2}
-                                  >
-                                    Auth Type
-                                  </FormLabel>
-                                  <Select
-                                    id="field-vendorauthenticationType"
-                                    value={formData.vendorauthenticationType}
-                                    onChange={(e) => {
-                                      setFormData((fd) => ({
-                                        ...fd,
-                                        vendorauthenticationType:
-                                          e.target.value,
-                                      }));
-                                      clearFieldError("vendorauthenticationType");
-                                    }}
-                                    isDisabled={isViewMode}
-                                  >
-                                    {authTypeOptions.map((o) => (
-                                      <option key={o.value} value={o.value}>
-                                        {o.label}
-                                      </option>
-                                    ))}
-                                  </Select>
-                                  <FormHelperText color={fieldErrors.vendorauthenticationType ? "red.500" : undefined}>
-                                    {fieldErrors.vendorauthenticationType ||
-                                      authTypeOptions.find(
-                                        (o) =>
-                                          o.value ===
-                                          formData.vendorauthenticationType,
-                                      )?.description}
-                                  </FormHelperText>
-                                </FormControl>
-
-                               <FormControl isRequired isInvalid={!!fieldErrors.vendorauthenticationValue}>
-                                  <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>
-                                    Auth Value
-                                  </FormLabel>
-                                  <Input
-                                    id="field-vendorauthenticationValue"
-                                    isMultiple
-                                    value={formData.vendorauthenticationValue}
-                                    onChange={(e) => {
-                                      setFormData((fd) => ({
-                                        ...fd,
-                                        vendorauthenticationValue: e.target.value,
-                                      }));
-                                      clearFieldError("vendorauthenticationValue");
-                                    }}
-                                    placeholder={
-                                      formData.vendorauthenticationType === "ip"
-                                        ? "Type an IP and press Enter"
-                                        : "Type a value and press Enter"
-                                    }
-                                    isDisabled={isViewMode}
-                                  />
-                                  <FormHelperText color={fieldErrors.vendorauthenticationValue ? "red.500" : undefined}>
-                                    {fieldErrors.vendorauthenticationValue ||
-                                      `Press Enter to add each ${formData.vendorauthenticationType === "ip" ? "IP address" : "value"}`}
-                                  </FormHelperText>
-                                </FormControl>
-                              </VStack>
-                            </Box>
-                          )}
-                        </SimpleGrid>
-                      </Box>
-                      {/* ── CUSTOMER TRUNKS SECTION ── */}
-                      <SimpleGrid columns={{ base: 1, xl: trunkColumns }} spacing={6}>
-                        {( formData.accountRole === "customer" || formData.accountRole === "both") && (
+                    </Box>
+                    {/* ── CUSTOMER TRUNKS SECTION ── */}
+                    <SimpleGrid
+                      columns={{ base: 1, xl: trunkColumns }}
+                      spacing={6}
+                    >
+                      {(formData.accountRole === "customer" ||
+                        formData.accountRole === "both") && (
                         <Box
                           borderWidth="1px"
                           borderRadius="lg"
@@ -2932,7 +3059,7 @@ const AccountFormPanel = ({
                                 boxSize={4}
                               />
                               <Text fontWeight="semibold" fontSize="sm">
-                                 Customer Trunks
+                                Customer Trunks
                               </Text>
                               <Badge
                                 colorScheme="gray"
@@ -3057,16 +3184,20 @@ const AccountFormPanel = ({
                                       icon={<FiTrash2 size={13} />}
                                       variant="ghost"
                                       colorScheme="red"
-                                      onClick={() => handleRemoveCustomerTrunk(idx)}
+                                      onClick={() =>
+                                        handleRemoveCustomerTrunk(idx)
+                                      }
                                     />
                                   )}
                                 </HStack>
                               ))
                             )}
                           </VStack>
-                        </Box>)}
+                        </Box>
+                      )}
 
-                        {(formData.accountRole === "vendor" || formData.accountRole === "both") && (
+                      {(formData.accountRole === "vendor" ||
+                        formData.accountRole === "both") && (
                         <Box
                           borderWidth="1px"
                           borderRadius="lg"
@@ -3088,7 +3219,7 @@ const AccountFormPanel = ({
                                 boxSize={4}
                               />
                               <Text fontWeight="semibold" fontSize="sm">
-                               Vendor Trunks
+                                Vendor Trunks
                               </Text>
                               <Badge
                                 colorScheme="gray"
@@ -3213,333 +3344,318 @@ const AccountFormPanel = ({
                                       icon={<FiTrash2 size={13} />}
                                       variant="ghost"
                                       colorScheme="red"
-                                      onClick={() => handleRemoveVendorTrunk(idx)}
+                                      onClick={() =>
+                                        handleRemoveVendorTrunk(idx)
+                                      }
                                     />
                                   )}
                                 </HStack>
                               ))
                             )}
                           </VStack>
-                        </Box>)}
-                        </SimpleGrid>
-                      
-                    </VStack>
-                  </TabPanel>
-
-                  {/* ── Tab 3: Documents ── */}
-                  <TabPanel px={0} pt={4}>
-                    <VStack spacing={5} align="stretch">
-                      <Flex align="center" justify="space-between" px={1}>
-                        <Box>
-                          <HStack spacing={2} mb={1}>
-                            <Box as={FiPaperclip} color="blue.500" />
-                            <Text
-                              fontSize="md"
-                              fontWeight="700"
-                              color="gray.800"
-                            >
-                              Account Documents
-                            </Text>
-                            {totalDocs > 0 && (
-                              <Badge
-                                colorScheme="blue"
-                                borderRadius="full"
-                                px={2}
-                              >
-                                {totalDocs}
-                              </Badge>
-                            )}
-                          </HStack>
-                          <Text fontSize="sm" color="gray.500">
-                            Contracts, invoices, compliance certificates and
-                            other account files.
-                          </Text>
                         </Box>
-                      </Flex>
-
-                      {!selectedCustomer && (
-                        <HStack
-                          spacing={3}
-                          px={4}
-                          py={3}
-                          bg="blue.50"
-                          border="1px solid"
-                          borderColor="blue.200"
-                          borderRadius="lg"
-                          mx={1}
-                        >
-                          <Box
-                            as={FiAlertCircle}
-                            color="blue.500"
-                            flexShrink={0}
-                          />
-                          <Text fontSize="sm" color="blue.600">
-                            Documents added here will be uploaded once the
-                            account is saved.
-                          </Text>
-                        </HStack>
                       )}
+                    </SimpleGrid>
+                  </VStack>
+                </TabPanel>
 
-                      <Box
-                        bg="gray.50"
+                {/* ── Tab 3: Documents ── */}
+                <TabPanel px={0} pt={4}>
+                  <VStack spacing={5} align="stretch">
+                    <Flex align="center" justify="space-between" px={1}>
+                      <Box>
+                        <HStack spacing={2} mb={1}>
+                          <Box as={FiPaperclip} color="blue.500" />
+                          <Text fontSize="md" fontWeight="700" color="gray.800">
+                            Account Documents
+                          </Text>
+                          {totalDocs > 0 && (
+                            <Badge
+                              colorScheme="blue"
+                              borderRadius="full"
+                              px={2}
+                            >
+                              {totalDocs}
+                            </Badge>
+                          )}
+                        </HStack>
+                        <Text fontSize="sm" color="gray.500">
+                          Contracts, invoices, compliance certificates and other
+                          account files.
+                        </Text>
+                      </Box>
+                    </Flex>
+
+                    {!selectedCustomer && (
+                      <HStack
+                        spacing={3}
+                        px={4}
+                        py={3}
+                        bg="blue.50"
                         border="1px solid"
-                        borderColor="gray.200"
-                        borderRadius="xl"
-                        p={5}
+                        borderColor="blue.200"
+                        borderRadius="lg"
                         mx={1}
                       >
-                        <Text
-                          fontSize="xs"
-                          fontWeight="700"
-                          color="gray.500"
-                          textTransform="uppercase"
-                          letterSpacing="wide"
-                          mb={4}
-                        >
-                          Add New Document
+                        <Box
+                          as={FiAlertCircle}
+                          color="blue.500"
+                          flexShrink={0}
+                        />
+                        <Text fontSize="sm" color="blue.600">
+                          Documents added here will be uploaded once the account
+                          is saved.
                         </Text>
-                        <SimpleGrid
-                          columns={{ base: 1, md: 3 }}
-                          spacing={4}
-                          alignItems="end"
-                        >
-                          <FormControl>
-                            <FormLabel
-                              fontSize="sm"
-                              fontWeight="600"
-                              color="gray.700"
-                              mb={1}
-                            >
-                              Document Title{" "}
-                              <Text as="span" color="red.400">
-                                *
-                              </Text>
-                            </FormLabel>
-                            <Input
-                              value={documentTitle}
-                              onChange={(e) => setDocumentTitle(e.target.value)}
-                              placeholder="e.g. Service Contract 2026"
-                              isDisabled={isViewMode || documentBusy}
-                              bg="white"
-                              borderColor="gray.300"
-                              borderRadius="lg"
-                              fontSize="sm"
-                              _focus={{
-                                borderColor: "blue.400",
-                                boxShadow: "0 0 0 3px rgba(66,153,225,0.15)",
+                      </HStack>
+                    )}
+
+                    <Box
+                      bg="gray.50"
+                      border="1px solid"
+                      borderColor="gray.200"
+                      borderRadius="xl"
+                      p={5}
+                      mx={1}
+                    >
+                      <Text
+                        fontSize="xs"
+                        fontWeight="700"
+                        color="gray.500"
+                        textTransform="uppercase"
+                        letterSpacing="wide"
+                        mb={4}
+                      >
+                        Add New Document
+                      </Text>
+                      <SimpleGrid
+                        columns={{ base: 1, md: 3 }}
+                        spacing={4}
+                        alignItems="end"
+                      >
+                        <FormControl>
+                          <FormLabel
+                            fontSize="sm"
+                            fontWeight="600"
+                            color="gray.700"
+                            mb={1}
+                          >
+                            Document Title{" "}
+                            <Text as="span" color="red.400">
+                              *
+                            </Text>
+                          </FormLabel>
+                          <Input
+                            value={documentTitle}
+                            onChange={(e) => setDocumentTitle(e.target.value)}
+                            placeholder="e.g. Service Contract 2026"
+                            isDisabled={isViewMode || documentBusy}
+                            bg="white"
+                            borderColor="gray.300"
+                            borderRadius="lg"
+                            fontSize="sm"
+                            _focus={{
+                              borderColor: "blue.400",
+                              boxShadow: "0 0 0 3px rgba(66,153,225,0.15)",
+                            }}
+                          />
+                        </FormControl>
+
+                        <FormControl>
+                          <FormLabel
+                            fontSize="sm"
+                            fontWeight="600"
+                            color="gray.700"
+                            mb={1}
+                          >
+                            File{" "}
+                            <Text as="span" color="red.400">
+                              *
+                            </Text>
+                          </FormLabel>
+                          <Box
+                            position="relative"
+                            overflow="hidden"
+                            borderWidth="2px"
+                            borderStyle="dashed"
+                            borderColor={documentFile ? "blue.400" : "gray.300"}
+                            borderRadius="lg"
+                            py={3}
+                            px={4}
+                            bg={documentFile ? "blue.50" : "white"}
+                            transition="all 0.2s"
+                            _hover={
+                              !isViewMode && !documentBusy
+                                ? { borderColor: "blue.400", bg: "blue.50" }
+                                : {}
+                            }
+                            cursor={
+                              isViewMode || documentBusy
+                                ? "not-allowed"
+                                : "pointer"
+                            }
+                            opacity={isViewMode || documentBusy ? 0.6 : 1}
+                          >
+                            <input
+                              type="file"
+                              onChange={(e) =>
+                                setDocumentFile(e.target.files?.[0] ?? null)
+                              }
+                              disabled={isViewMode || documentBusy}
+                              accept=".pdf,.png,.jpg,.jpeg,.doc,.docx,.xls,.xlsx,.csv,.txt"
+                              style={{
+                                position: "absolute",
+                                inset: 0,
+                                width: "100%",
+                                height: "100%",
+                                opacity: 0,
+                                cursor: "pointer",
                               }}
                             />
-                          </FormControl>
-
-                          <FormControl>
-                            <FormLabel
-                              fontSize="sm"
-                              fontWeight="600"
-                              color="gray.700"
-                              mb={1}
-                            >
-                              File{" "}
-                              <Text as="span" color="red.400">
-                                *
-                              </Text>
-                            </FormLabel>
-                            <Box
-                              position="relative"
-                              overflow="hidden"
-                              borderWidth="2px"
-                              borderStyle="dashed"
-                              borderColor={
-                                documentFile ? "blue.400" : "gray.300"
-                              }
-                              borderRadius="lg"
-                              py={3}
-                              px={4}
-                              bg={documentFile ? "blue.50" : "white"}
-                              transition="all 0.2s"
-                              _hover={
-                                !isViewMode && !documentBusy
-                                  ? { borderColor: "blue.400", bg: "blue.50" }
-                                  : {}
-                              }
-                              cursor={
-                                isViewMode || documentBusy
-                                  ? "not-allowed"
-                                  : "pointer"
-                              }
-                              opacity={isViewMode || documentBusy ? 0.6 : 1}
-                            >
-                              <input
-                                type="file"
-                                onChange={(e) =>
-                                  setDocumentFile(e.target.files?.[0] ?? null)
-                                }
-                                disabled={isViewMode || documentBusy}
-                                accept=".pdf,.png,.jpg,.jpeg,.doc,.docx,.xls,.xlsx,.csv,.txt"
-                                style={{
-                                  position: "absolute",
-                                  inset: 0,
-                                  width: "100%",
-                                  height: "100%",
-                                  opacity: 0,
-                                  cursor: "pointer",
-                                }}
-                              />
-                              <HStack spacing={3} pointerEvents="none">
-                                <Flex
-                                  align="center"
-                                  justify="center"
-                                  w={8}
-                                  h={8}
-                                  borderRadius="md"
-                                  bg={documentFile ? "blue.100" : "gray.100"}
-                                  flexShrink={0}
+                            <HStack spacing={3} pointerEvents="none">
+                              <Flex
+                                align="center"
+                                justify="center"
+                                w={8}
+                                h={8}
+                                borderRadius="md"
+                                bg={documentFile ? "blue.100" : "gray.100"}
+                                flexShrink={0}
+                              >
+                                <Box
+                                  as={documentFile ? FiFileText : FiUpload}
+                                  color={documentFile ? "blue.500" : "gray.400"}
+                                  boxSize="15px"
+                                />
+                              </Flex>
+                              <Box minW={0}>
+                                <Text
+                                  fontSize="sm"
+                                  fontWeight="600"
+                                  isTruncated
+                                  color={documentFile ? "blue.700" : "gray.600"}
                                 >
-                                  <Box
-                                    as={documentFile ? FiFileText : FiUpload}
-                                    color={
-                                      documentFile ? "blue.500" : "gray.400"
-                                    }
-                                    boxSize="15px"
-                                  />
-                                </Flex>
-                                <Box minW={0}>
-                                  <Text
-                                    fontSize="sm"
-                                    fontWeight="600"
-                                    isTruncated
-                                    color={
-                                      documentFile ? "blue.700" : "gray.600"
-                                    }
-                                  >
-                                    {documentFile
-                                      ? documentFile.name
-                                      : "Click to choose file"}
-                                  </Text>
-                                  <Text fontSize="xs" color="gray.400">
-                                    {documentFile
-                                      ? `${(documentFile.size / 1024).toFixed(1)} KB`
-                                      : "PDF, Word, Excel, Image, CSV"}
-                                  </Text>
-                                </Box>
-                              </HStack>
-                            </Box>
-                          </FormControl>
+                                  {documentFile
+                                    ? documentFile.name
+                                    : "Click to choose file"}
+                                </Text>
+                                <Text fontSize="xs" color="gray.400">
+                                  {documentFile
+                                    ? `${(documentFile.size / 1024).toFixed(1)} KB`
+                                    : "PDF, Word, Excel, Image, CSV"}
+                                </Text>
+                              </Box>
+                            </HStack>
+                          </Box>
+                        </FormControl>
 
-                          <FormControl>
-                            <Button
-                              leftIcon={<FiUpload size={14} />}
-                              colorScheme="blue"
-                              onClick={handleAddDocument}
-                              isLoading={documentBusy}
-                              isDisabled={!canAddDocument}
-                              size={"sm"}
-                              borderRadius="lg"
-                              fontWeight="600"
-                              title={
-                                !documentTitle.trim()
-                                  ? "Enter a document title first"
-                                  : !documentFile
-                                    ? "Choose a file first"
-                                    : undefined
-                              }
-                            >
-                              Add Document
-                            </Button>
-                          </FormControl>
-                        </SimpleGrid>
-                      </Box>
-
-                      <Box mx={1}>
-                        {totalDocs === 0 ? (
-                          <Flex
-                            direction="column"
-                            align="center"
-                            justify="center"
-                            py={10}
-                            borderRadius="xl"
-                            border="2px dashed"
-                            borderColor="gray.200"
-                            bg="gray.50"
-                            gap={2}
+                        <FormControl>
+                          <Button
+                            leftIcon={<FiUpload size={14} />}
+                            colorScheme="blue"
+                            onClick={handleAddDocument}
+                            isLoading={documentBusy}
+                            isDisabled={!canAddDocument}
+                            size={"sm"}
+                            borderRadius="lg"
+                            fontWeight="600"
+                            title={
+                              !documentTitle.trim()
+                                ? "Enter a document title first"
+                                : !documentFile
+                                  ? "Choose a file first"
+                                  : undefined
+                            }
                           >
-                            <Box
-                              as={FiPaperclip}
-                              color="gray.300"
-                              boxSize="32px"
+                            Add Document
+                          </Button>
+                        </FormControl>
+                      </SimpleGrid>
+                    </Box>
+
+                    <Box mx={1}>
+                      {totalDocs === 0 ? (
+                        <Flex
+                          direction="column"
+                          align="center"
+                          justify="center"
+                          py={10}
+                          borderRadius="xl"
+                          border="2px dashed"
+                          borderColor="gray.200"
+                          bg="gray.50"
+                          gap={2}
+                        >
+                          <Box
+                            as={FiPaperclip}
+                            color="gray.300"
+                            boxSize="32px"
+                          />
+                          <Text fontSize="sm" color="gray.400" fontWeight="500">
+                            No documents attached yet
+                          </Text>
+                          <Text fontSize="xs" color="gray.400">
+                            Use the form above to upload your first document.
+                          </Text>
+                        </Flex>
+                      ) : (
+                        <VStack spacing={2} align="stretch">
+                          {(formData.documents ?? []).map((doc) => (
+                            <DocumentRow
+                              key={doc.id}
+                              doc={doc}
+                              isPending={false}
+                              isViewMode={isViewMode}
+                              documentBusy={documentBusy}
+                              onView={() =>
+                                viewAccountDocument(selectedCustomer.id, doc.id)
+                              }
+                              onDownload={() => handleDownloadDocument(doc)}
+                              onRemove={() =>
+                                handleRemoveDocument(doc.id, false)
+                              }
                             />
-                            <Text
-                              fontSize="sm"
-                              color="gray.400"
-                              fontWeight="500"
-                            >
-                              No documents attached yet
-                            </Text>
-                            <Text fontSize="xs" color="gray.400">
-                              Use the form above to upload your first document.
-                            </Text>
-                          </Flex>
-                        ) : (
-                          <VStack spacing={2} align="stretch">
-                            {(formData.documents ?? []).map((doc) => (
-                              <DocumentRow
-                                key={doc.id}
-                                doc={doc}
-                                isPending={false}
-                                isViewMode={isViewMode}
-                                documentBusy={documentBusy}
-                                onView={() =>
-                                  viewAccountDocument(
-                                    selectedCustomer.id,
-                                    doc.id,
-                                  )
-                                }
-                                onDownload={() => handleDownloadDocument(doc)}
-                                onRemove={() =>
-                                  handleRemoveDocument(doc.id, false)
-                                }
-                              />
-                            ))}
+                          ))}
 
-                            {pendingDocuments.length > 0 && (
-                              <>
-                                {(formData.documents?.length ?? 0) > 0 && (
-                                  <Text
-                                    fontSize="xs"
-                                    fontWeight="700"
-                                    color="blue.500"
-                                    textTransform="uppercase"
-                                    letterSpacing="wide"
-                                    pt={2}
-                                    pb={1}
-                                  >
-                                    Queued for upload
-                                  </Text>
-                                )}
-                                {pendingDocuments.map((doc) => (
-                                  <DocumentRow
-                                    key={doc.id}
-                                    doc={doc}
-                                    isPending
-                                    isViewMode={isViewMode}
-                                    documentBusy={documentBusy}
-                                    onRemove={() =>
-                                      handleRemoveDocument(doc.id, true)
-                                    }
-                                  />
-                                ))}
-                              </>
-                            )}
-                          </VStack>
-                        )}
-                      </Box>
-                    </VStack>
-                  </TabPanel>
+                          {pendingDocuments.length > 0 && (
+                            <>
+                              {(formData.documents?.length ?? 0) > 0 && (
+                                <Text
+                                  fontSize="xs"
+                                  fontWeight="700"
+                                  color="blue.500"
+                                  textTransform="uppercase"
+                                  letterSpacing="wide"
+                                  pt={2}
+                                  pb={1}
+                                >
+                                  Queued for upload
+                                </Text>
+                              )}
+                              {pendingDocuments.map((doc) => (
+                                <DocumentRow
+                                  key={doc.id}
+                                  doc={doc}
+                                  isPending
+                                  isViewMode={isViewMode}
+                                  documentBusy={documentBusy}
+                                  onRemove={() =>
+                                    handleRemoveDocument(doc.id, true)
+                                  }
+                                />
+                              ))}
+                            </>
+                          )}
+                        </VStack>
+                      )}
+                    </Box>
+                  </VStack>
+                </TabPanel>
 
-                  {/* ── Tab 4: Usage Statistics ── */}
-                </TabPanels>
-              </Box>
-            </Tabs>
-          </VStack>
+                {/* ── Tab 4: Usage Statistics ── */}
+              </TabPanels>
+            </Box>
+          </Tabs>
+        </VStack>
       </Box>
 
       {/* Footer */}
@@ -3559,15 +3675,15 @@ const AccountFormPanel = ({
           <Text fontSize="xs" color="gray.500">
             {selectedCustomer
               ? `Last updated ${new Date(
-                  selectedCustomer.updatedAt
+                  selectedCustomer.updatedAt,
                 ).toLocaleDateString()}`
               : "New account"}
           </Text>
         </VStack>
 
-        <HStack spacing={{base:0, md:3}}>
+        <HStack spacing={{ base: 0, md: 3 }}>
           {showDraftActions && (
-            <   >
+            <>
               <Button
                 size="sm"
                 variant="ghost"
@@ -3608,9 +3724,7 @@ const AccountFormPanel = ({
               loadingText={selectedCustomer ? "Updating..." : "Creating..."}
               onClick={handleSave}
             >
-              {selectedCustomer
-                ? "Update Account"
-                : "Create Account"}
+              {selectedCustomer ? "Update Account" : "Create Account"}
             </ActionButton>
           )}
         </HStack>
