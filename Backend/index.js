@@ -73,6 +73,7 @@ const BillingScheduler     = require('./schedulers/BillingScheduler');
 const CDRRetentionService  = require('./services/cdr-retention-service');
 const NotificationRetentionService = require('./services/notification-retention-service');
 const { vendorInvoiceUploadDir, accountDocumentUploadDir, brandingUploadDir, ensureDirSync } = require('./config/storage');
+const brandingController = require('./controllers/brandingController');
 
 // ── App setup ────────────────────────────────────────────────────────────────
 const app     = express();
@@ -120,6 +121,11 @@ app.use('/api/uploads/branding', express.static(brandingUploadDir, {
   dotfiles: 'deny',
   setHeaders: (res) => res.set('X-Content-Type-Options', 'nosniff'),
 }));
+// Public: login page ko company name + logo chahiye (token ke bina)
+app.get('/api/branding', brandingController.getBranding);
+
+// Protected: logo upload/delete (admin only)
+app.use('/api/branding', authMiddleware, brandingRoutes);
 
 // ── Routes ───────────────────────────────────────────────────────────────────
 app.use('/api/auth',            authRoutes);

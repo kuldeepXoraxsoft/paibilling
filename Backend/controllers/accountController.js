@@ -229,27 +229,20 @@ const computeNextBillingDate = (lastBillingDate, billingCycle) => {
   return calculateBillingNextDate(lastBillingDate, billingCycle);
 };
 
-const syncDirectionalBillingDates = (data, existingAccount = null) => {
-  const role = String(data.accountRole || existingAccount?.accountRole || '').toLowerCase();
-  const baseLastDate =  data.customerLastBillingDate ;
-
-  if (baseLastDate) {
-    if (!data.customerLastBillingDate) {
-      data.customerLastBillingDate = baseLastDate;
-    }
-
-  }
-
+const syncDirectionalBillingDates = (data) => {
   if (data.billingCycle && data.customerLastBillingDate && !data.customerNextBillingDate) {
-    data.customerNextBillingDate = computeNextBillingDate(data.customerLastBillingDate, data.billingCycle);
+    data.customerNextBillingDate = computeNextBillingDate(
+      data.customerLastBillingDate,
+      data.billingCycle,
+    );
   }
 
-  if (!data.lastbillingdate) {
-    data.lastbillingdate = data.customerLastBillingDate || null;
+  // Sirf tab set karo jab value ho, warna partial update billing dates null kar deta hai
+  if (!data.lastbillingdate && data.customerLastBillingDate) {
+    data.lastbillingdate = data.customerLastBillingDate;
   }
-
-  if (!data.nextbillingdate) {
-    data.nextbillingdate = data.customerNextBillingDate || null;
+  if (!data.nextbillingdate && data.customerNextBillingDate) {
+    data.nextbillingdate = data.customerNextBillingDate;
   }
 
   return data;
@@ -269,7 +262,6 @@ const applyBillingTypeAdjustments = (data) => {
 
 const validateAccountPayload = (data) => {
   const required = [
-    'accountId',
     'accountName',
     'email',
     'country',
@@ -282,9 +274,16 @@ const validateAccountPayload = (data) => {
     return `Missing required fields: ${missing.join(', ')}`;
   }
 
+  if (data.billingType && !['prepaid', 'postpaid'].includes(data.billingType)) {
+    return `Invalid billingType: ${data.billingType} (use prepaid or postpaid)`;
+  }
+
+  if (Number.isNaN(Date.parse(data.lastbillingdate))) {
+    return 'Invalid lastbillingdate (use YYYY-MM-DD)';
+  }
+
   return null;
 };
-
 const AccountPayload = (raw) => {
   const data = normalizeCountryFields(
     normalizeDateFields(
@@ -300,6 +299,30 @@ const AccountPayload = (raw) => {
      data.vendorTrunks = normalizeTrunks(data.vendorTrunks);
   }
   return data;
+};
+
+const prepareAccountForCreate = (raw) => {
+  const data = AccountPayload(raw);
+
+  // sync function customerLastBillingDate se next date nikalta hai
+  if (data.lastbillingdate && !data.customerLastBillingDate) {
+    data.customerLastBillingDate = data.lastbillingdate;
+  }
+
+  return applyBillingTypeAdjustments(data);
+};
+
+const formatDbError = (err) => {
+  if (err.name === 'SequelizeUniqueConstraintError') {
+    const fields = err.errors?.map((e) => e.path) || [];
+    if (fields.includes('email')) return 'Account Email already exists';
+    if (fields.includes('accountId')) return 'Account ID already exists';
+    return 'A record with the provided unique value already exists';
+  }
+  if (err.name === 'SequelizeValidationError') {
+    return err.errors?.map((e) => e.message).join(', ') || err.message;
+  }
+  return err.message;
 };
 
 // ─── Search / stats ─────────────────────────────────────────────────────────
@@ -644,159 +667,32 @@ exports.viewDocument = async (req, res) => {
   }
 };
 
-// ─── Bulk create ────────────────────────────────────────────────────────────
 
-exports.bulkCreateAccounts = async (req, res) => {
-  const payload = req.body;
-  const inputAccounts = Array.isArray(payload) ? payload : payload?.accounts;
-  const continueOnError = Boolean(payload?.continueOnError);
-
-  if (!Array.isArray(inputAccounts) || inputAccounts.length === 0) {
-    return res.status(400).json({ error: 'accounts array is required' });
-  }
-
-  if (inputAccounts.length > 1000) {
-    return res.status(400).json({ error: 'Maximum 1000 accounts per bulk request' });
-  }
-
-  const prepared = inputAccounts.map((raw) => applyBillingTypeAdjustments(AccountPayload(raw)));
-
-  const errors = [];
-  const created = [];
-
-  const seenAccountIds = new Set();
-  const seenEmails = new Set();
-
-  prepared.forEach((data, index) => {
-    const baseValidationError = validateAccountPayload(data);
-    if (baseValidationError) {
-      errors.push({ index, accountId: data.accountId || null, error: baseValidationError });
-      return;
-    }
-
-    const normalizedAccountId = String(data.accountId).trim().toLowerCase();
-    const normalizedEmail = String(data.email).trim().toLowerCase();
-
-    if (seenAccountIds.has(normalizedAccountId)) {
-      errors.push({ index, accountId: data.accountId, error: 'Duplicate accountId in request payload' });
-      return;
-    }
-    if (seenEmails.has(normalizedEmail)) {
-      errors.push({ index, accountId: data.accountId, error: 'Duplicate email in request payload' });
-      return;
-    }
-
-    seenAccountIds.add(normalizedAccountId);
-    seenEmails.add(normalizedEmail);
-  });
-
-  if (!continueOnError && errors.length > 0) {
-    return res.status(400).json({
-      success: false,
-      message: 'Bulk validation failed',
-      createdCount: 0,
-      failedCount: errors.length,
-      errors,
-    });
-  }
-
-  const validRows = prepared
-    .map((data, index) => ({ data, index }))
-    .filter(({ index }) => !errors.some((e) => e.index === index));
-
-  if (!continueOnError) {
-    const transaction = await sequelize.transaction();
-    try {
-      for (const row of validRows) {
-        const account = await Customer.create(row.data, { transaction });
-        created.push({ index: row.index, id: account.id, accountId: account.accountId, accountName: account.accountName });
-      }
-      await transaction.commit();
-
-      return res.status(201).json({
-        success: true,
-        createdCount: created.length,
-        failedCount: 0,
-        created,
-        errors: [],
-      });
-    } catch (err) {
-      await transaction.rollback();
-      return res.status(400).json({
-        success: false,
-        message: 'Bulk create failed. No accounts were created.',
-        createdCount: 0,
-        failedCount: validRows.length,
-        errors: [{ error: err.message }],
-      });
-    }
-  }
-
-  for (const row of validRows) {
-    try {
-      const account = await Customer.create(row.data);
-      created.push({ index: row.index, id: account.id, accountId: account.accountId, accountName: account.accountName });
-    } catch (err) {
-      errors.push({ index: row.index, accountId: row.data.accountId || null, error: err.message });
-    }
-  }
-
-  return res.status(201).json({
-    success: true,
-    createdCount: created.length,
-    failedCount: errors.length,
-    created,
-    errors,
-  });
-};
-
-// ─── Create / update / delete ───────────────────────────────────────────────
-
+// ─── replace: createAccount ──────────────────────────────────────────────────
 exports.createAccount = async (req, res) => {
   try {
-    const data = applyBillingTypeAdjustments(AccountPayload(req.body));
+    const data = prepareAccountForCreate(req.body);
 
-    if (!String(data.billingClass ?? '').trim()) {
-      return res.status(400).json({ error: 'billingClass is required' });
+    const validationError = validateAccountPayload(data);
+    if (validationError) {
+      return res.status(400).json({ error: validationError });
     }
 
     let account = await Customer.create(data);
-    // reload to include owner info
     account = await Customer.findByPk(account.id);
     if (account && account.accountOwner) {
       account.owner = await User.findByPk(account.accountOwner, {
-        attributes: ['id', 'first_name', 'last_name', 'email']
+        attributes: ['id', 'first_name', 'last_name', 'email'],
       });
     } else {
       account.owner = null;
     }
     res.status(201).json(account.toJSON ? account.toJSON() : account);
   } catch (err) {
-  if (err.name === "SequelizeUniqueConstraintError") {
-    const fields = err.errors?.map((e) => e.path);
-
-    if (fields?.includes("email")) {
-      return res.status(400).json({
-        error: "Account Email already exists"
-      });
-    }
-
-    if (fields?.includes("accountId")) {
-      return res.status(400).json({
-        error: "Account ID already exists"
-      });
-    }
-
-    return res.status(400).json({
-      error: "A record with the provided unique value already exists"
-    });
+    return res.status(400).json({ error: formatDbError(err) });
   }
-
-  return res.status(400).json({
-    error: err.message
-  });
-}
 };
+
 
 exports.updateAccount = async (req, res) => {
   try {
@@ -852,31 +748,9 @@ exports.updateAccount = async (req, res) => {
       updated.owner = null;
     }
     res.json(updated.toJSON ? updated.toJSON() : updated);
-  } catch (err) {
-  if (err.name === "SequelizeUniqueConstraintError") {
-    const fields = err.errors?.map((e) => e.path);
-
-    if (fields?.includes("email")) {
-      return res.status(400).json({
-        error: "Account Email already exists"
-      });
-    }
-
-    if (fields?.includes("accountId")) {
-      return res.status(400).json({
-        error: "Account ID already exists"
-      });
-    }
-
-    return res.status(400).json({
-      error: "A record with the provided unique value already exists"
-    });
+    } catch (err) {
+    return res.status(400).json({ error: formatDbError(err) });
   }
-
-  return res.status(400).json({
-    error: err.message
-  });
-}
 };
 
 exports.deleteAccount = async (req, res) => {
@@ -889,3 +763,4 @@ exports.deleteAccount = async (req, res) => {
     res.status(500).json({ error: err.message });
   }
 };
+exports.internals = { prepareAccountForCreate, validateAccountPayload, formatDbError };

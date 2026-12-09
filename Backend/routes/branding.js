@@ -4,9 +4,7 @@ const brandingController = require('../controllers/brandingController');
 const { uploadLogo } = require('../services/branding-service');
 
 // Mounted in index.js as: app.use('/api/branding', authMiddleware, brandingRoutes)
-
-// Sidebar: company name + logo (any logged-in user)
-router.get('/', brandingController.getBranding);
+// GET /api/branding is public and is registered separately in index.js (login page needs it).
 
 // Company logo (admin only). Admin check runs before multer parses the upload.
 router.post('/logo', brandingController.adminOnly, uploadLogo, brandingController.uploadCompanyLogo);

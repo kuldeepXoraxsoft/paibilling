@@ -1,6 +1,7 @@
 const { DataTypes } = require('sequelize');
 const sequelize = require('./db');
 const User = require('./User');
+const crypto = require('crypto');
 
 const Account = sequelize.define('Account', {
   // Primary Key & Account Identifiers
@@ -398,16 +399,34 @@ const Account = sequelize.define('Account', {
   ]
 });
 
-// ============================================================================
-// INSTANCE METHODS
-// ============================================================================
+const generateUniqueValue = async (field, prefix, baseDigits, transaction) => {
+  for (let attempt = 0; attempt < 30; attempt += 1) {
+    const digits = baseDigits + Math.floor(attempt / 10);
+    const min = 10 ** (digits - 1);
+    const max = 10 ** digits;
+    const candidate = `${prefix}${crypto.randomInt(min, max)}`;
+    const exists = await Account.count({ where: { [field]: candidate }, transaction });
+    if (!exists) return candidate;
+  }
+  throw new Error(`Could not generate a unique ${field}`);
+};
 
-/**
- * Get full formatted address
- */
-// ============================================================================
-// ASSOCIATIONS
-// ============================================================================
+Account.beforeValidate(async (account, options) => {
+  if (!account.isNewRecord) return;
+  const transaction = options?.transaction;
+  const role = account.accountRole;
+
+  if (!String(account.accountId || '').trim()) {
+    account.accountId = await generateUniqueValue('accountId', 'ACC', 4, transaction);
+  }
+  if ((role === 'customer' || role === 'both') && !String(account.customerCode || '').trim()) {
+    account.customerCode = await generateUniqueValue('customerCode', 'C_', 5, transaction);
+  }
+  if ((role === 'vendor' || role === 'both') && !String(account.vendorCode || '').trim()) {
+    account.vendorCode = await generateUniqueValue('vendorCode', 'P_', 5, transaction);
+  }
+});
+
 Account.belongsTo(User, {
   foreignKey: 'accountOwner',
   as: 'owner'
