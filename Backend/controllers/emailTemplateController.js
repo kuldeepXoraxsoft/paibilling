@@ -19,7 +19,7 @@ const handle = (name, fn) => async (req, res) => {
   try {
     await fn(req, res);
   } catch (error) {
-    const status = error.status || 500;
+    const status = error.status;
     if (status >= 500) logger.error(`[EmailTemplate] ${name} failed:`, error);
     res.status(status).json({
       success: false,

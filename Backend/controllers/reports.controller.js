@@ -531,6 +531,7 @@ exports.hourlyReport = async (req, res) => {
     let totalAttempts = 0,
       totalCompleted = 0,
       totalRevenue = 0;
+      totalDuration = 0;
 
     for (let i = 0; i < hourKeys.length; i++) {
       const r = hourlyMap.get(hourKeys[i]);
@@ -550,6 +551,7 @@ exports.hourlyReport = async (req, res) => {
       totalAttempts += row.attempts;
       totalCompleted += row.completed;
       totalRevenue += row.revenue;
+      totalDuration += row.duration;
     }
 
     res.json({
@@ -559,6 +561,7 @@ exports.hourlyReport = async (req, res) => {
         totalAttempts,
         totalCompleted,
         totalRevenue,
+        totalMinutes: round(totalDuration / 60, 2),
         avgASR: pctOf(totalCompleted, totalAttempts),
       },
     });
@@ -632,6 +635,7 @@ exports.marginReport = async (req, res) => {
         summary: {
           totalRevenue: 0,
           totalCost: 0,
+          totalMinutes: 0,
           totalMargin: 0,
           avgMarginPercent: 0,
         },
@@ -679,6 +683,7 @@ exports.marginReport = async (req, res) => {
     let totalRevenue = 0,
       totalCost = 0,
       totalMargin = 0;
+      totalDuration = 0;
 
     for (let i = 0; i < grouped.length; i++) {
       const r = grouped[i];
@@ -703,6 +708,7 @@ exports.marginReport = async (req, res) => {
       totalRevenue += row.revenue;
       totalCost += row.cost;
       totalMargin += row.margin;
+      totalDuration += row.duration;
     }
 
     res.json({
@@ -712,6 +718,7 @@ exports.marginReport = async (req, res) => {
         totalRevenue,
         totalCost,
         totalMargin,
+        totalMinutes: round(totalDuration / 60, 2),
         // weighted: overall margin / overall revenue
         avgMarginPercent: pctOf(totalMargin, totalRevenue),
       },
@@ -782,6 +789,7 @@ exports.negativeMarginReport = async (req, res) => {
           negativeMarginCalls: 0,
           affectedCustomers: 0,
           affectedDestinations: 0,
+          totalMinutes: 0,
         },
         message: "No CDR records found for the selected criteria",
       });
@@ -835,6 +843,7 @@ exports.negativeMarginReport = async (req, res) => {
     let totalLoss = 0,
       negativeMarginCalls = 0,
       unresolvedTrunkCount = 0;
+      totalDuration = 0;
 
     for (let i = 0; i < grouped.length; i++) {
       const r = grouped[i];
@@ -861,6 +870,7 @@ exports.negativeMarginReport = async (req, res) => {
 
       totalLoss += row.margin;
       negativeMarginCalls += row.attempts;
+      totalDuration += row.duration;
       accountSet.add(row.accountCode);
       destinationSet.add(row.destination);
       if (row.destination === UNMAPPED_TRUNK_LABEL) {
@@ -877,6 +887,7 @@ exports.negativeMarginReport = async (req, res) => {
         negativeMarginCalls,
         affectedCustomers: accountSet.size,
         affectedDestinations: destinationSet.size,
+        totalMinutes: round(totalDuration / 60, 2),
         dataQuality:
           unresolvedTrunkCount > 0
             ? {
@@ -1012,6 +1023,7 @@ exports.customerTrafficReport = async (req, res) => {
       totalCompleted = 0,
       totalRevenue = 0,
       totalCost = 0;
+      totalMinutes = 0;
 
     for (let i = 0; i < grouped.length; i++) {
       const r = grouped[i];
@@ -1054,6 +1066,7 @@ exports.customerTrafficReport = async (req, res) => {
       totalCompleted += row.completed;
       totalRevenue += row.revenue;
       totalCost += row.cost;
+      totalMinutes += dur; 
     }
 
     res.json({
@@ -1064,7 +1077,7 @@ exports.customerTrafficReport = async (req, res) => {
         totalAttempts,
         totalRevenue,
         totalCost,
-        // weighted: total completed / total attempts
+        totalMinutes: round(totalMinutes,2),
         avgASR: pctOf(totalCompleted, totalAttempts, 6),
       },
     });
@@ -1182,6 +1195,7 @@ exports.customerOnlyTrafficReport = async (req, res) => {
     let totalAttempts = 0,
       totalCompleted = 0,
       totalRevenue = 0;
+      totalMinutes = 0;
 
     for (let i = 0; i < grouped.length; i++) {
       const r = grouped[i];
@@ -1211,6 +1225,7 @@ exports.customerOnlyTrafficReport = async (req, res) => {
       totalAttempts += row.attempts;
       totalCompleted += row.completed;
       totalRevenue += row.revenue;
+      totalMinutes += dur; 
     }
 
     res.json({
@@ -1220,6 +1235,7 @@ exports.customerOnlyTrafficReport = async (req, res) => {
         totalCustomers: customerSet.size,
         totalAttempts,
         totalRevenue,
+        totalMinutes: round(totalMinutes, 2),
         avgASR: pctOf(totalCompleted, totalAttempts, 6),
       },
     });
@@ -1339,6 +1355,7 @@ exports.vendorTrafficReport = async (req, res) => {
       totalCompleted = 0,
       totalRevenue = 0,
       totalCost = 0;
+      totalMinutes = 0;
 
     for (let i = 0; i < grouped.length; i++) {
       const r = grouped[i];
@@ -1371,6 +1388,7 @@ exports.vendorTrafficReport = async (req, res) => {
       totalCompleted += row.completed;
       totalRevenue += row.revenue;
       totalCost += row.cost;
+      totalMinutes += dur; 
     }
 
     res.json({
@@ -1381,6 +1399,7 @@ exports.vendorTrafficReport = async (req, res) => {
         totalAttempts,
         totalRevenue,
         totalCost,
+        totalMinutes: round(totalMinutes, 2),
         avgASR: pctOf(totalCompleted, totalAttempts, 6),
       },
     });
@@ -1390,23 +1409,6 @@ exports.vendorTrafficReport = async (req, res) => {
   }
 };
 
-/* ===================== MISSING GATEWAY REPORT ===================== */
-// "Missing gateway" = CDRs in the time range whose customer/vendor side
-// (code, name, or IP) doesn't match ANY known active account. Same shape
-// as every other report here: a plain `starttime` range (uses
-// idx_cdr_starttime_ms) plus a set-based exclusion built once in JS from
-// the account list — no correlated per-row subquery against accounts.
-//
-// The exclusion set intentionally includes name matches (unlike
-// buildAccountConditions elsewhere, which skips names because that field
-// isn't indexed and would break GROUP BY-based account attribution). A
-// false "missing" flag is worse here — this report's whole point is
-// surfacing real anomalies — so we'd rather match by name than mislabel a
-// legitimately-known account as a missing gateway.
-// SUMs the column across the group — must wrap in SUM() since this is used
-// alongside GROUP BY; a bare per-row expression on a non-grouped column
-// ("column CDR.feetime must appear in the GROUP BY clause or be used in an
-// aggregate function") is exactly what this fixes.
 const missingGatewaySafeNum = (column) => `
   COALESCE(SUM(NULLIF(regexp_replace(COALESCE(${column}::text, ''), '[^0-9.\\-]', '', 'g'), '')::numeric), 0)
 `;
@@ -1438,11 +1440,6 @@ exports.missingGatewayReport = async (req, res) => {
 
     const { codeField, nameField, ipField } = getReportFields(vendorReport);
 
-    // Build the known code/name/IP sets across active accounts for this
-    // side ONCE, in JS. This replaces a correlated NOT EXISTS subquery
-    // (re-parsing every account's auth JSON per CDR row) with a plain
-    // NOT IN filter Postgres can evaluate cheaply after the starttime
-    // index has already narrowed the row set down.
     const roleFilter = vendorReport
       ? { accountRole: { [Op.in]: ["vendor", "both"] } }
       : { accountRole: { [Op.in]: ["customer", "both"] } };
@@ -1471,9 +1468,6 @@ exports.missingGatewayReport = async (req, res) => {
       names.forEach((n) => knownNames.add(n));
     }
 
-    // field IS NULL OR field NOT IN (known) — the IS NULL branch matters:
-    // plain "NOT IN" is NULL (not true) when the column is NULL, which would
-    // silently exclude genuinely-unmatched NULL-code rows from the report.
     const notInOrNull = (field, set) =>
       set.size
         ? { [Op.or]: [{ [field]: null }, { [field]: { [Op.notIn]: [...set] } }] }
@@ -1502,8 +1496,6 @@ exports.missingGatewayReport = async (req, res) => {
         }
       : null;
 
-    // starttime is a plain BIGINT column — a straight BETWEEN here uses
-    // idx_cdr_starttime_ms, same as every other report in this file.
     const where = {
       [Op.and]: [
         { starttime: { [Op.between]: [Math.trunc(startTs), Math.trunc(endTs)] } },
@@ -1516,11 +1508,6 @@ exports.missingGatewayReport = async (req, res) => {
       ? `COALESCE(NULLIF(TRIM("calleeip"::text), ''), 'unknown')`
       : `COALESCE(NULLIF(TRIM("callerip"::text), ''), NULLIF(TRIM("callergatewayid"::text), ''), 'unknown')`;
 
-    // Pagination and the total group count both happen in ONE query via
-    // COUNT(*) OVER() — a window function runs after GROUP BY but before
-    // LIMIT, so every returned row carries the true total group count.
-    // This replaces the old approach of loading every unmatched gateway
-    // group for the whole date range into Node and slicing it there.
     const t0 = Date.now();
     const rows = await CDR.findAll({
       where,
@@ -1537,6 +1524,8 @@ exports.missingGatewayReport = async (req, res) => {
         [fn("MIN", col("starttime")), "firstSeen"],
         [fn("MAX", col("starttime")), "lastSeen"],
         [literal("COUNT(*) OVER()"), "totalGroups"],
+        [literal(`SUM(${missingGatewaySafeNum("feetime")}) OVER()`), "totalDurationAll"],
+   [literal("SUM(COUNT(*)) OVER()"), "totalOccurrencesAll"],
       ],
       group: [literal(gatewayExpr)],
       order: [[literal('MAX("starttime")'), "DESC"]],
@@ -1548,8 +1537,6 @@ exports.missingGatewayReport = async (req, res) => {
 
     let totalCount = rows.length ? Number(rows[0].totalGroups) : 0;
 
-    // Only hit the DB again for a beyond-last-page request (rare) — the
-    // window function above has nothing to read from when 0 rows come back.
     if (!rows.length && safePage > 1) {
       const countRow = await CDR.findOne({
         where,
@@ -1581,8 +1568,8 @@ exports.missingGatewayReport = async (req, res) => {
         total: totalCount,
         pageCount: data.length,
         uniqueGateways: totalCount,
-        totalDuration: data.reduce((s, r) => s + r.duration, 0),
-        totalOccurrences: data.reduce((s, r) => s + r.occurrences, 0),
+      totalDuration: rows.length ? toNum(rows[0].totalDurationAll) : 0,
+totalOccurrences: rows.length ? toNum(rows[0].totalOccurrencesAll) : 0,
       },
       pagination: {
         total: totalCount,

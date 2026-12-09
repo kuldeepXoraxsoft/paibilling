@@ -163,6 +163,7 @@ const STAT_CARDS = [
   { label: "Total Missing CDRs", icon: FiHash,     getValue: (s) => (s.totalOccurrences ?? 0).toLocaleString() },
   { label: "Total Duration",     icon: FiClock,    getValue: (s) => `${Math.round((s.totalDuration ?? 0) / 60).toLocaleString()} min` },
   { label: "Total Records",      icon: FiDatabase, getValue: (s) => (s.total            ?? 0).toLocaleString() },
+  { label: "Total Minutes", icon: FiClock, getValue: (s) => ((s.totalDuration ?? 0) / 60).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) },
 ];
 
 // ─── Constants ────────────────────────────────────────────────────────────────

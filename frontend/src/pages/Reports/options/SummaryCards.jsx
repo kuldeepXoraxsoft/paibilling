@@ -46,8 +46,11 @@ DashboardMetrics.displayName = "DashboardMetrics";
 // card uses the same soft-blue accent now, so the row reads as one set
 // instead of a rainbow of unrelated colors.
 
-const ReportSummaryCard = ({ stat }) => (
-  <Box px={5} py={2} borderRadius="16px" bg={T.card} border="1px solid" borderColor={T.border} boxShadow={T.shadow}>
+const ReportSummaryCard = ({ stat, fullWidthOnMobile = false }) => (
+  <Box
+    px={5} py={2} borderRadius="16px" bg={T.card} border="1px solid" borderColor={T.border} boxShadow={T.shadow}
+    gridColumn={{ base: fullWidthOnMobile ? "1 / -1" : "auto", lg: "auto" }}
+  >
     <HStack justify="space-between" align="center" mb={0}>
       <Text color={T.muted} fontSize="xs" fontWeight={600}>{stat.label}</Text>
       <Center boxSize="28px" borderRadius="8px" bg={T.accentSoft}>
@@ -61,9 +64,20 @@ const ReportSummaryCard = ({ stat }) => (
   </Box>
 );
 
-export const ReportSummaryCards = React.memo(({ stats }) => (
-  <SimpleGrid columns={{ base: 2, sm: 2, lg: 4 }} spacing={4} mb={4}>
-    {stats.map((stat) => (<ReportSummaryCard key={stat.label} stat={stat} />))}
-  </SimpleGrid>
-));
+export const ReportSummaryCards = React.memo(({ stats }) => {
+  const desktopColumns = Math.min(Math.max(stats.length, 1), 5);
+  const isOdd = stats.length % 2 === 1;
+
+  return (
+    <SimpleGrid columns={{ base: 2, sm: 2, lg: desktopColumns }} spacing={4} mb={4}>
+      {stats.map((stat, index) => (
+        <ReportSummaryCard
+          key={stat.label}
+          stat={stat}
+          fullWidthOnMobile={isOdd && index === stats.length - 1}
+        />
+      ))}
+    </SimpleGrid>
+  );
+});
 ReportSummaryCards.displayName = "ReportSummaryCards";

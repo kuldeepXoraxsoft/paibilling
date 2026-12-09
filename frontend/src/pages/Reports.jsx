@@ -46,6 +46,9 @@ import { FiBarChart2, FiTrendingUp, FiTrendingDown, FiGrid, FiList } from "react
 import { CheckCircleIcon, CloseIcon, InfoIcon, StarIcon, WarningIcon } from "@chakra-ui/icons";
 import PageToolbar from "../components/ui/PageToolbar";
 
+const formatMinutes = (value) =>
+  Number(value || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
 // ─── Main component ───────────────────────────────────────────────────────────
 
 const Reports = () => {
@@ -294,6 +297,7 @@ const Reports = () => {
             totalRevenue:         data.reduce((s, r) => s + (r.revenue       ?? 0), 0),
             totalCost:            data.reduce((s, r) => s + (r.cost          ?? 0), 0),
             totalMargin:          data.reduce((s, r) => s + (r.margin        ?? 0), 0),
+            totalMinutes:         data.reduce((s, r) => s + (r.rawDuration != null ? Number(r.rawDuration) : Number(r.duration ?? 0) / 60), 0),
             avgASR:               data.length > 0 ? data.reduce((s, r) => s + (r.asr ?? 0), 0) / data.length : 0,
             avgMarginPercent:     data.length > 0 ? data.reduce((s, r) => s + (r.marginPercent ?? 0), 0) / data.length : 0,
             totalCustomers:       uniqueArr(data.map((r) => r.customer ?? r.accountName)).length,
@@ -421,45 +425,58 @@ const Reports = () => {
   }, [reportData]);
 
   // ── Summary card config (icons only — color comes from the shared theme now) ─
+const summaryConfig = useMemo(() => {
+  const minutesCard = {
+    label: "Total Minutes",
+    value: formatMinutes(reportSummary.totalMinutes),
+    icon:  FiClock,
+  };
 
-  const summaryConfig = useMemo(() => ({
+  return {
     0: [
       { label: "Total Attempts",  value: reportSummary.totalAttempts?.toLocaleString()  ?? "0", icon: FiBarChart2 },
       { label: "Completed Calls", value: reportSummary.totalCompleted?.toLocaleString() ?? "0", icon: CheckCircleIcon },
       { label: "Total Revenue",   value: formatCurrency(reportSummary.totalRevenue      ?? 0),  icon: FiTrendingUp },
       { label: "Avg ASR",         value: formatPercentage(reportSummary.avgASR          ?? 0, 2), icon: StarIcon },
+      minutesCard,
     ],
     1: [
       { label: "Total Revenue",   value: formatCurrency(reportSummary.totalRevenue      ?? 0), icon: FiTrendingUp },
       { label: "Total Cost",      value: formatCurrency(reportSummary.totalCost         ?? 0), icon: FiTrendingDown },
       { label: "Total Margin",    value: formatCurrency(reportSummary.totalMargin       ?? 0), icon: FiBarChart2 },
       { label: "Avg Margin %",    value: formatPercentage(reportSummary.avgMarginPercent ?? 0, 2), icon: StarIcon },
+      minutesCard,
     ],
     2: [
       { label: "Total Loss",         value: formatCurrency(Math.abs(reportSummary.totalLoss ?? 0)), icon: WarningIcon },
       { label: "Negative Calls",     value: reportSummary.negativeMarginCalls?.toLocaleString()  ?? "0", icon: CloseIcon },
       { label: "Affected Customers", value: reportSummary.affectedCustomers?.toLocaleString()    ?? "0", icon: InfoIcon },
       { label: "Destinations",       value: reportSummary.affectedDestinations?.toLocaleString() ?? "0", icon: FiGrid },
+      minutesCard,
     ],
     3: [
       { label: "Total Customers", value: reportSummary.totalCustomers?.toLocaleString() ?? "0", icon: FiList },
       { label: "Total Attempts",  value: reportSummary.totalAttempts?.toLocaleString()  ?? "0", icon: FiBarChart2 },
       { label: "Total Revenue",   value: formatCurrency(reportSummary.totalRevenue      ?? 0),  icon: FiTrendingUp },
       { label: "Total Cost",      value: formatCurrency(reportSummary.totalCost         ?? 0),  icon: FiTrendingDown },
+      minutesCard,
     ],
     4: [
       { label: "Total Customers", value: String(reportSummary.totalCustomers ?? 0),             icon: FiGrid },
       { label: "Total Attempts",  value: reportSummary.totalAttempts?.toLocaleString()  ?? "0", icon: FiBarChart2 },
       { label: "Total Revenue",   value: formatCurrency(reportSummary.totalRevenue      ?? 0),  icon: FiTrendingUp },
       { label: "Avg ASR",         value: formatPercentage(reportSummary.avgASR ?? 0, 2),        icon: StarIcon },
+      minutesCard,
     ],
     5: [
       { label: "Total Vendors",   value: String(reportSummary.totalVendors ?? 0),               icon: FiGrid },
       { label: "Total Attempts",  value: reportSummary.totalAttempts?.toLocaleString()  ?? "0", icon: FiBarChart2 },
       { label: "Total Revenue",   value: formatCurrency(reportSummary.totalRevenue      ?? 0),  icon: FiTrendingUp },
       { label: "Total Cost",      value: formatCurrency(reportSummary.totalCost         ?? 0),  icon: FiTrendingDown },
+      minutesCard,
     ],
-  }), [reportSummary]);
+  };
+}, [reportSummary]);
 
   // ── Account lists ──────────────────────────────────────────────────────────
 
