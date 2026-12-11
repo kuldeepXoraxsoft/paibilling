@@ -6,6 +6,10 @@ const { getGlobalSettings } = require('./system-settings');
 require('dotenv').config();
 const logger = require('../utils/logger');
 const emailTemplateService = require('./EmailTemplateService');
+const {
+  absoluteLogoPath,
+  logoFileExists,
+} = require('./branding-service');
 
 const SMTP_PROFILE_PREFIXES = {
   billing: 'billingSmtp',
@@ -203,27 +207,31 @@ class EmailService {
     return this.escapeHtml(text).replace(/\r?\n/g, '<br>');
   }
 
-  getLogoAsset() {
-    const logoCandidates = [
-      path.resolve(process.cwd(), 'frontend/public/Cyvora.png'),
-      path.resolve(process.cwd(), '../frontend/public/Cyvora.png'),
-      path.resolve(__dirname, '../../frontend/public/Cyvora.png'),
-      path.resolve(__dirname, '../../../frontend/public/Cyvora.png'),
-      path.resolve(__dirname, '../../../../frontend/public/Cyvora.png'),
-    ];
+async getEmailBranding() {
+  const settings = await getGlobalSettings();
 
-    const logoPath = logoCandidates.find((candidate) => fs.existsSync(candidate));
-    if (!logoPath) return { logoSrc: '', attachment: null };
+  const companyName =
+    String(settings.systemName || '').trim() || 'CDR Billing System';
 
-    return {
-      logoSrc: 'cid:cyvora-logo',
-      attachment: {
-        filename: path.basename(logoPath),
-        path: logoPath,
-        cid: 'cyvora-logo',
-      },
+  const logoFile = String(settings.companyLogoFile || '').trim();
+
+  let logoSrc = '';
+  let logoAttachment = null;
+
+  if (logoFile && logoFileExists(logoFile)) {
+    const logoPath = absoluteLogoPath(logoFile);
+
+    logoSrc = 'cid:company-logo';
+    logoAttachment = {
+      filename: path.basename(logoPath),
+      path: logoPath,
+      cid: 'company-logo',
+      contentDisposition: 'inline',
     };
   }
+
+  return { companyName, logoSrc, logoAttachment };
+}
 
   async sendEmail(to, subject, templateName, data, attachments = [], profileName = this.defaultProfile, cc = []) {
     try {
@@ -237,28 +245,48 @@ class EmailService {
 
       const { transporter, fromAddress, smtpUser } = await this.createTransporter(profileName);
 
-      const { logoSrc, attachment: logoAttachment } = this.getLogoAsset();
-
+      const {
+  companyName,
+  logoSrc,
+  logoAttachment,
+} = await this.getEmailBranding();
       // Custom template (Settings > Email Template) wins when one is saved AND active.
       // Any failure falls back to the built-in EJS template so mail never stops flowing.
-      let custom = null;
-      try {
-        custom = await emailTemplateService.renderForSend(templateName, data, {
-          logoSrc,
-          companyEmail: smtpUser,
-        });
-      } catch (templateError) {
-        logger.error(`Custom email template "${templateName}" failed, using default:`, templateError);
-      }
+      // let custom = null;
+      // try {
+      //   custom = await emailTemplateService.renderForSend(templateName, data, {
+      //     logoSrc,
+      //     companyEmail: smtpUser,
+      //   });
+      // } catch (templateError) {
+      //   logger.error(`Custom email template "${templateName}" failed, using default:`, templateError);
+      // }
 
-      let html;
-      if (custom) {
-        html = custom.html;
-      } else {
-        const templatePath = path.join(__dirname, '../templates/email', `${templateName}.ejs`);
-        html = await ejs.renderFile(templatePath, { ...(data || {}), logoSrc });
-      }
-      const finalSubject = custom?.subject || subject;
+      // let html;
+      // if (custom) {
+      //   html = custom.html;
+      // } else {
+      //   const templatePath = path.join(__dirname, '../templates/email', `${templateName}.ejs`);
+      //   html = await ejs.renderFile(templatePath, { ...(data || {}), companyName, logoSrc });
+      // }
+      // const finalSubject = custom?.subject || subject;
+
+
+      const templatePath = path.join(
+  __dirname,
+  '../templates/email',
+  `${templateName}.ejs`
+);
+
+const html = await ejs.renderFile(templatePath, {
+  ...(data || {}),
+  companyName,
+  logoSrc,
+});
+
+const finalSubject = String(subject || '')
+  .replace(/CDR Billing System/gi, companyName)
+  .replace(/Cyvoratech/gi, companyName);
 
       const deliveryResults = [];
       for (let index = 0; index < recipients.length; index += 1) {
@@ -309,7 +337,7 @@ class EmailService {
     }
 
     const { transporter, fromAddress, smtpUser } = await this.createTransporter(profileName);
-    const { attachment: logoAttachment } = this.getLogoAsset();
+    const { logoAttachment } = await this.getEmailBranding();
 
     return transporter.sendMail({
       from: fromAddress,
@@ -502,8 +530,6 @@ class EmailService {
           cc,
       );
 
-      const settings = await getGlobalSettings();
-      const companyName = String(settings.systemName || "").trim() || null;
 
       return this.sendEmail(
           recipients,
@@ -517,7 +543,6 @@ class EmailService {
               changeTracking,
               billingExceptions,
               companyEmail: systemEmails.rates,
-              companyName,
               customMessageHtml: this.buildCustomMessageHtml(customMessage), // already escaped
           },
           attachments,

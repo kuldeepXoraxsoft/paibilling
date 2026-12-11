@@ -74,12 +74,12 @@
             
             <div class="signature">
                 <p>Best regards,<br>
-                <strong>Cyvoratech </strong></p>
+                <strong><%= companyName %></strong></p>
                 <% if (logoSrc) { %>
                 <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin-top: 10px;">
                     <tr>
                         <td style="text-align: left;">
-                            <img src="<%= logoSrc %>" alt="Cyvora" style="max-width: 120px; width: 120px; height: auto; display: block;" />
+                            <img src="<%= logoSrc %>" alt="<%= companyName %>" style="max-width: 120px; width: 120px; height: auto; display: block;" />
                         </td>
                     </tr>
                 </table>
@@ -88,7 +88,7 @@
         </div>
         
         <div class="footer">
-            <p>&copy; <%= new Date().getFullYear() %> CDR Billing System. All rights reserved.</p>
+            <p>&copy; <%= new Date().getFullYear() %> <%= companyName %>. All rights reserved.</p>
         </div>
     </div>
 </body>

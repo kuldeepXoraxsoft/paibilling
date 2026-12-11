@@ -204,7 +204,7 @@ const buildTemplate = async () => {
   };
 
   const wb = new ExcelJS.Workbook();
-  wb.creator = 'Cyvora Billing';
+  wb.creator = 'Billing';
   const ws = wb.addWorksheet(SHEET_NAME, { views: [{ state: 'frozen', ySplit: 1 }] });
   const sample = wb.addWorksheet('Sample Data', { views: [{ state: 'frozen', ySplit: 1 }] });
   const info = wb.addWorksheet('Instructions');

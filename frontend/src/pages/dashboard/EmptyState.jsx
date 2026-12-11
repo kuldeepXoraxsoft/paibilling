@@ -18,3 +18,4 @@ const EmptyState = ({ icon, title, hint, minH = "180px" }) => (
 );
 
 export default EmptyState;
+
