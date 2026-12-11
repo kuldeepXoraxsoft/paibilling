@@ -58,15 +58,15 @@ const getCachedLogoSrc = () => {
 
   const logoCandidates = [
     process.env.INVOICE_LOGO_PATH,
-    path.resolve(process.cwd(), "frontend/public/Cyvora.png"),
-    path.resolve(__dirname, "../../frontend/public/Cyvora.png"),
-    path.resolve(__dirname, "../../../frontend/public/Cyvora.png"),
+    path.resolve(process.cwd(), "frontend/public/Company.png"),
+    path.resolve(__dirname, "../../frontend/public/Company.png"),
+    path.resolve(__dirname, "../../../frontend/public/Company.png"),
   ].filter(Boolean);
   const logoPath = logoCandidates.find((candidate) => fs.existsSync(candidate));
 
   if (!logoPath) {
     logger.warn(
-      "[Invoice PDF] Cyvora logo not found. Checked paths:",
+      "[Invoice PDF] Company logo not found. Checked paths:",
       logoCandidates.join(", "),
     );
     cachedLogoSrc = "";
@@ -1436,7 +1436,7 @@ const generateInvoicePDFBuffer = async (invoice) => {
 
     logoSrc: getCachedLogoSrc(),
 
-    fromCompanyName: billingProfile.companyName || "Cyvora LLC",
+    fromCompanyName: billingProfile.companyName || "Company",
     fromAddressLines: Array.isArray(billingProfile.addressLines)
       ? billingProfile.addressLines.filter(Boolean)
       : [],

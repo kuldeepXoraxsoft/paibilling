@@ -259,9 +259,9 @@ const userRole =
       <ChangePasswordModal isOpen={isChangePasswordOpen} onClose={onChangePasswordClose} />
 
       <Flex direction="row" align="center" justify="center" gap={1} mb={3} pt={2}>
-        <Image src="/Cyvora.png" alt="Cyvora logo" boxSize="70px" objectFit="contain" />
+        <Image src="/Company.png" alt="Company logo" boxSize="70px" objectFit="contain" />
         <VStack spacing={0} align="flex-start">
-          <Text fontSize="lg" fontWeight="bold" lineHeight="short">CyvoraTech</Text>
+          <Text fontSize="lg" fontWeight="bold" lineHeight="short">Company</Text>
           <Text fontSize="xs" color="gray.500" lineHeight="short">Reports & Billing Platform</Text>
         </VStack>
       </Flex>

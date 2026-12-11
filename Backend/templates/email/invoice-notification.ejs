@@ -107,7 +107,7 @@
 
                 <p>
                     Best regards,<br>
-                    <strong>Cyvoratech</strong>
+                    <strong><%= companyName %></strong>
                 </p>
 
                 <% if (logoSrc) { %>
@@ -116,7 +116,7 @@
                         <td style="text-align: left;">
                             <img
                                 src="<%= logoSrc %>"
-                                alt="Cyvora"
+                                alt="<%= companyName %>"
                                 style="max-width: 120px; width: 120px; height: auto; display: block;"
                             />
                         </td>
@@ -129,7 +129,7 @@
         <div class="footer">
             <p>
                 &copy; <%= new Date().getFullYear() %>
-                CDR Billing System. All rights reserved.
+                <%= companyName %>. All rights reserved.
             </p>
         </div>
     </div>

@@ -51,7 +51,7 @@
 
     <% if (logoSrc) { %>
       <div class="logo">
-        <img src="<%= logoSrc %>" alt="logo" style="max-width:120px; height:auto; display:block;"/>
+        <img src="<%= logoSrc %>" alt="<%= typeof companyName !== 'undefined' && companyName ? companyName : 'Company Logo' %> style="max-width:120px; height:auto; display:block;"/>
       </div>
     <% } %>
   </div>

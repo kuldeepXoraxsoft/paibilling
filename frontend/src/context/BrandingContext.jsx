@@ -11,8 +11,8 @@ import { getBranding } from "../utils/api/branding";
 
 const CACHE_KEY = "app:branding:v1";
 
-export const FALLBACK_LOGO = "/Cyvora.png";
-export const DEFAULT_BRANDING = { companyName: "CyvoraTech", logoUrl: "" };
+export const FALLBACK_LOGO = "/Company.png";
+export const DEFAULT_BRANDING = { companyName: "Company", logoUrl: "" };
 
 const readCache = () => {
   try {

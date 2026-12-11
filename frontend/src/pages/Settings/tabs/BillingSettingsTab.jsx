@@ -96,7 +96,7 @@ const BillingSettingsTab = () => {
           <Grid templateColumns={{ base: "1fr", md: "minmax(0, 1fr) auto" }} gap={3} alignItems="center">
             <Input
               {...INPUT_PROPS}
-              placeholder="New billing class tag (e.g. cyvoraeu)"
+              placeholder="New billing class tag (e.g. companyeu)"
               value={newTag}
               onChange={(e) => setNewTag(e.target.value)}
             />

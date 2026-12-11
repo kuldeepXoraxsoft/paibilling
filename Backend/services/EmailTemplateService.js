@@ -145,7 +145,9 @@ const REGISTRY = {
         "<strong>Due Date:</strong> {{dueDate}}<br>" +
         "<strong>Total Amount:</strong> {{totalAmount}} {{currency}}</p>" +
         "<p>Please review the invoice details shared in this email. If you have any issues with the invoice, contact the billing team.</p>",
-      footerHtml: "<p>Thank you for choosing our services!</p><p>Best regards,<br><strong>Cyvoratech</strong></p>",
+     footerHtml:
+        "<p>Thank you for choosing our services!</p>" +
+        "<p>Best regards,<br><strong>{{companyName}}</strong></p>",
     },
     sample: {
       customerName: "Acme Telecom LLC", invoiceNumber: "INV-2026-11-0042", invoiceDate: "30-11-2026",
