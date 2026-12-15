@@ -17,7 +17,6 @@ import {
   usePrefersReducedMotion,
 } from "@chakra-ui/react";
 import { FaExclamationTriangle, FaEye, FaEyeSlash, FaLock } from "react-icons/fa";
-
 import { MemoizedInput as Input } from "../../components/memoizedinput/memoizedinput";
 import { useBranding, FALLBACK_LOGO } from "../../context/BrandingContext";
 
