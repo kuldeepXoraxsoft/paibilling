@@ -101,3 +101,32 @@ export const fetchAllAccountExposure = async ({ accountOwner, page = 1, limit = 
     throw error;
   }
 };
+
+export const downloadExposureTemplate = async () => {
+  try {
+    // Returns a Blob (same pattern as downloadAccountDocument)
+    return await fetchWithTokenRefresh(`${API_BASE_URL}/exposure/upload-template`, {
+      method: 'GET',
+      responseType: 'blob',
+    });
+  } catch (error) {
+    console.error('Error downloading exposure template:', error);
+    throw error;
+  }
+};
+
+export const uploadExposureFile = async (file) => {
+  try {
+    const formData = new FormData();
+    formData.append('file', file);
+
+    // No Content-Type header: browser sets the multipart boundary
+    return await fetchWithTokenRefresh(`${API_BASE_URL}/exposure/upload`, {
+      method: 'POST',
+      body: formData,
+    });
+  } catch (error) {
+    console.error('Error uploading exposure file:', error);
+    throw error;
+  }
+};

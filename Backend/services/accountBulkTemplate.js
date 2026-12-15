@@ -41,6 +41,7 @@ const COLUMNS = [
   { key: 'billingStartDate', header: 'Billing Start Date', required: true, type: 'date', width: 18, note: 'Date cell or YYYY-MM-DD' },
   { key: 'billingCycle', header: 'Billing Cycle', required: true, list: true, width: 16 },
   { key: 'lastBillingDate', header: 'Last Billing Date', type: 'date', width: 18, note: 'Blank = calculated automatically from Billing Start Date and Billing Cycle' },
+  { key: 'openingBalance', header: 'Opening Balance', type: 'number', width: 18, note: 'Optional. Starting balance for the new account (prepaid: credit, postpaid: negative = owed). Blank = 0' },
   { key: 'authType', header: 'Auth Type', list: true, width: 14, note: 'Blank = ip' },
   { key: 'authValues', header: 'Auth Values', required: true, type: 'text', width: 36, note: 'Comma separated (IPs or custom values). Applied to customer and/or vendor side based on Account Role' },
   { key: 'customerTrunks', header: 'Customer Trunks', type: 'text', width: 36, note: 'NAME:PREFIX comma separated, e.g. NCLI:1010, CLI:2010. Used for customer / both' },
@@ -243,6 +244,18 @@ const buildTemplate = async () => {
       } else if (c.type === 'text') {
         cell.numFmt = '@'; // phone / IP / trunks number ya date na ban jayein
       }
+       else if (c.type === 'number') {
+          cell.numFmt = '#,##0.00';
+          cell.dataValidation = {
+            type: 'decimal',
+            operator: 'between',
+            allowBlank: true,
+            formulae: [-1000000000, 1000000000],
+            showErrorMessage: true,
+            errorTitle: 'Invalid amount',
+            error: 'Enter a number',
+          };
+        }
 
       if (c.list && listRef[c.key]) {
         cell.dataValidation = {
@@ -414,6 +427,14 @@ const buildAccountPayloads = (rows, lookups) => {
         return { name: name.trim(), prefix };
       });
 
+    const balanceRaw = get('openingBalance');
+      let openingBalance = null;
+      if (balanceRaw) {
+        const n = Number(balanceRaw.replace(/[,\s$]/g, ''));
+        if (Number.isFinite(n)) openingBalance = +n.toFixed(4);
+        else problems.push(`Opening Balance "${balanceRaw}" is not a valid number`);
+      }
+
     const role = oneOf('accountRole', 'Account Role', ENUMS.accountRole);
     const billingType = oneOf('billingType', 'Billing Type', ENUMS.billingType);
     const billingCycle = oneOf('billingCycle', 'Billing Cycle', ENUMS.billingCycle);
@@ -496,6 +517,7 @@ const buildAccountPayloads = (rows, lookups) => {
       originalCreditLimit: billingType === 'postpaid' ? DEFAULT_POSTPAID_CREDIT_LIMIT : 0,
       sendInvoiceEmail: true,
       lateFeeEnabled: true,
+      ...(openingBalance !== null ? { balance: openingBalance } : {}),
     };
 
     if (isCustomer) {

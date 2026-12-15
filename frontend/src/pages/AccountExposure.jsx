@@ -11,6 +11,7 @@ import {
   MenuList,
   MenuItem,
   Text,
+  HStack,
   VStack,
   Drawer,
   DrawerBody,
@@ -28,6 +29,7 @@ import {
 
 import { SearchIcon } from "@chakra-ui/icons";
 import { FaFileExcel, FaFileCsv } from "react-icons/fa";
+import { formatInTimeZone } from "date-fns-tz";
 import { MemoizedSelect as Select } from "../components/memoizedinput/memoizedinput";
 import useNotify from "../utils/notify";
 import DataTable from "../components/DataTable";
@@ -40,9 +42,18 @@ import {
   exportAccountExposure,
 } from "../utils/api";
 
-import { FiClock, FiPrinter } from "react-icons/fi";
+import { FiClock, FiPrinter, FiCloud } from "react-icons/fi";
 import ActionButton from "../components/Button";
 import PageToolbar from "../components/ui/PageToolbar";
+import UploadExposureModal from "../components/modals/Exposure/UploadExposureModal";
+
+ const safeParseDateValue = (value) => {
+  if (!value) return null;
+  if (value instanceof Date) return isNaN(value.getTime()) ? null : value;
+  const asNum = Number(value);
+  const d = !isNaN(asNum) ? new Date(asNum) : new Date(value);
+  return isNaN(d.getTime()) ? null : d;
+};
 
 const formatAmount = (amount) =>
   Number(amount || 0).toLocaleString("en-US", {
@@ -208,25 +219,55 @@ const buildColumns = (openAuditTrail) => [
       <Badge
         borderRadius="full"
         px="8px"
-        py="3px"
+        py="2px"
         fontWeight="500"
         fontSize="13px"
         bg={
           row.accountRole === "customer"
-            ? "green"
+            ? "green.100"
             : row.accountRole === "vendor"
-              ? "orange.500"
+              ? "orange.100"
               : row.accountRole === "both"
-                ? "blue.500"
-                : "gray"
+                ? "blue.100"
+                : "gray.100"
         }
-        color="white"
+        color={
+          row.accountRole === "customer"
+            ? "green.600"
+            : row.accountRole === "vendor"
+              ? "orange.600"
+              : row.accountRole === "both"
+                ? "blue.600"
+                : "gray.600"
+        }
         textTransform="none"
       >
         {accountRoleLabel[row.accountRole] || "-"}
       </Badge>
     ),
   },
+  {
+    key: "lastUsageAggregationAt",
+    header: "calculated At",
+    minWidth: "250px",
+    render: (_, row) => {
+              const calculated = safeParseDateValue(row.lastUsageAggregationAt);
+    
+              return calculated ? (
+                <HStack align="start" spacing={2}>
+                  <Text fontSize="sm" fontWeight="500">
+                    {formatInTimeZone(calculated, "UTC", "dd/MM/yyyy")} |
+                  </Text>
+                  <Text fontSize="sm" color="gray.600">
+                    {formatInTimeZone(calculated, "UTC", "HH:mm")}  UTC
+                  </Text>
+                </HStack>
+              ) : (
+                <Text fontSize="sm">-</Text>
+              );
+            },
+  },
+  
   {
     key: "netAmount",
     header: "Net Exposure",
@@ -253,19 +294,19 @@ const buildColumns = (openAuditTrail) => [
     header: "Position",
     render: (value) => {
       const map = {
-        receivable: { label: "Receivable", color: "green.500" },
-        payable: { label: "Payable", color: "orange.500" },
-        balanced: { label: "Balanced", color: "gray" },
+        receivable: { label: "Receivable", bg:"green.100", color: "green.600" },
+        payable: { label: "Payable", bg:"orange.100", color: "orange.600" },
+        balanced: { label: "Balanced", bg:"gray.200", color: "gray.600" },
       };
       const badge = map[value] || map.balanced;
       return (
         <Badge
-          bg={badge.color}
+          bg={badge.bg}
           fontSize="13px"
           fontWeight="500"
-          px={3}
-          py="3px"
-          color="white"
+          px={"8px"}
+          py="2px"
+          color={badge.color}
           borderRadius="full"
           textTransform="none"
         >
@@ -281,13 +322,13 @@ const buildColumns = (openAuditTrail) => [
       <Button
         leftIcon={<FiClock />}
         size="xs"
-        variant="ghost"
-        colorScheme="blue"
+        variant="link"
+        color={"blue.700"}
         onClick={() => openAuditTrail(row)}
         isDisabled={!row.accountId}
         title={!row.accountId ? "History unavailable" : ""}
       >
-        View History
+         History
       </Button>
     ),
   },
@@ -307,6 +348,7 @@ const AccountExposure = () => {
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
   const [pagination, setPagination] = useState({ total: 0, page: 1, totalPages: 1 });
   const [hasCalculated, setHasCalculated] = useState(false);
+  const [isUploadOpen, setIsUploadOpen] = useState(false);
 
   // ── Drawer state (Events + Daily History)
   const [auditDrawerOpen, setAuditDrawerOpen] = useState(false);
@@ -499,6 +541,7 @@ const AccountExposure = () => {
     <Box>
       <PageToolbar
         right={
+          <>
           <Menu>
             <MenuButton
               as={Button}
@@ -527,6 +570,12 @@ const AccountExposure = () => {
               </MenuItem>
             </MenuList>
           </Menu>
+          {isAdmin && (
+  <ActionButton color="green" leftIcon={<FiCloud />} onClick={() => setIsUploadOpen(true)}>
+    Bulk Upload
+  </ActionButton>
+)}
+          </>
         }
       />
 
@@ -670,6 +719,11 @@ const AccountExposure = () => {
           </DrawerBody>
         </DrawerContent>
       </Drawer>
+      <UploadExposureModal
+  isOpen={isUploadOpen}
+  onClose={() => setIsUploadOpen(false)}
+  onUploaded={() => (hasCalculated ? fetchPage(pagination.page) : undefined)}
+/>
     </Box>
   );
 };

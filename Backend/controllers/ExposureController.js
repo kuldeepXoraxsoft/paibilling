@@ -5,6 +5,13 @@ const ExposureService = require("../services/ExposureService");
 const logger          = require("../utils/logger");
 const ExcelJS         = require("exceljs");
 const { Parser }      = require("json2csv");
+const {
+  MAX_ROWS,
+  MAX_UPDATES,
+  buildTemplate,
+  parseWorkbook,
+  validateRows,
+} = require("../services/exposureUploadTemplate");
 
 const exposureService = new ExposureService(connection);
 
@@ -365,6 +372,152 @@ const exportExposure = async (req, res) => {
     }
   }
 };
+// ─────────────────────────────────────────────────────────────────────────────
+// Exposure upload (admin only)
+//   GET  /api/exposure/upload-template
+//   POST /api/exposure/upload   (multipart, field "file")
+// ─────────────────────────────────────────────────────────────────────────────
+
+// Same text under `error` and `message`: this controller mixes both shapes.
+const fail = (res, status, text) =>
+  res.status(status).json({ success: false, error: text, message: text });
+
+const requireAdmin = (req, res) => {
+  if (req.user?.role === "admin") return true;
+  fail(res, 403, "Only admins can upload exposure");
+  return false;
+};
+
+const downloadUploadTemplate = async (req, res) => {
+  try {
+    if (!requireAdmin(req, res)) return;
+
+    const accounts = await exposureService.getAllAccountsExposureForExport({ accountOwner: null });
+    const buffer   = await buildTemplate(accounts);
+
+    res.setHeader(
+      "Content-Type",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    );
+    res.setHeader("Content-Disposition", 'attachment; filename="account_exposure_upload_template.xlsx"');
+    res.setHeader("Cache-Control", "no-store");
+    return res.send(Buffer.from(buffer));
+  } catch (err) {
+    logger.error("[ExposureController] downloadUploadTemplate failed", { error: err.message });
+    return fail(res, 500, "Could not generate template");
+  }
+};
+
+const uploadExposure = async (req, res) => {
+  try {
+    if (!requireAdmin(req, res)) return;
+    if (!req.file?.buffer) return fail(res, 400, "Excel file is required");
+
+    // dryRun=true (query ya form field) -> sirf preview, DB me kuch write nahi hoga.
+    const dryRun =
+      String(req.query?.dryRun ?? req.body?.dryRun ?? "").toLowerCase() === "true";
+
+    let rows;
+    try {
+      rows = await parseWorkbook(req.file.buffer);
+    } catch (err) {
+      return fail(res, 400, err.message);
+    }
+
+    if (rows.length === 0) return fail(res, 400, "Sheet has no data rows");
+    if (rows.length > MAX_ROWS) return fail(res, 400, `Too many rows (max ${MAX_ROWS})`);
+
+    const { updates, errors, ignoredCount } = validateRows(rows);
+
+    if (updates.length === 0 && errors.length === 0) {
+      return fail(res, 400, "Nothing to upload. Fill New Net for at least one account.");
+    }
+    if (updates.length > MAX_UPDATES) {
+      return fail(res, 400, `Maximum ${MAX_UPDATES} accounts can be updated per upload. Split the file.`);
+    }
+
+    // One query: which uploaded Account IDs actually exist
+    const Account = require("../models/Account");
+    const found = updates.length
+      ? await Account.findAll({
+          where: { accountId: updates.map((u) => u.accountId) },
+          attributes: ["accountId", "accountName"],
+          raw: true,
+        })
+      : [];
+    const nameById = new Map(found.map((a) => [String(a.accountId), a.accountName]));
+
+    const referenceId = `UPLOAD-${Date.now()}`;
+    let processedCount = 0;
+    let unchangedCount = 0;
+    const preview = [];
+
+    // Sequential on purpose: each row is its own row-locked transaction
+    for (const u of updates) {
+      if (!nameById.has(u.accountId)) {
+        errors.push({ row: u.row, accountId: u.accountId, accountName: null, error: "Account ID not found" });
+        continue;
+      }
+
+      try {
+        const result = await exposureService.setNetExposure(u.accountId, u.net, {
+          referenceId,
+          dryRun,
+          metadata: { source: "excel_upload", row: u.row, uploadedBy: req.user?.id ?? null },
+        });
+
+        if (result.changed) processedCount += 1;
+        else unchangedCount += 1;
+
+        preview.push({
+          row: u.row,
+          accountId: u.accountId,
+          accountName: nameById.get(u.accountId) ?? null,
+          changed: !!result.changed,
+          previousNet: result.previousNet ?? null,
+          newNet: result.newNet ?? null,
+          delta: result.delta ?? 0,
+        });
+      } catch (err) {
+        errors.push({
+          row: u.row,
+          accountId: u.accountId,
+          accountName: nameById.get(u.accountId) ?? null,
+          error: err.message.replace("[ExposureService] ", ""),
+        });
+      }
+    }
+
+    errors.sort((a, b) => a.row - b.row);
+    preview.sort((a, b) => a.row - b.row);
+
+    logger.info("[ExposureController] exposure upload done", {
+      referenceId,
+      dryRun,
+      by: req.user?.id,
+      processedCount,
+      unchangedCount,
+      ignoredCount,
+      failed: errors.length,
+    });
+
+    return res.json({
+      success: true,
+      dryRun,
+      referenceId: dryRun ? null : referenceId,
+      processedCount,
+      unchangedCount,
+      ignoredCount,
+      failedCount: errors.length,
+      errors,
+      // Preview/result per row (previousNet -> newNet). Frontend chahe to dikhaye, nahi to ignore kare.
+      results: preview,
+    });
+  } catch (err) {
+    logger.error("[ExposureController] uploadExposure failed", { error: err.message, stack: err.stack });
+    return fail(res, 500, "Exposure upload failed");
+  }
+};
 
 module.exports = {
   getAllAccountsExposure,
@@ -375,5 +528,7 @@ module.exports = {
   recordInvoice,
   recordPayment,
   exportExposure,
+  downloadUploadTemplate,
+  uploadExposure,
   exposureService,
 };

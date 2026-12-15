@@ -40,7 +40,7 @@ const {
   getTrunkName,
   stripTrunkPrefix,
 } = require("../utils/trunkUtils");
-const { exposureService } = require("../controllers/ExposureController");
+const { exposureService } = require("./exposureController");
 let hasLoggedPuppeteerExecutablePath = false;
 
 /* ===================== PDF: TEMPLATE / LOGO / CHROMIUM CACHES =====================

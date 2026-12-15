@@ -30,7 +30,7 @@ const logger = require('../utils/logger');
 // themselves continue to store customerCode/vendorCode as their own
 // identifier. This keeps CDR aggregation, invoices (manual + automated),
 // and payments all writing to the same account_exposure row.
-const { exposureService } = require('../controllers/ExposureController');
+const { exposureService } = require('../controllers/exposureController');
 
 /* ===================== HELPER: FORMAT TIME ===================== */
 const formatTime = (date, hour = 0, isEnd = false) => {

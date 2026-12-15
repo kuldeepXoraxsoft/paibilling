@@ -16,10 +16,11 @@ export default function ActionButton({
       minW={minW}
       size="sm"
       border="1px solid"
-      borderColor={`${color}.700`}
-      bg={`${color}.700`}
+      borderColor={`${color}.600`}
+      bg={`${color}.600`}
       _hover={{
         bg: `${color}.700`,
+        borderColor: `${color}.700`,
       }}
       borderRadius="8px"
       color={`white`}

@@ -124,12 +124,11 @@ const DEFAULT_SEND_EMAIL_MODAL = {
   isSending: false,
 };
 
-const BULK_CONCURRENCY = 5;
 const NON_SENDABLE_INVOICE_STATUSES = new Set(["cancelled", "void"]);
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
-const safeParseDateValue = (value) => {
+ const safeParseDateValue = (value) => {
   if (!value) return null;
   if (value instanceof Date) return isNaN(value.getTime()) ? null : value;
   const asNum = Number(value);

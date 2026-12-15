@@ -371,6 +371,139 @@ class ExposureService {
     return this._attachExposure(accounts);
   }
 
+    // ─────────────────────────────────────────────────────────────────────────────
+  // EXPOSURE UPLOAD — SET AR / AP to an absolute value
+  //
+  // Row-locks the exposure row, computes (target - current) and applies that
+  // delta through the same atomic upsert + audit path as every other event,
+  // so history, balanceAfter and cache invalidation stay consistent.
+  // `ar` / `ap` = null means "leave this balance untouched".
+  // Re-running with the same values is a no-op (delta 0).
+  // ─────────────────────────────────────────────────────────────────────────────
+
+  async setExposureBalances(accountId, { ar = null, ap = null } = {}, { referenceId = null, metadata = null } = {}) {
+    const hasAr = ar !== null && ar !== undefined;
+    const hasAp = ap !== null && ap !== undefined;
+    if (!hasAr && !hasAp) return { changed: false };
+
+    const targetAr = hasAr ? this._parseBalance(ar, "AR amount") : null;
+    const targetAp = hasAp ? this._parseBalance(ap, "AP amount") : null;
+    const round4   = (n) => +Number(n).toFixed(4);
+
+    const result = await sequelize.transaction(async (t) => {
+      const rows = await sequelize.query(
+        `SELECT "arExposure", "apExposure"
+           FROM account_exposure
+          WHERE "accountId" = :accountId
+            FOR UPDATE`,
+        { replacements: { accountId }, type: QueryTypes.SELECT, transaction: t }
+      );
+
+      const currentAr = parseFloat(rows[0]?.arExposure) || 0;
+      const currentAp = parseFloat(rows[0]?.apExposure) || 0;
+      const deltaAr   = hasAr ? round4(targetAr - currentAr) : 0;
+      const deltaAp   = hasAp ? round4(targetAp - currentAp) : 0;
+
+      if (Math.abs(deltaAr) < 0.00005 && Math.abs(deltaAp) < 0.00005) {
+        return { changed: false };
+      }
+
+      const row = await this._applyDelta(accountId, { ar: deltaAr, ap: deltaAp }, false, t);
+      await this._audit({
+        accountId,
+        eventType: "EXPOSURE_UPLOAD_ADJUSTMENT",
+        referenceId,
+        metadata,
+        deltas: { ar: deltaAr, ap: deltaAp },
+        row,
+        t,
+      });
+
+      return { changed: true, deltaAr, deltaAp };
+    });
+
+    // _applyDelta invalidated the cache inside the transaction; do it again
+    // after commit so a reader can't re-cache the pre-commit value.
+    if (result.changed) await this._invalidateCache(accountId);
+    return result;
+  }
+
+    // ─────────────────────────────────────────────────────────────────────────────
+  // EXPOSURE UPLOAD — SET NET EXPOSURE to an absolute value
+  //
+  // net = (ar + unbilledCustomer) - (ap + unbilledVendor)
+  // Positive net = receivable, negative net = payable.
+  //
+  // Row-locks the exposure row, computes (target - currentNet) and books it as
+  // an adjustment: positive delta -> AR, negative delta -> AP.
+  // Unbilled usage is never touched. Re-running with the same value is a no-op.
+  // dryRun = true: computes and returns the result, writes nothing.
+  // ─────────────────────────────────────────────────────────────────────────────
+
+  async setNetExposure(accountId, netTarget, { referenceId = null, metadata = null, dryRun = false } = {}) {
+    if (netTarget === null || netTarget === undefined || String(netTarget).trim() === "") {
+      return { changed: false };
+    }
+
+    const Account = require("../models/Account");
+    const round4  = (n) => +Number(n).toFixed(4);
+    const target  = round4(this._parseNet(netTarget, "net exposure"));
+
+    const accountExists = await Account.count({ where: { accountId: String(accountId) } });
+    if (!accountExists) {
+      throw new Error(`[ExposureService] Account not found: "${accountId}"`);
+    }
+
+    const result = await sequelize.transaction(async (t) => {
+      const rows = await sequelize.query(
+        `SELECT "arExposure", "apExposure",
+                "unbilledCustomerUsage", "unbilledVendorUsage"
+           FROM account_exposure
+          WHERE "accountId" = :accountId
+            FOR UPDATE`,
+        { replacements: { accountId }, type: QueryTypes.SELECT, transaction: t }
+      );
+
+      const r = rows[0] || {};
+      const currentAr = parseFloat(r.arExposure)            || 0;
+      const currentAp = parseFloat(r.apExposure)            || 0;
+      const unbilledC = parseFloat(r.unbilledCustomerUsage) || 0;
+      const unbilledV = parseFloat(r.unbilledVendorUsage)   || 0;
+
+      const currentNet = round4(currentAr + unbilledC - currentAp - unbilledV);
+      const delta      = round4(target - currentNet);
+
+      if (Math.abs(delta) < 0.00005) {
+        return { changed: false, previousNet: currentNet, newNet: currentNet, delta: 0 };
+      }
+
+      const deltaAr = delta > 0 ? delta : 0;
+      const deltaAp = delta < 0 ? -delta : 0;
+
+      if (dryRun) {
+        return { changed: true, dryRun: true, previousNet: currentNet, newNet: target, delta, deltaAr, deltaAp };
+      }
+
+      const row = await this._applyDelta(accountId, { ar: deltaAr, ap: deltaAp }, false, t);
+      await this._audit({
+        accountId,
+        eventType: "EXPOSURE_UPLOAD_ADJUSTMENT",
+        referenceId,
+        metadata: { ...(metadata || {}), mode: "NET", previousNet: currentNet, targetNet: target },
+        deltas: { ar: deltaAr, ap: deltaAp },
+        row,
+        t,
+      });
+
+      return { changed: true, previousNet: currentNet, newNet: target, delta, deltaAr, deltaAp };
+    });
+
+    // _applyDelta invalidated the cache inside the transaction; do it again
+    // after commit so a reader can't re-cache the pre-commit value.
+    if (result.changed && !result.dryRun) await this._invalidateCache(accountId);
+    return result;
+  }
+
   // ─────────────────────────────────────────────────────────────────────────────
   // PRIVATE HELPERS
   // ─────────────────────────────────────────────────────────────────────────────
@@ -433,6 +566,22 @@ class ExposureService {
   _parse(value, label) {
     const n = parseFloat(value);
     if (!isFinite(n) || n <= 0) {
+      throw new Error(`[ExposureService] Invalid ${label}: "${value}"`);
+    }
+    return n;
+  }
+
+    _parseBalance(value, label) {
+    const n = parseFloat(value);
+    if (!isFinite(n) || n < 0) {
+      throw new Error(`[ExposureService] Invalid ${label}: "${value}"`);
+    }
+    return n;
+  }
+
+    _parseNet(value, label) {
+    const n = parseFloat(value);
+    if (!isFinite(n) || Math.abs(n) > 1e13) {
       throw new Error(`[ExposureService] Invalid ${label}: "${value}"`);
     }
     return n;

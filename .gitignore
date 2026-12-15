@@ -31,6 +31,8 @@ frontend/build/
 .env.*
 Backend/.env
 frontend/.env
+/public/
+
 
 # Runtime generated backend files
 Backend/uploads/
