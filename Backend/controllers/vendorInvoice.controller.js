@@ -10,7 +10,7 @@ const { normalizeStoredPath, toStoredRelativePath } = require('../config/storage
 const H = require('../utils/reportHelper');
 const EmailService = require('../services/EmailService');
 const BillingAutomationService = require('../services/BillingAutomationService');
-const { exposureService } = require("../controllers/ExposureController"); 
+const { exposureService } = require("../controllers/exposureController"); 
 const {
   addDays,
   calculateNextBillingDate,
