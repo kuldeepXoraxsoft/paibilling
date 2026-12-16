@@ -61,6 +61,7 @@ import useNotify from "../utils/notify";
 import {
   MemoizedInput as Input,
   MemoizedSelect as Select,
+  MemoizedSearchSelect as SearchSelect,
 } from "../components/memoizedinput/memoizedinput";
 import DataTable from "../components/DataTable";
 import ConfirmDialog from "../components/modals/ConfirmDialog";
@@ -202,6 +203,13 @@ const toLocalDateInputValue = (value) => {
 };
 
 const getTodayInputValue = () => toLocalDateInputValue(new Date());
+
+const getVendorLabel = (vendor) => {
+  if (!vendor) return "";
+  const code = vendor.vendorCode || vendor.accountId;
+  const bilateralTag = vendor.accountRole === "both" ? " [Bilateral]" : "";
+  return `${vendor.accountName} (${code})${bilateralTag}`;
+};
 
 // ── Status badge helper ───────────────────────────────────────
 const StatusBadge = ({ status }) => {
@@ -1955,51 +1963,42 @@ const UploadTab = ({ onViewInvoices, onSuccess, vendorRefreshToken }) => {
             <CardBody pt={0}>
               <SimpleGrid columns={{ base: 1, md: 2 }} spacing={4}>
                 <FormControl
-                  isInvalid={!!errors.vendorCode}
-                  isRequired
-                  gridColumn={{ md: "span 1" }}
-                >
-                  <FormLabel fontSize="sm" color={label} fontWeight="500">
-                    Vendor
-                  </FormLabel>
-                  <InputGroup size="sm">
-                    <InputLeftElement pointerEvents="none" color="gray.400">
-                      <FiTruck />
-                    </InputLeftElement>
-                    <Select
-                      pl={10}
-                      placeholder={
-                        isLoadingVendors
-                          ? "Loading vendors..."
-                          : "Select vendor…"
-                      }
-                      value={form.vendorCode}
-                      onChange={(e) =>
-                        handleField("vendorCode", e.target.value)
-                      }
-                      borderColor={border}
-                      fontSize="sm"
-                      disabled={isLoadingVendors}
-                      _focus={{
-                        borderColor: "blue.400",
-                        boxShadow: "0 0 0 1px var(--chakra-colors-blue-400)",
-                      }}
-                    >
-                      {vendors.map((v) => (
-                        <option
-                          key={v.vendorCode || v.accountId}
-                          value={v.vendorCode || v.accountId}
-                        >
-                          {v.accountName} ({v.vendorCode || v.accountId}){" "}
-                          {v.accountRole === "both" ? "[Bilateral]" : ""}
-                        </option>
-                      ))}
-                    </Select>
-                  </InputGroup>
-                  <FormErrorMessage fontSize="xs">
-                    {errors.vendorCode}
-                  </FormErrorMessage>
-                </FormControl>
+  isInvalid={!!errors.vendorCode}
+  isRequired
+  gridColumn={{ md: "span 1" }}
+>
+  <FormLabel fontSize="sm" color={label} fontWeight="500">
+    Vendor
+  </FormLabel>
+  <SearchSelect
+    name="vendorSearch"
+    placeholder={isLoadingVendors ? "Loading vendors..." : "Search vendor..."}
+    size="sm"
+    fontSize="sm"
+    borderColor={border}
+    data={
+      form.vendorCode
+        ? getVendorLabel(
+            vendors.find(
+              (v) =>
+                String(v.vendorCode || v.accountId) === String(form.vendorCode),
+            ),
+          )
+        : ""
+    }
+    disabled={isLoadingVendors || isSubmitting}
+    options={vendors.map((v) => getVendorLabel(v))}
+    onSelect={(e) => {
+      const selectedLabel = e.target.value;
+      const match = vendors.find((v) => getVendorLabel(v) === selectedLabel);
+      handleField(
+        "vendorCode",
+        match ? String(match.vendorCode || match.accountId) : "",
+      );
+    }}
+  />
+  <FormErrorMessage fontSize="xs">{errors.vendorCode}</FormErrorMessage>
+</FormControl>
                 <FormControl isInvalid={!!errors.invoiceNumber} isRequired>
                   <FormLabel fontSize="sm" color={label} fontWeight="500">
                     Invoice Number

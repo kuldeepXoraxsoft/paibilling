@@ -25,6 +25,7 @@ import { FiFileText } from "react-icons/fi";
 import {
   MemoizedInput as Input,
   MemoizedSelect as Select,
+  MemoizedSearchSelect as SearchSelect,
 } from "../../memoizedinput/memoizedinput";
 import {
   calculateNextBillingDate,
@@ -46,6 +47,13 @@ const toLocalDateInputValue = (value) => {
   return `${source.getFullYear()}-${pad2(source.getMonth() + 1)}-${pad2(source.getDate())}`;
 };
 
+const getCustomerLabel = (customer) => {
+  if (!customer) return "";
+  const code = customer.customerCode || customer.gatewayId;
+  const bilateralTag = customer.accountRole === "both" ? " [Bilateral]" : "";
+  return `${customer.accountName} (${code})${bilateralTag}`;
+};
+
 const GenerateInvoiceModal = ({
   isOpen,
   onClose,
@@ -55,6 +63,11 @@ const GenerateInvoiceModal = ({
   onGenerate,
   isSubmitting = false,
 }) => {
+
+  const customerOptions = customers.filter(
+    (c) => c.accountRole === "customer" || c.accountRole === "both",
+  );
+
   const buildBillingPeriodValues = (selectedAccount) => {
     const billingCycle = selectedAccount?.billingCycle || "monthly";
     const customerLastBillingDate =
@@ -222,33 +235,29 @@ const GenerateInvoiceModal = ({
           <VStack spacing={6} align="stretch">
             {/* Customer Selection */}
             <FormControl isRequired>
-              <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>
-                Select Customer
-              </FormLabel>
-              <Select
-                placeholder="Choose a customer..."
-                value={generateForm.customerId}
-                onChange={(e) => handleAccountChange(e.target.value)}
-                size="md"
-                isDisabled={isSubmitting}
-              >
-                {customers
-                  .filter((c) => {
-                    return (
-                      c.accountRole === "customer" || c.accountRole === "both"
-                    );
-                  })
-                  .map((customer) => (
-                    <option
-                      key={customer.accountId}
-                      value={getAccountSelectionValue(customer)}
-                    >
-                      {customer.accountName} (
-                      {customer.customerCode || customer.gatewayId})
-                    </option>
-                  ))}
-              </Select>
-            </FormControl>
+  <FormLabel fontSize="xs" fontWeight="600" color="gray.500" mb={2}>
+    Select Customer
+  </FormLabel>
+  <SearchSelect
+    name="customerSearch"
+    placeholder="Search customer..."
+    size="md"
+    data={
+      generateForm.customerId
+        ? getCustomerLabel(getSelectedAccount(generateForm.customerId))
+        : ""
+    }
+    disabled={isSubmitting}
+    options={customerOptions.map((c) => getCustomerLabel(c))}
+    onSelect={(e) => {
+      const selectedLabel = e.target.value;
+      const match = customerOptions.find(
+        (c) => getCustomerLabel(c) === selectedLabel,
+      );
+      handleAccountChange(match ? getAccountSelectionValue(match) : "");
+    }}
+  />
+</FormControl>
 
             {/* Billing Period */}
             <Box>

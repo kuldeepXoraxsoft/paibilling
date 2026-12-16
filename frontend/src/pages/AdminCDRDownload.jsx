@@ -27,6 +27,7 @@ import {
 import {
   MemoizedInput as Input,
   MemoizedSelect as Select,
+  MemoizedSearchSelect as SearchSelect,
 } from "../components/memoizedinput/memoizedinput";
 import useNotify from "../utils/notify";
 import {
@@ -43,6 +44,11 @@ import {
 import { downloadCDRCSV, fetchReportAccounts } from "../utils/api";
 import { fromDateTimeUtcInput, toDateTimeUtcInput } from "../utils/dateInput";
 import ActionButton from "../components/Button";
+
+const ALL_ACCOUNTS_LABEL = "All Accounts";
+
+const getAccountLabel = (account) =>
+  `${account.accountName} (${account.accountRole})`;
 
 // ─── Component ─────────────────────────────────────────────────────
 
@@ -261,6 +267,19 @@ const AdminCDRDownload = () => {
     return account?.accountName ?? "Selected Account";
   }, [selectedAccountId, accountOptions]);
 
+  const selectedAccountLabel = useMemo(() => {
+  if (selectedAccountId === "all") return ALL_ACCOUNTS_LABEL;
+  const account = accountOptions.find(
+    (acc) => String(acc.id) === selectedAccountId,
+  );
+  return account ? getAccountLabel(account) : ALL_ACCOUNTS_LABEL;
+}, [selectedAccountId, accountOptions]);
+
+const accountSearchOptions = useMemo(
+  () => [ALL_ACCOUNTS_LABEL, ...accountOptions.map(getAccountLabel)],
+  [accountOptions],
+);
+
   const cdrTypeLabel = useMemo(() => {
     if (cdrSide === "all") return "All CDRs";
     return `${cdrSide.charAt(0).toUpperCase()}${cdrSide.slice(1)} CDRs`;
@@ -449,23 +468,22 @@ const AdminCDRDownload = () => {
                           </Text>
                         </Box>
                       ) : (
-                        <Select
-                          value={selectedAccountId}
-                          onChange={(e) => setSelectedAccountId(e.target.value)}
-                          size="sm"
-                          borderRadius="md"
-                          _focus={{
-                            borderColor: "blue.500",
-                            boxShadow: "0 0 0 1px #3182ce",
-                          }}
-                        >
-                          <option value="all">All Accounts</option>
-                          {accountOptions.map((account) => (
-                            <option key={account.id} value={String(account.id)}>
-                              {account.accountName} ({account.accountRole})
-                            </option>
-                          ))}
-                        </Select>
+                       <SearchSelect
+  name="cdrAccountSearch"
+  placeholder="Search account..."
+  size="sm"
+  data={selectedAccountLabel}
+  options={accountSearchOptions}
+  onSelect={(e) => {
+    const label = e.target.value;
+    if (!label || label === ALL_ACCOUNTS_LABEL) {
+      setSelectedAccountId("all");
+      return;
+    }
+    const match = accountOptions.find((acc) => getAccountLabel(acc) === label);
+    setSelectedAccountId(match ? String(match.id) : "all");
+  }}
+/>
                       )}
                       <Text fontSize="xs" color="gray.500" mt={1}>
                         {accountOptions.length} accounts available for filtering

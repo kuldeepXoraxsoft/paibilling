@@ -43,7 +43,7 @@ const COLUMNS = [
   { key: 'lastBillingDate', header: 'Last Billing Date', type: 'date', width: 18, note: 'Blank = calculated automatically from Billing Start Date and Billing Cycle' },
   { key: 'openingBalance', header: 'Opening Balance', type: 'number', width: 18, note: 'Optional. Starting balance for the new account (prepaid: credit, postpaid: negative = owed). Blank = 0' },
   { key: 'authType', header: 'Auth Type', list: true, width: 14, note: 'Blank = ip' },
-  { key: 'authValues', header: 'Auth Values', required: true, type: 'text', width: 36, note: 'Comma separated (IPs or custom values). Applied to customer and/or vendor side based on Account Role' },
+  { key: 'authValues', header: 'Auth Values', type: 'text', width: 36, note: 'Comma separated (IPs or custom values). Applied to customer and/or vendor side based on Account Role' },
   { key: 'customerTrunks', header: 'Customer Trunks', type: 'text', width: 36, note: 'NAME:PREFIX comma separated, e.g. NCLI:1010, CLI:2010. Used for customer / both' },
   { key: 'vendorTrunks', header: 'Vendor Trunks', type: 'text', width: 36, note: 'NAME:PREFIX comma separated. Used for vendor / both' },
 ];
