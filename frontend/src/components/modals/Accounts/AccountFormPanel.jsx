@@ -2868,22 +2868,33 @@ const AccountFormPanel = ({
                                 </FormLabel>
                                 <Input
                                   id="field-customerauthenticationValue"
-                                  isMultiple
-                                  value={formData.customerauthenticationValue}
+                                  value={normalizeListToInput(
+                                    formData.customerauthenticationValue,
+                                  )}
                                   onChange={(e) => {
                                     setFormData((fd) => ({
                                       ...fd,
                                       customerauthenticationValue:
-                                        e.target.value,
+                                        e.target.value, // raw string rakho typing ke time
                                     }));
                                     clearFieldError(
                                       "customerauthenticationValue",
                                     );
                                   }}
+                                  onBlur={() =>
+                                    // blur pe clean + dedupe kar do
+                                    setFormData((fd) => ({
+                                      ...fd,
+                                      customerauthenticationValue:
+                                        normalizeAuthValues(
+                                          fd.customerauthenticationValue,
+                                        ).join(", "),
+                                    }))
+                                  }
                                   placeholder={
                                     formData.customerauthenticationType === "ip"
-                                      ? "Type an IP and press Enter"
-                                      : "Type a value and press Enter"
+                                      ? "e.g. 1.1.1.1, 2.2.2.2"
+                                      : "e.g. value1, value2"
                                   }
                                   isDisabled={isViewMode}
                                   _dark={{ bg: "gray.800" }}
@@ -2896,7 +2907,7 @@ const AccountFormPanel = ({
                                   }
                                 >
                                   {fieldErrors.customerauthenticationValue ||
-                                    `Press Enter to add each ${formData.customerauthenticationType === "ip" ? "IP address" : "value"}`}
+                                    `Comma-separated ${formData.customerauthenticationType === "ip" ? "IP addresses" : "values"}`}
                                 </FormHelperText>
                               </FormControl>
                             </VStack>
@@ -2997,8 +3008,9 @@ const AccountFormPanel = ({
                                 </FormLabel>
                                 <Input
                                   id="field-vendorauthenticationValue"
-                                  isMultiple
-                                  value={formData.vendorauthenticationValue}
+                                  value={normalizeListToInput(
+                                    formData.vendorauthenticationValue,
+                                  )}
                                   onChange={(e) => {
                                     setFormData((fd) => ({
                                       ...fd,
@@ -3008,10 +3020,19 @@ const AccountFormPanel = ({
                                       "vendorauthenticationValue",
                                     );
                                   }}
+                                  onBlur={() =>
+                                    setFormData((fd) => ({
+                                      ...fd,
+                                      vendorauthenticationValue:
+                                        normalizeAuthValues(
+                                          fd.vendorauthenticationValue,
+                                        ).join(", "),
+                                    }))
+                                  }
                                   placeholder={
                                     formData.vendorauthenticationType === "ip"
-                                      ? "Type an IP and press Enter"
-                                      : "Type a value and press Enter"
+                                      ? "e.g. 1.1.1.1, 2.2.2.2"
+                                      : "e.g. value1, value2"
                                   }
                                   isDisabled={isViewMode}
                                 />
@@ -3023,7 +3044,7 @@ const AccountFormPanel = ({
                                   }
                                 >
                                   {fieldErrors.vendorauthenticationValue ||
-                                    `Press Enter to add each ${formData.vendorauthenticationType === "ip" ? "IP address" : "value"}`}
+                                    `Comma-separated ${formData.vendorauthenticationType === "ip" ? "IP addresses" : "values"}`}
                                 </FormHelperText>
                               </FormControl>
                             </VStack>

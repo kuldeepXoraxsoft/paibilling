@@ -32,6 +32,7 @@ frontend/build/
 Backend/.env
 frontend/.env
 /public/
+/frontend/public/
 
 
 # Runtime generated backend files
