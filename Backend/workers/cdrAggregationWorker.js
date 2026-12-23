@@ -99,6 +99,7 @@ async function runAggregation() {
          "customerExposureProcessed",
          "vendorExposureProcessed",
          callerip, calleeip,
+          starttime, stoptime,
          customeraccount, customername,
          agentaccount, agentname,
          fee, tax, suitefee, incomefee, incometax,
@@ -116,9 +117,22 @@ async function runAggregation() {
 
     const getOrCreate = (accountId) => {
       if (!accountDeltaMap.has(accountId)) {
-        accountDeltaMap.set(accountId, { customerRevenue: 0, vendorCost: 0, cdrIds: new Set() });
+        accountDeltaMap.set(accountId, {
+          customerRevenue: 0,
+          vendorCost: 0,
+          usageUpToMs: 0,
+          cdrIds: new Set(),
+        });
       }
       return accountDeltaMap.get(accountId);
+    };
+
+    const cdrTimeMs = (cdr) => {
+      const stop  = Number(cdr.stoptime);
+      const start = Number(cdr.starttime);
+      if (Number.isFinite(stop)  && stop  > 0) return stop;
+      if (Number.isFinite(start) && start > 0) return start;
+      return 0;
     };
 
     for (const cdr of cdrRows) {
@@ -131,6 +145,7 @@ async function runAggregation() {
           const entry = getOrCreate(customerAccount.accountId);
           entry.customerRevenue += revenueFromCDR(cdr);
           entry.cdrIds.add(cdr.id);
+          entry.usageUpToMs = Math.max(entry.usageUpToMs, cdrTimeMs(cdr));
           customerMatched = true;
         }
         customerProcessedIds.add(cdr.id);
@@ -163,10 +178,11 @@ async function runAggregation() {
     for (const [platformAccountId, delta] of batches) {
       await exposureService.onCdrAggregation(
         platformAccountId,
-        {
+         {
           customerRevenue: delta.customerRevenue,
           vendorCost: delta.vendorCost,
           cdrCount: delta.cdrIds.size,
+          usageUpTo: delta.usageUpToMs > 0 ? new Date(delta.usageUpToMs) : null,
         },
         t,
       );

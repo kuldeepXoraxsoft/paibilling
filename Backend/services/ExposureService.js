@@ -30,7 +30,7 @@ class ExposureService {
   // INTERNAL — single atomic upsert, returns post-update row
   // ─────────────────────────────────────────────────────────────────────────────
 
-  async _applyDelta(accountId, deltas, isCdrAggregation = false, t = null) {
+  async _applyDelta(accountId, deltas, isCdrAggregation = false, t = null, usageUpTo = null) {
     if (accountId === null || accountId === undefined || String(accountId).trim() === "") {
       throw new Error("[ExposureService] accountId is required");
     }
@@ -47,16 +47,17 @@ class ExposureService {
          ("accountId", "arExposure", "apExposure",
           "unbilledCustomerUsage", "unbilledVendorUsage",
           "lastUsageAggregationAt", "createdAt", "updatedAt")
-       VALUES
+        VALUES
          (:accountId, :ar, :ap, :unbilledCustomer, :unbilledVendor,
-          :aggregationTs, NOW(), NOW())
+          :aggregationTs::timestamptz, NOW(), NOW())
        ON CONFLICT ("accountId") DO UPDATE SET
          "arExposure"             = account_exposure."arExposure"            + :ar,
          "apExposure"             = account_exposure."apExposure"            + :ap,
          "unbilledCustomerUsage"  = account_exposure."unbilledCustomerUsage" + :unbilledCustomer,
          "unbilledVendorUsage"    = account_exposure."unbilledVendorUsage"   + :unbilledVendor,
          "lastUsageAggregationAt" = CASE
-           WHEN :isCdrAggregation::boolean THEN NOW()
+           WHEN :isCdrAggregation::boolean
+             THEN GREATEST(account_exposure."lastUsageAggregationAt", :aggregationTs::timestamptz)
            ELSE account_exposure."lastUsageAggregationAt"
          END,
          "updatedAt" = NOW()
@@ -72,7 +73,7 @@ class ExposureService {
           ap,
           unbilledCustomer,
           unbilledVendor,
-          aggregationTs:    isCdrAggregation ? new Date() : null,
+          aggregationTs:    isCdrAggregation ? usageUpTo : null,
           isCdrAggregation,
         },
         type:        QueryTypes.SELECT,
@@ -184,7 +185,7 @@ class ExposureService {
   // unbilledCustomer ↑ | unbilledVendor ↑ | sets lastUsageAggregationAt
   // ─────────────────────────────────────────────────────────────────────────────
 
-  async onCdrAggregation(accountId, { customerRevenue, vendorCost, cdrCount }, t) {
+   async onCdrAggregation(accountId, { customerRevenue, vendorCost, cdrCount, usageUpTo = null }, t) {
     const rev  = parseFloat(customerRevenue);
     const cost = parseFloat(vendorCost);
 
@@ -202,7 +203,8 @@ class ExposureService {
       accountId,
       { unbilledCustomer: safeRev, unbilledVendor: safeCost },
       true, // sets lastUsageAggregationAt inside the upsert
-      t
+      t,
+      usageUpTo,
     );
   }
 
