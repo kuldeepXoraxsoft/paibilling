@@ -22,10 +22,17 @@ import {
 import { CARD_PROPS, FORM_LABEL_PROPS, INPUT_PROPS } from "../Constants";
 import SectionHeader from "../components/SectionHeader";
 import ToggleRow from "../components/ToggleRow";
+import ExposureStartCard from "../components/ExposureStartCard";
 import LogoUploader from "../../../components/ui/Logouploader";
 import { useBranding } from "../../../context/BrandingContext";
 
-const GeneralTab = ({ settings, updateSetting, logoDraft, onLogoChange }) => {
+const GeneralTab = ({
+  settings,
+  updateSetting,
+  logoDraft,
+  onLogoChange,
+  onExposureStartSaved,
+}) => {
   const { branding } = useBranding();
   // Pending pick > pending removal > logo currently saved on the server
   const logoValue = logoDraft?.file
@@ -230,6 +237,11 @@ const GeneralTab = ({ settings, updateSetting, logoDraft, onLogoChange }) => {
           </Box>
         </CardBody>
       </Card>
+
+      <ExposureStartCard
+        exposureStartAt={settings.exposureStartAt}
+        onSaved={onExposureStartSaved}
+      />
     </VStack>
   );
 };

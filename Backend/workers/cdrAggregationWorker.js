@@ -5,6 +5,7 @@ const connection      = require("../redis/connection");
 const sequelize       = require("../config/db");
 const { QueryTypes }  = require("sequelize");
 const ExposureService = require("../services/ExposureService");
+const { getExposureCutoffMs } = require("../services/exposureCutoff");
 const logger          = require("../utils/logger");
 const Account         = require("../models/Account");
 const { matchCDRToAccount } = require("../utils/reportHelper");
@@ -14,10 +15,6 @@ const exposureService = new ExposureService(connection);
 const BATCH_LIMIT = 50_000;
 const CHUNK       = 5_000;
 
-// ─────────────────────────────────────────────────────────────────────────────
-// JS-side revenue/cost calculation — mirrors H.revenue / H.cost SQL literals
-// in reportHelper.js, but operates on plain JS row objects instead of SQL.
-// ─────────────────────────────────────────────────────────────────────────────
 const numOrZero = (v) => {
   const n = parseFloat(v);
   return Number.isFinite(n) ? n : 0;
@@ -35,12 +32,16 @@ const costFromCDR = (cdr) =>
   numOrZero(cdr.agenttax) +
   numOrZero(cdr.agentsuitefee);
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Core aggregation — runs inside a single Sequelize transaction
-// ─────────────────────────────────────────────────────────────────────────────
-
 async function runAggregation() {
-  // Load account list OUTSIDE the transaction — read-only, no locking needed.
+  // ── Barrier: no cutoff configured -> never touch historical CDRs ─────────
+  // If settings can't be read this throws, the job fails and BullMQ retries it.
+  // Failing closed is intentional: better a delayed run than an unbounded one.
+  const cutoffMs = await getExposureCutoffMs();
+  if (!cutoffMs) {
+    logger.warn("[CdrAggregationWorker] exposureStartAt not set - aggregation paused");
+    return { processed: 0, accounts: 0, unmatched: 0, skipped: "exposureStartAt-not-set" };
+  }
+
   const accounts = await Account.findAll({
     where: { active: true },
     attributes: [
@@ -58,9 +59,6 @@ async function runAggregation() {
     raw: true,
   });
 
-  // Split by role once — mirrors buildAccountConditions()'s role filtering,
-  // so a vendor-only account can never be matched on the customer side and
-  // vice versa.
   const customerAccounts = accounts.filter((a) =>
     ["customer", "both"].includes(a.accountRole),
   );
@@ -69,12 +67,13 @@ async function runAggregation() {
   );
 
   return sequelize.transaction(async (t) => {
-    // ── Step 1: Claim a batch with row-level locking ───────────────────────
+    // ── Step 1: Claim a batch (only CDRs at/after the cutoff) ──────────────
     const claimedIds = await sequelize.query(
       `SELECT id
        FROM cdrs
        WHERE
          "isAggregated" = false
+         AND CAST(starttime AS BIGINT) >= :cutoff
          AND (
            "customerExposureProcessed" = false
            OR
@@ -83,13 +82,17 @@ async function runAggregation() {
        ORDER BY "createdAt"
        LIMIT :limit
        FOR UPDATE SKIP LOCKED`,
-      { replacements: { limit: BATCH_LIMIT }, type: QueryTypes.SELECT, transaction: t },
+      {
+        replacements: { limit: BATCH_LIMIT, cutoff: cutoffMs },
+        type: QueryTypes.SELECT,
+        transaction: t,
+      },
     );
 
     const ids = claimedIds.map((r) => r.id);
     if (ids.length === 0) return { processed: 0, accounts: 0, unmatched: 0 };
 
-    // ── Step 2: Fetch only the fields needed for auth resolution + billing ──
+    // ── Step 2: Fetch only the fields needed ───────────────────────────────
     const cdrRows = await sequelize.query(
       `SELECT
          id,
@@ -105,12 +108,7 @@ async function runAggregation() {
       { replacements: { ids }, type: QueryTypes.SELECT, transaction: t },
     );
 
-    // ── Step 3: Map each CDR to platform accountId(s) and accumulate ─────
-    //
-    // accountDeltaMap: platformAccountId → { customerRevenue, vendorCost, cdrIds }
-    //
-    // Both sides are resolved independently so a 'both'-role account correctly
-    // accumulates customer revenue AND vendor cost from the same CDR.
+    // ── Step 3: Map each CDR to platform accountId(s) and accumulate ───────
     const accountDeltaMap = new Map();
     const customerProcessedIds = new Set();
     const vendorProcessedIds   = new Set();
@@ -135,8 +133,6 @@ async function runAggregation() {
           entry.cdrIds.add(cdr.id);
           customerMatched = true;
         }
-        // Mark processed regardless of match — unmatched CDRs must not be
-        // retried forever (this was the "stranded row" bug).
         customerProcessedIds.add(cdr.id);
       }
 
@@ -161,7 +157,7 @@ async function runAggregation() {
       );
     }
 
-    // ── Step 4: Update exposure for every resolved account ────────────────
+    // ── Step 4: Update exposure for every resolved account ─────────────────
     const batches = Array.from(accountDeltaMap.entries());
 
     for (const [platformAccountId, delta] of batches) {
@@ -212,10 +208,6 @@ async function runAggregation() {
   });
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// BullMQ Worker
-// ─────────────────────────────────────────────────────────────────────────────
-
 const worker = new Worker(
   "cdr-aggregation",
   async (job) => {
@@ -241,6 +233,7 @@ worker.on("completed", (job, result) => {
     processed: result?.processed,
     accounts:  result?.accounts,
     unmatched: result?.unmatched,
+    skipped:   result?.skipped,
   });
 });
 

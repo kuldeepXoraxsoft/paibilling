@@ -12,6 +12,10 @@ const DEFAULT_SETTINGS = {
   // File NAME of the uploaded company logo (see services/branding-service.js).
   // Set only by the logo endpoints; updateGlobalSettings ignores it if a client sends it.
   companyLogoFile: '',
+  // Exposure go-live cutoff (epoch ms, UTC). null = not configured -> CDR aggregation stays paused.
+  // Set only via setExposureStartAtOnce() / resetExposureStartAt();
+  // updateGlobalSettings ignores it if a client sends it.
+  exposureStartAt: null,
   dataRetentionDays: 180,
   notificationPollingSeconds: 10,
   lastProcessedCdrFilename: '',
@@ -86,6 +90,18 @@ const normalizeIncomingSettings = (raw = {}) => {
     }
     return acc;
   }, {});
+};
+
+/**
+ * Normalises the exposure cutoff.
+ * @returns {number|null} epoch ms; null when not set; NaN when the input is invalid.
+ */
+const normalizeExposureStartAt = (raw) => {
+  if (raw === null || raw === undefined || raw === '') return null;
+  const asNumber = Number(raw);
+  if (Number.isFinite(asNumber) && asNumber > 0) return Math.trunc(asNumber);
+  const parsed = Date.parse(String(raw));
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : NaN;
 };
 
 const normalizeBillingClassTag = (tag) => String(tag || '').trim().toLowerCase();
@@ -254,10 +270,13 @@ async function getGlobalSettings() {
 
 async function updateGlobalSettings(nextSettings, updatedBy) {
   const currentSettings = await getGlobalSettings();
-  // companyLogoFile is controlled by the logo endpoints only.
+  // companyLogoFile and exposureStartAt are controlled by their own endpoints only.
   // eslint-disable-next-line no-unused-vars
-  const { companyLogoFile: _ignoredLogo, ...incomingSettings } =
-    nextSettings && typeof nextSettings === 'object' ? nextSettings : {};
+  const {
+    companyLogoFile: _ignoredLogo,
+    exposureStartAt: _ignoredExposureStart,
+    ...incomingSettings
+  } = nextSettings && typeof nextSettings === 'object' ? nextSettings : {};
   const normalizedNext = normalizeIncomingSettings(incomingSettings);
   const merged = {
     ...currentSettings,
@@ -345,6 +364,53 @@ async function setCompanyLogoFile(fileName, updatedBy) {
   });
 }
 
+/**
+ * One-time set of the exposure go-live cutoff (used by the Settings UI).
+ * Refuses when already set (locked) or when the value is invalid / in the future.
+ */
+async function setExposureStartAtOnce(nextValue, updatedBy) {
+  const current = await getGlobalSettings();
+  if (normalizeExposureStartAt(current.exposureStartAt) !== null) {
+    throw Object.assign(
+      new Error('exposureStartAt is already set and locked'),
+      { status: 409 },
+    );
+  }
+
+  const next = normalizeExposureStartAt(nextValue);
+  if (next === null || Number.isNaN(next)) {
+    throw Object.assign(new Error('A valid start date is required'), { status: 400 });
+  }
+  if (next > Date.now()) {
+    throw Object.assign(new Error('Start date cannot be in the future'), { status: 400 });
+  }
+
+  await SystemSetting.upsert({
+    key: SETTINGS_KEY,
+    value: { ...current, exposureStartAt: next },
+    updatedBy: updatedBy || null,
+  });
+  return next;
+}
+
+/**
+ * Lock bypass. NOT exposed in the UI — call only from an explicit admin "Reset Exposure" flow,
+ * together with clearing exposure tables / CDR aggregation flags.
+ */
+async function resetExposureStartAt(nextValue, updatedBy) {
+  const next = normalizeExposureStartAt(nextValue);
+  if (Number.isNaN(next)) {
+    throw Object.assign(new Error('exposureStartAt must be a valid date/time'), { status: 400 });
+  }
+  const current = await getGlobalSettings();
+  await SystemSetting.upsert({
+    key: SETTINGS_KEY,
+    value: { ...current, exposureStartAt: next },
+    updatedBy: updatedBy || null,
+  });
+  return next;
+}
+
 async function setBillingClassLogoFile(tag, fileName, updatedBy) {
   const normalizedTag = normalizeBillingClassTag(tag);
   const current = await getBillingClassProfile(normalizedTag);
@@ -370,4 +436,7 @@ module.exports = {
   upsertBillingClassProfile,
   setCompanyLogoFile,
   setBillingClassLogoFile,
+  normalizeExposureStartAt,
+  setExposureStartAtOnce,
+  resetExposureStartAt,
 };

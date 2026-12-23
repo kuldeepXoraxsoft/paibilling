@@ -8,6 +8,7 @@ const {
   getBillingClassProfiles,
   getBillingClassProfile,
   upsertBillingClassProfile,
+  setExposureStartAtOnce,
 } = require('../services/system-settings');
 const { createNotification } = require('../services/notification-service');
 const EmailService = require('../services/EmailService');
@@ -17,6 +18,7 @@ const Account = require('../models/Account');
 const SystemSetting = require('../models/SystemSetting');
 const sequelize = require('../models/db');
 const { logoUrl, removeLogoFile } = require('../services/branding-service');
+ 
 
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -151,6 +153,31 @@ exports.updateSettings = async (req, res) => {
     res.json(settings);
   } catch (error) {
     res.status(400).json({ error: error.message });
+  }
+};
+
+exports.setExposureStartAt = async (req, res) => {
+  try {
+    const role = req.user?.role?.toLowerCase();
+    if (role !== 'admin') {
+      return res.status(403).json({ error: 'Only admin can set the exposure start date' });
+    }
+
+    const exposureStartAt = await setExposureStartAtOnce(
+      req.body?.exposureStartAt,
+      req.user?.email,
+    );
+
+    createNotification({
+      title: 'Exposure start date set',
+      message: `Exposure tracking start was set to ${new Date(exposureStartAt).toISOString()} by ${req.user?.email || 'admin'}.`,
+      type: 'info',
+      category: 'settings',
+    }).catch(() => {});
+
+    return res.json({ exposureStartAt });
+  } catch (error) {
+    return res.status(error.status || 400).json({ error: error.message });
   }
 };
 

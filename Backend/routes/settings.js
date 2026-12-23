@@ -42,6 +42,7 @@ const handleCountryCodeUpload = settingsController.handleCountryCodeUpload(uploa
 // ─── General settings ──────────────────────────────────────────────────────
 router.get('/', settingsController.getSettings);
 router.put('/', settingsController.updateSettings);
+router.post('/exposure-start', settingsController.setExposureStartAt);
 
 // ─── Billing classes ───────────────────────────────────────────────────────
 router.get('/billing-classes', settingsController.getBillingClasses);

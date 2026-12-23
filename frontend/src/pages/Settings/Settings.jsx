@@ -143,6 +143,11 @@ const Settings = () => {
     setIsDirty(true);
   }, []);
 
+  // Exposure start is saved through its own endpoint; reflect it locally WITHOUT marking the page dirty.
+  const handleExposureStartSaved = useCallback((value) => {
+    setSettings((prev) => ({ ...prev, exposureStartAt: value }));
+  }, []);
+
   const handleTabChange = (id) => {
     setActiveTab(id);
     setVisitedTabs((prev) => new Set([...prev, id]));
@@ -333,6 +338,7 @@ const Settings = () => {
               updateSetting={updateSetting}
               logoDraft={logoDraft}
               onLogoChange={handleLogoChange}
+              onExposureStartSaved={handleExposureStartSaved}
             />
           )}
         </Box>

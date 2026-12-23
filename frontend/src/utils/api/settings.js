@@ -330,3 +330,19 @@ export const downloadCountryCodesSheet = async ({ search = '' } = {}) => {
     throw error;
   }
 };
+export const setExposureStartAt = async (exposureStartAt) => {
+  try {
+    const response = await fetch(`${API_BASE_URL}/settings/exposure-start`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...getAuthHeaders(),
+      },
+      body: JSON.stringify({ exposureStartAt }),
+    });
+    return await handleResponse(response);
+  } catch (error) {
+    console.error('Error setting exposure start date:', error);
+    throw error;
+  }
+};

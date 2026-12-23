@@ -14,6 +14,7 @@ export const DEFAULT_SETTINGS = {
   systemName: "CDR Billing System",
   currency: "USD",
   timezone: "UTC",
+  exposureStartAt: null, // epoch ms (UTC); locked once set, changed only via its own endpoint
   dataRetentionDays: 60,
   dataRetentionMinDays: 60,
   dataRetentionMaxDays: 180,
