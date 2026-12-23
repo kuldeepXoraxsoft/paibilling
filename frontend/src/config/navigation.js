@@ -15,6 +15,7 @@ import {
 import { canAccess } from "../utils/roles";
 import { getRoute } from "./routes";
 
+
 // Sidebar structure only. Labels and roles come from config/routes.jsx,
 // so a link can never be visible to a role that the route would reject.
 const NAV_STRUCTURE = [
